@@ -11928,7 +11928,7 @@ async function trialRunDemand() {
     const monthDate = month + '-01', autoRef = 'AUTO-' + month, runLabel = demandRunLabel(month);
     data.students.filter(st => !st.archived).forEach(student => {
       subjectsForStudent(student.id).forEach(subj => {
-        TYPES.forEach(ty => {
+        demandTypesForStudent(student).forEach(ty => {
           const monthRecords = data.subscriptions.filter(s => s.studentId === student.id && s.subjectId === subj.id && s.type === ty
             && (s.requestMonth === monthDate || s.paymentReference === autoRef || (s.calcNote || '').startsWith(runLabel)));
           const existingPending = monthRecords.filter(s => s.kind === 'Request').length;
@@ -11988,7 +11988,7 @@ async function previewDemand() {
   const rows = [], skipped = []; let neverPaid = 0;
   data.students.filter(s=>!s.archived).forEach(student => {
     subjectsForStudent(student.id).forEach(subj => {
-      TYPES.forEach(ty => {
+      demandTypesForStudent(student).forEach(ty => {
         const skip = reason => skipped.push({student,subj,ty,month,reason});
         const res = demandCalcFor(student,subj,ty,month);
         if (res.neverPaid) { neverPaid++; if (demandIsLanguageGrade(student)) skip('Language-grade student has no valid prior payment; review manually.'); return; }
@@ -12001,6 +12001,13 @@ async function previewDemand() {
   demandApplyDiscounts(rows);
   demandSortRows(rows);
   demandPreviewRows=rows; demandSkippedRows=skipped; demandNeverPaid=neverPaid; demandPreviewSnapshot=demandDataSignature(); render();
+}
+function demandTypesForStudent(student) {
+  const preference = String(student?.classTypePreference || '').trim().toLowerCase();
+  if (preference === 'group') return ['Group'];
+  if (preference === 'individual') return ['Individual'];
+  // Preserve legacy handling for students whose class type preference is not set.
+  return TYPES;
 }
 function demandSortRows(rows) {
   rows.sort((a,b)=>familyParentName(a.student.id).localeCompare(familyParentName(b.student.id))||familyKeyOf(a.student.id).localeCompare(familyKeyOf(b.student.id))||studentLabel(a.student).localeCompare(studentLabel(b.student))||a.subj.name.localeCompare(b.subj.name)||a.ty.localeCompare(b.ty));
