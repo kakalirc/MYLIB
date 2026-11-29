@@ -2176,6 +2176,7 @@ function fyOptionsList(count) {
 
 let logDraft = { date: todayStr, teacherId: '', studentId: '', subjectId: '', classType: 'Group', mode: 'Offline', count: 1, status: 'Present', remarks: '' };
 let logMsg = '';
+let savingAttendance = false;
 let logViewMode = 'day'; // 'day' | 'month' - scope of the classes list under the Class Log register
 let logViewMonth = ''; // YYYY-MM picked in month view ('' = month of the register date)
 function setLogViewMode(v) { logViewMode = v; if (v === 'month' && !logViewMonth) logViewMonth = (logDraft.date || todayStr).slice(0, 7); render(); }
@@ -14450,29 +14451,63 @@ async function addSession() {
   proceedToBalanceCheck();
 }
 async function actuallyAddSession(count) {
+  if (savingAttendance) return;
+  savingAttendance = true;
   sessionConfirmModal = null;
   const d = logDraft;
+  const savedDate = d.date;
   const remarksInput = document.getElementById('logRemarks');
   const remarks = remarksInput ? remarksInput.value.trim() : '';
   const { data: row, error } = await sb.from('sessions').insert({
     date: d.date, student_id: d.studentId, teacher_id: d.teacherId, subject_id: d.subjectId,
     class_type: d.classType, mode: d.mode, status: d.status, count: count, remarks: remarks || null
   }).select().single();
-  if (error) { logMsg = 'Could not log this class: ' + error.message; render(); return; }
+  if (error) {
+    savingAttendance = false;
+    logMsg = 'Could not log this class: ' + error.message;
+    render();
+    return;
+  }
+
   trackUse('attendance.give');
   data.sessions.push({
     id: row.id, date: row.date, studentId: row.student_id, teacherId: row.teacher_id, subjectId: row.subject_id,
     classType: row.class_type, mode: row.mode, status: row.status, count: Number(row.count), remarks: row.remarks || ''
   });
-  // Keeps the schedule in sync whenever attendance is given directly (bypassing the
-  // scheduler) — matches an existing Pending slot if one exists, or creates a
-  // retroactive compensatory entry and clears the specific overdue slot it replaces.
-  await sb.rpc('sync_schedule_with_direct_attendance', { p_session_id: row.id });
-  await loadScheduledClasses();
   logDraft.studentId = '';
   logDraft.subjectId = '';
   logDraft.remarks = '';
+  logMsg = 'Attendance saved. Updating the class schedule…';
   render();
+
+  // Reconcile the affected date in the background. Do not block the attendance
+  // save on a full-table scheduled_classes reload (which pages through every row).
+  try {
+    const { error: syncError } = await sb.rpc('sync_schedule_with_direct_attendance', { p_session_id: row.id });
+    if (syncError) throw syncError;
+
+    const { data: rows, error: refreshError } = await sb
+      .from('scheduled_classes')
+      .select('id,date,time,student_id,teacher_id,subject_id,class_type,status,linked_session_id,created_by_role')
+      .eq('date', savedDate)
+      .order('time')
+      .order('id');
+    if (refreshError) throw refreshError;
+
+    const refreshed = (rows || []).map(r => ({
+      id: r.id, date: r.date, time: (r.time || '').slice(0, 5), studentId: r.student_id,
+      teacherId: r.teacher_id, subjectId: r.subject_id, classType: r.class_type,
+      status: r.status, linkedSessionId: r.linked_session_id || '', createdByRole: r.created_by_role
+    }));
+    scheduledClasses = scheduledClasses.filter(r => r.date !== savedDate).concat(refreshed);
+    logMsg = '';
+  } catch (syncError) {
+    console.error('Attendance saved, but schedule reconciliation failed:', syncError);
+    logMsg = 'Attendance was saved, but the class schedule could not be refreshed. Please refresh the schedule or try again.';
+  } finally {
+    savingAttendance = false;
+    render();
+  }
 }
 async function deleteSession(id) {
   const existing = data.sessions.find(x=>x.id===id);
