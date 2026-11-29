@@ -15900,15 +15900,17 @@ let studentFreqLoadStarted = false;
 function studentScheduleButtonsHtml(student, subjectId) {
   const subj = data.subjects.find(x => x.id === subjectId);
   if (student.archived || !subj) return '';
-  // Admins don't load Class Frequency at login; load it once so the button knows whether it is set.
+  // Keep Class Frequency editable from the student record, whether or not it already exists.
   if (!studentFreqLoadStarted && !frequencyLoading) { studentFreqLoadStarted = true; loadClassFrequencyRows().then(() => render()); }
   if (!subj.teacherId) return '<span class="hint" style="margin-right:6px">No teacher for this subject</span>';
   const types = scheduleTypeOptionsFor(student.id, subjectId);
   if (!types.length) return '<span class="hint" style="margin-right:6px">Record a payment first</span>';
-  if (frequencyRows.length && !frequencyRowFor(student.id, subjectId)) {
-    return `<button class="btn-small" style="margin-right:6px" onclick="studentOpenFrequency('${student.id}','${subjectId}')" title="Set how many classes on each weekday before setting up the weekly schedule">Set Class Frequency</button>`;
-  }
-  return types.map(ty => `<button class="btn-small btn-primary" style="margin-right:6px" onclick="studentOpenWeeklySetup('${student.id}','${subjectId}','${ty}')">Set up weekly schedule${types.length > 1 ? ' (' + ty + ')' : ''}</button>`).join('');
+  const frequencyButton = `<button class="btn-small" style="margin-right:6px" onclick="studentOpenFrequency('${student.id}','${subjectId}')" title="View or edit how many classes this student has on each weekday">Set Class Frequency</button>`;
+  const hasFrequency = !!frequencyRowFor(student.id, subjectId);
+  const scheduleButtons = hasFrequency
+    ? types.map(ty => `<button class="btn-small btn-primary" style="margin-right:6px" onclick="studentOpenWeeklySetup('${student.id}','${subjectId}','${ty}')">Set up weekly schedule${types.length > 1 ? ' (' + ty + ')' : ''}</button>`).join('')
+    : '';
+  return frequencyButton + scheduleButtons;
 }
 async function studentOpenWeeklySetup(studentId, subjectId, classType) {
   const subj = data.subjects.find(x => x.id === subjectId);
