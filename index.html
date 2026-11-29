@@ -14402,6 +14402,7 @@ function sessionConfirmModalHtml() {
     </div>`;
 }
 async function addSession() {
+  if (savingAttendance) return;
   const d = logDraft;
   logMsg = '';
   if (!d.studentId || !d.subjectId || !d.teacherId || !d.date) return;
