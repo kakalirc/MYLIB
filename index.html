@@ -11063,7 +11063,7 @@ async function applyIgnoreLeftToRequests(requests, checked, studentId) {
     const monthDate = r.requestMonth || ((r.paymentReference || '').startsWith('AUTO-') ? r.paymentReference.slice(5) + '-01' : '');
     const month = String(monthDate).slice(0, 7);
     const student = data.students.find(x => x.id === r.studentId), subj = subject(r.subjectId);
-    if (!student || !subj || !/^\\d{4}-\\d{2}$/.test(month)) {
+    if (!student || !subj || !/^\d{4}-\d{2}$/.test(month)) {
       issues.push(r.studentId + ' · ' + subjectName(r.subjectId) + ': missing student, subject or original request month');
       continue;
     }
@@ -11092,7 +11092,7 @@ async function applyIgnoreLeftToRequests(requests, checked, studentId) {
     throw new Error('No family requests were recalculated. ' + (issues.slice(0, 4).join(' | ') || 'Check that the family has eligible monthly auto requests.'));
   }
   // Use a real student ID from a successfully updated request as the family anchor.
-  const familyAnchorStudentId = eligible.find(r => r.calcNote && (checked === true || checked === false || typeof checked === 'function'))?.studentId || studentId;
+  const familyAnchorStudentId = studentId;
   showPendingFeeProgress('Repricing family fees','Applying current rates and family discounts…',progressRows);
   const repriced = await recalculatePendingFamilyFees(familyAnchorStudentId, true);
   if (!repriced) throw new Error('Class count and checkbox choice were saved, but family fee repricing failed. Check the request before retrying.');
