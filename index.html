@@ -11262,7 +11262,10 @@ function requestCalcNote() {
 function requestCalcHtml() {
   const d = requestDraft, note = requestCalcNote();
   const frequencyWarning = d.calc && d.calc.frequencyMethod && d.calc.frequencyMethod !== 'Saved frequency';
-  return (note ? `<div class="hint" style="font-size:12px;${frequencyWarning?'background:#fff1b8;border:1px solid #e4bd48;border-radius:6px;padding:8px;color:#5b4300':''}">${frequencyWarning?'<b>⚠ SAVED FREQUENCY NOT USED</b><br>':''}🧮 ${esc(note).replace(/\n/g, '<br>')}</div>` : '') + (d.calcMsg ? `<div class="hint" style="color:var(--brick)">${esc(d.calcMsg)}</div>` : '');
+  const studentId = draftStudentId(d), subj = d.subjectId ? subject(d.subjectId) : null;
+  const poolSubjects = subj && subj.teacherId ? subjectsForStudentAndTeacher(studentId, subj.teacherId) : [];
+  const poolInfo = subj && d.type && poolSubjects.length ? `<div class="hint" style="margin-top:6px">Shared ${esc(d.type)} pool with ${esc(teacherName(subj.teacherId))} · ${esc(poolSubjects.map(x=>x.name).join(' + '))}: <b>${studentPoolRemaining(studentId, subj.teacherId, d.type)} classes remaining</b>. Any paid credits across these subjects can be used for either subject.</div>` : '';
+  return (note ? `<div class="hint" style="font-size:12px;${frequencyWarning?'background:#fff1b8;border:1px solid #e4bd48;border-radius:6px;padding:8px;color:#5b4300':''}">${frequencyWarning?'<b>⚠ SAVED FREQUENCY NOT USED</b><br>':''}🧮 ${esc(note).replace(/\n/g, '<br>')}</div>` : '') + poolInfo + (d.calcMsg ? `<div class="hint" style="color:var(--brick)">${esc(d.calcMsg)}</div>` : '');
 }
 function useQuoteAmount(which) {
   const d = requestFormDraft(which);
