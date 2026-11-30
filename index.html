@@ -11030,7 +11030,7 @@ async function recalculatePendingFamilyWithIgnoreLeft(studentId) {
     const monthDate = r.requestMonth || ((r.paymentReference || '').startsWith('AUTO-') ? r.paymentReference.slice(5) + '-01' : '');
     const month = String(monthDate).slice(0, 7);
     const student = data.students.find(x => x.id === r.studentId), subj = subject(r.subjectId);
-    if (!student || !subj || !/^\\d{4}-\\d{2}$/.test(month)) { alert('Could not identify the original fee-request month.'); return; }
+    if (!student || !subj || !/^\d{4}-\d{2}$/.test(month)) { alert('Could not identify the original fee-request month.'); return; }
     const calculated = demandCalcFor(student, subj, r.type, month, ignoreLeft);
     if (!calculated || !calculated.row) { alert((calculated && calculated.skip) || 'A selected request cannot be recalculated with the current class balance and frequency.'); return; }
     const fresh = calculated.row, base = feeBaseFor(subj.id, r.type, fresh.mode, fresh.classes, student.id);
