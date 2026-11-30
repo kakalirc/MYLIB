@@ -11002,31 +11002,44 @@ async function recalculatePendingFamilyFees(studentId) {
 function isMonthlyAutoRequest(r) {
   return !!(r && r.kind === 'Request' && ((r.paymentReference || '').startsWith('AUTO-') || (r.requestMonth && (r.calcNote || '').startsWith(demandRunLabel(r.requestMonth.slice(0, 7))))));
 }
-// Change the saved Ignore classes left choice on one monthly-generated pending request.
-// Recalculate its class count from the original request month, then reprice the whole family.
-async function setPendingRequestIgnoreLeft(id, ignoreLeft) {
+// Draft-only Ignore classes left selections. Nothing is saved until Recalculate is clicked.
+const pendingIgnoreLeftDraft = new Map();
+function pendingIgnoreLeftValue(r) { return pendingIgnoreLeftDraft.has(r.id) ? pendingIgnoreLeftDraft.get(r.id) : requestIgnoredLeft(r); }
+function setPendingRequestIgnoreLeftDraft(id, checked) {
   const r = data.subscriptions.find(x => x.id === id && x.kind === 'Request');
   if (!r || !isMonthlyAutoRequest(r)) return;
-  if (/classes changed by admin|amount set by admin/i.test(r.calcNote || '')) { alert('This request has a manual class or amount override. Edit it deliberately before changing Ignore classes left.'); render(); return; }
-  const monthDate = r.requestMonth || (r.paymentReference.slice(5) + '-01'), month = String(monthDate).slice(0, 7);
-  const student = data.students.find(x => x.id === r.studentId), subj = subject(r.subjectId);
-  if (!student || !subj || !/^\d{4}-\d{2}$/.test(month)) { alert('Could not identify the original fee-request month.'); return; }
-  const calculated = demandCalcFor(student, subj, r.type, month, !!ignoreLeft);
-  if (!calculated || !calculated.row) { alert((calculated && calculated.skip) || 'This request cannot be recalculated with the current class balance and frequency.'); render(); return; }
-  const fresh = calculated.row, base = feeBaseFor(subj.id, r.type, fresh.mode, fresh.classes, student.id);
-  const calcNote = demandRowNote({ ...fresh, manual: false, classesEdited: false, amountEdited: false, discount: null, base, amount: fresh.amount, quoteAmount: fresh.amount });
-  const { error } = await sb.from('subscriptions').update({ classes: fresh.classes, calc_note: calcNote }).eq('id', r.id).eq('kind', 'Request');
-  if (error) { alert('Could not save Ignore classes left: ' + error.message); return; }
-  r.classes = Number(fresh.classes); r.calcNote = calcNote;
-  await recalculatePendingFamilyFees(r.studentId);
-  const current = data.subscriptions.find(x => x.id === r.id);
-  if (current) {
-    const family = familyDiscountRequests(r.studentId), d = bulkDiscountFor(family.map(requestDiscountItem)).get(r.id);
-    const finalNote = demandRowNote({ ...fresh, manual: false, classesEdited: false, amountEdited: false, discount: d || null, base: current.baseAmount, amount: current.amountPaid, quoteAmount: current.amountPaid });
-    const saved = await sb.from('subscriptions').update({ calc_note: finalNote }).eq('id', r.id).eq('kind', 'Request');
-    if (saved.error) { alert('Fee values recalculated, but updated working could not be saved: ' + saved.error.message); return; }
-    current.calcNote = finalNote;
+  if (/classes changed by admin|amount set by admin/i.test(r.calcNote || '')) { alert('This request has a manual class or amount override and cannot use this setting.'); pendingIgnoreLeftDraft.delete(id); render(); return; }
+  pendingIgnoreLeftDraft.set(id, !!checked);
+}
+function setFamilyIgnoreLeftDraft(studentId, checked) {
+  const familyKey = familyKeyOf(studentId);
+  const familyReqs = data.subscriptions.filter(r => r.kind === 'Request' && familyKeyOf(r.studentId) === familyKey && isMonthlyAutoRequest(r));
+  const blocked = familyReqs.filter(r => /classes changed by admin|amount set by admin/i.test(r.calcNote || ''));
+  if (blocked.length) alert('Some requests have manual class or amount overrides. Their Ignore classes left setting was not changed.');
+  familyReqs.filter(r => !blocked.includes(r)).forEach(r => pendingIgnoreLeftDraft.set(r.id, !!checked));
+  render();
+}
+async function recalculatePendingFamilyWithIgnoreLeft(studentId) {
+  const familyKey = familyKeyOf(studentId);
+  const familyReqs = data.subscriptions.filter(r => r.kind === 'Request' && familyKeyOf(r.studentId) === familyKey);
+  const changed = familyReqs.filter(r => isMonthlyAutoRequest(r) && pendingIgnoreLeftDraft.has(r.id));
+  for (const r of changed) {
+    const ignoreLeft = pendingIgnoreLeftDraft.get(r.id);
+    if (ignoreLeft === requestIgnoredLeft(r)) { pendingIgnoreLeftDraft.delete(r.id); continue; }
+    if (/classes changed by admin|amount set by admin/i.test(r.calcNote || '')) { alert('A request has a manual class or amount override. Resolve it before recalculating.'); return; }
+    const monthDate = r.requestMonth || ((r.paymentReference || '').startsWith('AUTO-') ? r.paymentReference.slice(5) + '-01' : '');
+    const month = String(monthDate).slice(0, 7);
+    const student = data.students.find(x => x.id === r.studentId), subj = subject(r.subjectId);
+    if (!student || !subj || !/^\d{4}-\d{2}$/.test(month)) { alert('Could not identify the original fee-request month.'); return; }
+    const calculated = demandCalcFor(student, subj, r.type, month, ignoreLeft);
+    if (!calculated || !calculated.row) { alert((calculated && calculated.skip) || 'A selected request cannot be recalculated with the current class balance and frequency.'); return; }
+    const fresh = calculated.row, base = feeBaseFor(subj.id, r.type, fresh.mode, fresh.classes, student.id);
+    const calcNote = demandRowNote({ ...fresh, manual: false, classesEdited: false, amountEdited: false, discount: null, base, amount: fresh.amount, quoteAmount: fresh.amount });
+    const { error } = await sb.from('subscriptions').update({ classes: fresh.classes, calc_note: calcNote }).eq('id', r.id).eq('kind', 'Request');
+    if (error) { alert('Could not save the Ignore classes left setting: ' + error.message); return; }
+    r.classes = Number(fresh.classes); r.calcNote = calcNote; pendingIgnoreLeftDraft.delete(r.id);
   }
+  await recalculatePendingFamilyFees(studentId);
   render();
 }
 async function repriceFamilyRequests(studentId) {
@@ -11747,7 +11760,7 @@ function pendingFeeRequestsByFamilyHtml() {
         const phones = familyPhones(f.sid);
         const head = `<tr class="pending-fee-family-row" style="background:var(--soft)"><td colspan="9" style="white-space:normal">
           <b>${esc(familyParentName(f.sid))}</b> · ${esc(phones.join(', ') || '—')}${copyBtnHtml(phones[0])} · ${f.reqs.length} request${f.reqs.length === 1 ? '' : 's'} · <b>Family total ₹${total.toFixed(2)}</b>
-          <span style="margin-left:6px"><button class="btn-small" onclick="recalculatePendingFamilyFees('${f.sid}')">Recalculate fees</button><button class="btn-small" onclick="generateFeeMessageForRequest('${f.reqs[0].id}')">Message</button>${familyWaChips(f.sid, familyFeeMessage(f.sid))}${f.reqs.length > 1 ? `<button class="btn-small btn-primary" onclick="startMarkAllPaid('${f.sid}')">Mark all paid</button>` : ''}</span> ${familyReminderHtml(f.sid)}
+          <span style="margin-left:6px">${f.reqs.some(isMonthlyAutoRequest) ? '<label style="display:inline-flex;align-items:center;gap:5px;margin-right:6px"><input type="checkbox" ' + (f.reqs.filter(isMonthlyAutoRequest).every(pendingIgnoreLeftValue) ? 'checked' : '') + ' onchange="setFamilyIgnoreLeftDraft(\'' + f.sid + '\',this.checked)">Ignore classes left</label>' : ''}<button class="btn-small" onclick="recalculatePendingFamilyWithIgnoreLeft('${f.sid}')">Recalculate fees</button><button class="btn-small" onclick="generateFeeMessageForRequest('${f.reqs[0].id}')">Message</button>${familyWaChips(f.sid, familyFeeMessage(f.sid))}${f.reqs.length > 1 ? `<button class="btn-small btn-primary" onclick="startMarkAllPaid('${f.sid}')">Mark all paid</button>` : ''}</span> ${familyReminderHtml(f.sid)}
         </td></tr>`;
         const rows = kids.map(kid => {
           const mine = f.reqs.filter(r => r.studentId === kid);
@@ -11755,7 +11768,7 @@ function pendingFeeRequestsByFamilyHtml() {
             const isEditing = editingRequestId === r.id;
             const subjectOptions = subjectsForStudent(r.studentId).map(s => `<option value="${s.id}" ${editRequestDraft.subjectId===s.id?'selected':''}>${esc(studentLabel(s))}</option>`).join('');
             const editPanel = isEditing && formsHere ? `<tr class="pending-fee-edit-row"><td colspan="9"><div style="margin:8px 0;padding:12px;border:1px solid var(--forest);border-radius:8px;background:rgba(60,94,66,0.06)"><div class="hint" style="margin-bottom:8px"><b>Edit pending fee request</b> — ${esc(studentNameWithCode(r.studentId))}</div>${editRequestMsg ? `<div class="hint" style="color:var(--brick)">${esc(editRequestMsg)}</div>` : ''}<div class="row-form" style="margin-bottom:0"><select onchange="editRequestDraftSet('subjectId', this.value)">${subjectOptions}</select><select onchange="editRequestDraftSet('type', this.value)">${TYPES.map(ty=>`<option value="${ty}" ${editRequestDraft.type===ty?'selected':''}>${ty}</option>`).join('')}</select><label>Classes <input type="number" id="editReqClasses_${r.id}" value="${editRequestDraft.classes}" min="0.5" step="0.5" style="width:80px" oninput="requestQuoteInput('edit','classes',this.value)"></label><label>Amount ₹ <input type="number" id="editReqAmount_${r.id}" value="${editRequestDraft.amountPaid}" min="0" step="any" style="width:100px" oninput="requestQuoteInput('edit','amount',this.value)"></label><label>Requested date <input type="date" id="editReqDate_${r.id}" value="${editRequestDraft.date}" onchange="editRequestDraft.date=this.value"></label><button class="btn-small btn-primary" onclick="saveRequestEdit('${r.id}')">Save</button><button class="btn-small" onclick="cancelEditRequest()">Cancel</button></div><div class="hint" id="editReqQuoteHint">${feeQuoteHintHtml(editRequestDraft, 'edit')}</div></div></td></tr>` : '';
-            return `<tr class="pending-fee-request-row"><td data-label="Select"><input type="checkbox" aria-label="Select pending request for ${esc(studentNameWithCode(r.studentId))}" ${selectedPendingRequestIds.has(r.id) ? 'checked' : ''} onchange="togglePendingRequestSelection('${r.id}',this.checked)"></td><td data-label="Student">${esc(studentNameWithCode(r.studentId))}</td><td data-label="Subject">${esc(subjectName(r.subjectId))}</td><td data-label="Type">${r.type}</td><td data-label="Classes requested">${r.classes}</td><td data-label="Classes remaining"><b>${studentRemaining(r.studentId, r.subjectId, r.type)}</b></td><td data-label="Amount">${(r.amountPaid || 0).toFixed(2)}${requestDiscountHint(r)}</td><td data-label="Requested date"><div class="pending-request-date"><b>${esc(r.date || '—')}</b>${savedAtHtml(r.createdAt, r.date)}</div></td><td data-label="Reference &amp; working">${r.paymentReference ? esc(r.paymentReference) : '<span class="hint">—</span>'}${calcNoteHtml(r)}<div class="pending-request-actions">${markingPaidId === r.id ? '<span class="hint">Confirm below</span>' : `${isMonthlyAutoRequest(r) ? '<button class="btn-small" onclick="setPendingRequestIgnoreLeft(' + "'" + r.id + "'" + ',' + (!requestIgnoredLeft(r)) + ')">Ignore classes left: ' + (requestIgnoredLeft(r) ? 'On' : 'Off') + '</button>' : ''}<button class="btn-small" onclick="recalculatePendingFamilyFees('${r.studentId}')">Recalculate</button><button class="btn-small" onclick="startMarkPaid('${r.id}')">Mark paid</button><button class="btn-small" onclick="startEditRequest('${r.id}')">Edit</button><button class="icon-btn" title="Remove pending request" aria-label="Remove pending request" onclick="if(confirm('Remove this pending fee request? This cannot be undone.')) cancelFeeRequest('${r.id}')">✕</button>`}</div></td></tr>${editPanel}`;
+            return `<tr class="pending-fee-request-row"><td data-label="Select"><input type="checkbox" aria-label="Select pending request for ${esc(studentNameWithCode(r.studentId))}" ${selectedPendingRequestIds.has(r.id) ? 'checked' : ''} onchange="togglePendingRequestSelection('${r.id}',this.checked)"></td><td data-label="Student">${esc(studentNameWithCode(r.studentId))}</td><td data-label="Subject">${esc(subjectName(r.subjectId))}</td><td data-label="Type">${r.type}</td><td data-label="Classes requested">${r.classes}</td><td data-label="Classes remaining"><b>${studentRemaining(r.studentId, r.subjectId, r.type)}</b></td><td data-label="Amount">${(r.amountPaid || 0).toFixed(2)}${requestDiscountHint(r)}</td><td data-label="Requested date"><div class="pending-request-date"><b>${esc(r.date || '—')}</b>${savedAtHtml(r.createdAt, r.date)}</div></td><td data-label="Reference &amp; working">${r.paymentReference ? esc(r.paymentReference) : '<span class="hint">—</span>'}${calcNoteHtml(r)}<div class="pending-request-actions">${markingPaidId === r.id ? '<span class="hint">Confirm below</span>' : `${isMonthlyAutoRequest(r) ? '<label style="display:inline-flex;align-items:center;gap:5px"><input type="checkbox" ' + (pendingIgnoreLeftValue(r) ? 'checked' : '') + ' onchange="setPendingRequestIgnoreLeftDraft(\'' + r.id + '\',this.checked)">Ignore classes left</label>' : ''}<button class="btn-small" onclick="recalculatePendingFamilyWithIgnoreLeft('${r.studentId}')">Recalculate</button><button class="btn-small" onclick="startMarkPaid('${r.id}')">Mark paid</button><button class="btn-small" onclick="startEditRequest('${r.id}')">Edit</button><button class="icon-btn" title="Remove pending request" aria-label="Remove pending request" onclick="if(confirm('Remove this pending fee request? This cannot be undone.')) cancelFeeRequest('${r.id}')">✕</button>`}</div></td></tr>${editPanel}`;
           }).join('')
             + (kids.length > 1 ? `<tr class="pending-fee-subtotal-row"><td colspan="9"><span>Subtotal for ${esc((data.students.find(s => s.id === kid) || {}).name || '')}</span><b>₹${mine.reduce((a, r) => a + (r.amountPaid || 0), 0).toFixed(2)}</b></td></tr>` : '');
         }).join('');
