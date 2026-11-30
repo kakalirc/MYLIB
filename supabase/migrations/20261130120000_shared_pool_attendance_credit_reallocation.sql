@@ -68,11 +68,15 @@ begin
   for v_donor in
     select sub.id as subject_id, sub.name as subject_name
     from public.subjects sub
-    where sub.teacher_id = new.teacher_id
-      and sub.id <> new.subject_id
+    where sub.id <> new.subject_id
       and exists (
-        select 1 from public.student_subjects ss
-        where ss.student_id = new.student_id and ss.subject_id = sub.id
+        select 1
+        from public.subscriptions owned
+        where owned.student_id = new.student_id
+          and owned.subject_id = sub.id
+          and owned.teacher_id = new.teacher_id
+          and owned.type = new.class_type
+          and coalesce(owned.kind, 'Payment') <> 'Request'
       )
     order by sub.name, sub.id
   loop
