@@ -7760,12 +7760,11 @@ function teacherName(id) { const t = data.teachers.find(x=>x.id===id); return t?
 function teacherLabel(t) { return t.name + (t.code ? ' (' + t.code + ')' : ''); }
 function studentLabel(s) { return s.name + (s.code ? ' (' + s.code + ')' : ''); }
 function studentTypeBalanceLabel(studentId, subjectPool) {
+  const teacherId = subjectPool && subjectPool.length ? subjectPool[0].teacherId : '';
   return TYPES.map(type => {
-    const balances = subjectPool.filter(subj =>
-      data.subscriptions.some(p => p.studentId===studentId && p.subjectId===subj.id && p.type===type && ['Payment','TransferIn'].includes(p.kind))
-    ).map(subj => studentRemaining(studentId, subj.id, type));
-    if (!balances.length) return type === 'Individual' ? 'Individual —' : 'Group —';
-    const balance = Math.min(...balances);
+    const hasCredits = subjectPool.some(subj => data.subscriptions.some(p => p.studentId===studentId && p.subjectId===subj.id && p.type===type && ['Payment','TransferIn'].includes(p.kind)));
+    if (!hasCredits) return type === 'Individual' ? 'Individual —' : 'Group —';
+    const balance = studentPoolRemaining(studentId, teacherId, type);
     const shortType = type === 'Individual' ? 'Individual' : 'Group';
     return `${shortType} ${balance<=0?'⚠ ':''}${balance}`;
   }).join(' | ');
@@ -7939,6 +7938,22 @@ function subjectsForTeacher(teacherId) { return data.subjects.filter(s=>s.teache
 function studentSubscribed(id, subjectId, type) { return data.subscriptions.filter(s=>s.studentId===id && s.subjectId===subjectId && s.type===type && s.kind!=='Request').reduce((a,s)=>a+s.classes,0); }
 function studentUsed(id, subjectId, type) { return data.sessions.filter(s=>s.studentId===id && s.subjectId===subjectId && s.classType===type).reduce((a,s)=>a+s.count,0); }
 function studentRemaining(id, subjectId, type) { return studentSubscribed(id,subjectId,type) - studentUsed(id,subjectId,type); }
+// Option B: subjects enrolled with the same teacher share one credit pool per student and class type.
+// Financial subscription rows remain subject-specific; only class-credit consumption is pooled.
+function studentPoolSubscribed(studentId, teacherId, type) {
+  const subjectIds = new Set(subjectsForStudentAndTeacher(studentId, teacherId).map(x => x.id));
+  return data.subscriptions.filter(s => s.studentId === studentId && subjectIds.has(s.subjectId) && s.type === type && s.kind !== 'Request').reduce((sum, s) => sum + Number(s.classes || 0), 0);
+}
+function studentPoolUsed(studentId, teacherId, type) {
+  return data.sessions.filter(s => s.studentId === studentId && s.teacherId === teacherId && s.classType === type).reduce((sum, s) => sum + Number(s.count || 0), 0);
+}
+function studentPoolRemaining(studentId, teacherId, type) {
+  return studentPoolSubscribed(studentId, teacherId, type) - studentPoolUsed(studentId, teacherId, type);
+}
+function studentPoolRemainingForSubject(studentId, subjectId, type) {
+  const subj = subject(subjectId);
+  return subj && subj.teacherId ? studentPoolRemaining(studentId, subj.teacherId, type) : studentRemaining(studentId, subjectId, type);
+}
 
 // ---- aggregate across all subjects (used for the all-students overview report) ----
 function studentSubscribedAny(id, type, teacherId) {
@@ -11421,7 +11436,7 @@ async function calculatorPushFeeRequest() {
     render();
     return;
   }
-  const currentRemaining = studentRemaining(calcStudentId, calcSubjectId, calcType);
+  const currentRemaining = studentPoolRemainingForSubject(calcStudentId, calcSubjectId, calcType);
   if (currentRemaining < 0 && classes < Math.abs(currentRemaining)) {
     calcMsg = `This student is already ${Math.abs(currentRemaining)} classes over for this subject — the new fee request must be for at least ${Math.abs(currentRemaining)} classes.`;
     render();
@@ -11935,6 +11950,7 @@ function demandRowNote(r) {
   const frequencySource = r.frequencyMethod || '';
   return `${r.manual ? 'Calculated ' + todayStr + ' for ' + monthLabelOf(r.month) : demandRunLabel(r.month)} · ${classesNote}. Amount: ${price}${r.leaveAdjustment ? `. Teacher-leave adjustment: −${r.leaveAdjustment} class${r.leaveAdjustment===1?'':'es'} (${r.leaveNote})` : ''}${r.reviewFlag ? `. REVIEW: ${r.reviewFlag}` : ''}`
     + (frequencySource ? `\nFrequency source: ${frequencySource}` : '')
+    + (uniqueSubjectsForStudentAndTeacher(r.student.id, r.subj.teacherId).length > 1 ? `\nShared teacher pool: ${uniqueSubjectsForStudentAndTeacher(r.student.id, r.subj.teacherId).map(x=>x.name).join(', ')}` : '')
     + (r.parentWhy && !r.classesEdited ? `\n${PARENT_WHY_PREFIX}${r.classes} classes): ${r.parentWhy}` : '');
 }
 // Yellow warning for any calculated request whose class count did not use the saved student/subject frequency.
@@ -12013,12 +12029,45 @@ function demandIsLanguageGrade(student) {
   return /language|spoken|french|sanskrit|hindi|kannada|english/.test(name);
 }
 // ignoreLeft (Raise fee requests tick): bill the month as if no classes were left. Owed classes are never ignored.
+function demandPoolLeftForSubject(student, subj, ty, month, poolPays) {
+  const poolSubjects = uniqueSubjectsForStudentAndTeacher(student.id, subj.teacherId);
+  if (poolSubjects.length <= 1) return { left: studentRemaining(student.id, subj.id, ty) };
+  let totalExpected = 0, targetExpected = 0;
+  for (const poolSubject of poolSubjects) {
+    const saved = frequencyRows.find(r => r.student_id === student.id && r.subject_id === poolSubject.id);
+    const savedCounts = saved ? FREQUENCY_DAYS.map(([key]) => Number(saved[key])) : [];
+    const hasSaved = savedCounts.length === FREQUENCY_DAYS.length && savedCounts.every(n => Number.isInteger(n) && n >= 0) && savedCounts.reduce((a,n)=>a+n,0) > 0;
+    let expected = 0;
+    if (demandIsLanguageGrade(student) && !hasSaved) {
+      const subjectPayments = data.subscriptions.filter(s => s.studentId===student.id && s.subjectId===poolSubject.id && s.type===ty && ['Payment','TransferIn'].includes(s.kind) && Number(s.classes)>0).sort((a,b)=>(a.date||'').localeCompare(b.date||''));
+      const packageSource = subjectPayments[subjectPayments.length-1] || poolPays[poolPays.length-1];
+      expected = Number(packageSource && packageSource.classes) || 0;
+    } else {
+      const f = demandFrequencyFor(student, poolSubject, ty, month);
+      if (f.review) return { review: `Shared teacher subscription cannot be recalculated: ${poolSubject.name} needs a valid saved class frequency or reliable attendance pattern. ${f.review}` };
+      const leave = demandTeacherLeaveAdjustment(student, poolSubject, ty, month);
+      expected = Math.max(0, Number(f.expected) - Number(leave.count || 0));
+    }
+    totalExpected += expected;
+    if (poolSubject.id === subj.id) targetExpected = expected;
+  }
+  if (totalExpected <= 0 || targetExpected <= 0) return { review: 'Shared teacher subscription has no reliable expected class allocation for this month. Check each subject frequency.' };
+  const teacherPoolBalance = studentPoolRemaining(student.id, subj.teacherId, ty);
+  return { left: teacherPoolBalance * targetExpected / totalExpected };
+}
 function demandCalcFor(student, subj, ty, month, ignoreLeft) {
-  const pays = data.subscriptions.filter(s => s.studentId===student.id && s.subjectId===subj.id && s.type===ty && s.kind==='Payment' && Number(s.classes)>0)
+  const pays = data.subscriptions.filter(s => s.studentId===student.id && s.subjectId===subj.id && s.type===ty && ['Payment','TransferIn'].includes(s.kind) && Number(s.classes)>0)
     .sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.createdAt||'').localeCompare(b.createdAt||''));
-  if (!pays.length) return { neverPaid: true };
-  const lastPay = pays[pays.length-1];
-  const left = studentRemaining(student.id, subj.id, ty); // includes refunds/transfers/expiry and all logged usage; Request rows are excluded
+  const poolSubjects = uniqueSubjectsForStudentAndTeacher(student.id, subj.teacherId);
+  const poolIds = new Set(poolSubjects.map(x => x.id));
+  const poolPays = data.subscriptions.filter(s => s.studentId===student.id && poolIds.has(s.subjectId) && s.type===ty && ['Payment','TransferIn'].includes(s.kind) && Number(s.classes)>0)
+    .sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.createdAt||'').localeCompare(b.createdAt||''));
+  if (!poolPays.length) return { neverPaid: true };
+  const subjectLastPay = pays[pays.length-1] || null;
+  const lastPay = subjectLastPay || poolPays[poolPays.length-1];
+  const poolLeftResult = demandPoolLeftForSubject(student, subj, ty, month, poolPays);
+  if (poolLeftResult.review) return { skip: poolLeftResult.review, review: true };
+  const left = poolLeftResult.left; // this subject's proportional share of the shared teacher pool
   const owed = left < 0 ? -left : 0;
   const ignoredLeft = ignoreLeft && left > 0 ? left : 0;
   const mode = studentUsualMode(student.id, subj.id, ty);
@@ -12051,10 +12100,10 @@ function demandCalcFor(student, subj, ty, month, ignoreLeft) {
     method = 'Language grade'; classes = Number(lastPay.classes);
     why = `Language-grade rule: repeat last valid payment ${classes} classes from ${lastPay.date}; balance ${left} (${left<0?`${owed} owed`:`${left} left`}) shown separately; owed classes are not added${ignoredText}`;
     parentWhy = `same as your last payment (${classes} classes)`;
-  } else if (FEE_PACKAGE_SIZES.includes(Number(lastPay.classes))) {
-    if (useLeft > expected) return { skip: `Fixed package ${lastPay.classes}: ${left} classes left${restThisMonth ? ` (${useLeft} after the rest of ${monthLabelOf(monthStr)})` : ''}, above expected usage ${expected} for ${monthLabelOf(month)}.`, left };
-    method = 'Fixed package'; classes = Number(lastPay.classes);
-    why = `Fixed package: repeat ${classes} classes (last paid ${lastPay.date}); expected ${frequency.expected}, teacher-leave reduction ${leave.count}, net expected ${expected}; balance ${left<0?`${owed} owed`:`${left} left`}; owed is covered within this package${ignoredText}${restText}`;
+  } else if (subjectLastPay && FEE_PACKAGE_SIZES.includes(Number(subjectLastPay.classes))) {
+    if (useLeft > expected) return { skip: `Fixed package ${subjectLastPay.classes}: ${left} shared classes left${restThisMonth ? ` (${useLeft} after the rest of ${monthLabelOf(monthStr)})` : ''}, above expected usage ${expected} for ${monthLabelOf(month)}.`, left };
+    method = 'Fixed package'; classes = Number(subjectLastPay.classes);
+    why = `Fixed package: repeat ${classes} classes (last paid ${subjectLastPay.date}); expected ${frequency.expected}, teacher-leave reduction ${leave.count}, net expected ${expected}; shared teacher-pool balance ${left<0?`${owed} owed`:`${left} left`}; owed is covered within this package${ignoredText}${restText}`;
     parentWhy = `your ${classes}-class package${owed ? ` (${owedText(owed)} will come out of it)` : ''}`;
   } else {
     method = frequency.method;
@@ -14616,7 +14665,7 @@ async function addSession() {
 
   const proceedToBalanceCheck = () => {
     sessionConfirmModal = null;
-    const remaining = studentRemaining(d.studentId, d.subjectId, d.classType);
+    const remaining = studentPoolRemainingForSubject(d.studentId, d.subjectId, d.classType);
     if (remaining - count < 0) {
       if (currentRole === 'Teacher') {
         // Teachers are blocked outright - no way to proceed from here. Admin gets the
@@ -14742,7 +14791,7 @@ async function saveSessionEdit(id) {
   const orig = data.sessions.find(x=>x.id===id);
   if (orig) {
     const giveBack = orig.classType === d.classType ? orig.count : 0;   // this class's own count is already in "used"
-    const leftAfter = studentRemaining(orig.studentId, orig.subjectId, d.classType) + giveBack - count;
+    const leftAfter = studentPoolRemainingForSubject(orig.studentId, orig.subjectId, d.classType) + giveBack - count;
     if (count > giveBack && leftAfter < 0) {
       const left = leftAfter + count;
       if (currentRole === 'Teacher') {
@@ -17674,7 +17723,7 @@ function renderFees() {
         <label>Classes <input type="number" id="calcClasses" value="${calcClasses}" min="0.5" step="0.5" style="width:80px" onchange="calcClasses=this.value; render();"></label>
       </div>
       ${calcSubj ? `<div class="hint">Rate for ${esc(calcSubj.name)} (${catLabel(calcSubj.category)}, ${calcType}, ${calcMode}): <b>₹${calcRate.toFixed(2)}</b> per class${calcRateInfo.special ? specialRateTag(calcRateInfo.special) + ' agreed for this student' : ''}</div>` : ''}
-      ${calcSubj && studentRemaining(calcStudentId, calcSubjectId, calcType) < 0 ? `<div class="hint" style="color:var(--brick)">⚠ Negative balance: this student is already ${Math.abs(studentRemaining(calcStudentId, calcSubjectId, calcType))} classes over for ${esc(calcSubj.name)} (${calcType}).</div>` : ''}
+      ${calcSubj && studentPoolRemainingForSubject(calcStudentId, calcSubjectId, calcType) < 0 ? `<div class="hint" style="color:var(--brick)">⚠ Negative balance: this student is already ${Math.abs(studentPoolRemainingForSubject(calcStudentId, calcSubjectId, calcType))} classes over for ${esc(calcSubj.name)} (${calcType}).</div>` : ''}
       <div class="row-form">
         <label>Date <input type="date" id="calcDate" value="${calcDate}" onchange="calcDate=this.value; render();"></label>
         <button type="button" class="btn-small" onclick="calcDate='${todayStr}'; render();">Today</button>
@@ -20029,17 +20078,13 @@ function teacherStudentCardHtml(s, teacher) {
     TYPES.forEach(ty => {
       const bought = studentSubscribed(s.id, subj.id, ty), used = studentUsed(s.id, subj.id, ty);
       if (bought === 0 && used === 0) return;
-      const nextExpiry = allocateSubscriptions(s.id, subj.id, ty)
-        .filter(b => b.remainingHere > 0 && b.expiresOn && b.expiresOn >= todayStr)
-        .sort((a,b) => a.expiresOn.localeCompare(b.expiresOn))[0];
-      subjRows.push(`<tr><td>${esc(subj.name)}</td><td>${ty}</td><td>${bought}</td><td>${used}</td>
-        <td style="font-weight:600;color:${bought-used<=0?'var(--brick)':'inherit'}">${bought-used}</td>
-        <td>${nextExpiry ? `${nextExpiry.remainingHere} on ${esc(dayDate(nextExpiry.expiresOn))}` : '<span class="hint">—</span>'}</td></tr>`);
+      subjRows.push(`<tr><td>${esc(subj.name)}</td><td>${ty}</td><td>${bought}</td><td>${used}</td></tr>`);
     });
     if (!TYPES.some(ty => studentSubscribed(s.id, subj.id, ty) || studentUsed(s.id, subj.id, ty))) {
-      subjRows.push(`<tr><td>${esc(subj.name)}</td><td colspan="5" class="hint">No classes subscribed yet</td></tr>`);
+      subjRows.push(`<tr><td>${esc(subj.name)}</td><td colspan="3" class="hint">No credits or attendance yet</td></tr>`);
     }
   });
+  const poolSummary = TYPES.map(ty => `${ty}: ${studentPoolRemaining(s.id, teacher.id, ty)} left`).join(' · ');
   const search = [s.name, s.code, s.parentName, s.email, gradeName, ...studentNums, ...parentNums].join(' ').toLowerCase();
   const term = teacherStudentSearch.trim().toLowerCase();
   const hidden = term && !search.includes(term);
@@ -20047,6 +20092,7 @@ function teacherStudentCardHtml(s, teacher) {
     <div class="card teacher-student-card" data-search="${escAttr(search)}" style="margin-bottom:12px${hidden ? ';display:none' : ''}">
       <h3 style="margin:0 0 2px">${esc(studentLabel(s))}</h3>
       ${classLine ? `<div class="hint" style="margin:0 0 8px">${esc(classLine)}</div>` : ''}
+      <div style="margin:8px 0;padding:10px;border:1px solid var(--forest);border-radius:9px;background:rgba(60,94,66,.06)"><b>Shared subscription balance</b><div style="font-size:13px;margin-top:4px">${esc(poolSummary)}</div><div class="hint">Credits from all subjects with this teacher are pooled. Subject-wise purchases and attendance remain listed below.</div></div>
       <div style="font-size:14px;line-height:1.8">
         <div><b>Parent:</b> ${s.parentName ? esc(s.parentName) : '<span class="hint">—</span>'}</div>
         <div><b>Parent mobile:</b> ${parentNums.length ? parentNums.map(teacherStudentPhoneLinks).join('') : '<span class="hint">—</span>'}</div>
@@ -20054,7 +20100,7 @@ function teacherStudentCardHtml(s, teacher) {
         <div><b>Email:</b> ${s.email ? `<a href="mailto:${escAttr(s.email)}">${esc(s.email)}</a>` : '<span class="hint">—</span>'}</div>
       </div>
       ${subjRows.length ? `<div class="table-scroll" style="margin-top:10px"><table>
-        <tr><th>Subject</th><th>Type</th><th>Subscribed</th><th>Used</th><th>Left</th><th>Next expiry</th></tr>
+        <tr><th>Subject</th><th>Type</th><th>Credits added</th><th>Classes used</th></tr>
         ${subjRows.join('')}
       </table></div>` : ''}
     </div>`;
@@ -21877,9 +21923,9 @@ function renderTeacherAttendance(teacher) {
   const subjectOptions = availSubjects.map(s=>`<option value="${s.id}" ${d.subjectId===s.id?'selected':''}>${esc(s.name)} (${catLabel(s.category)})</option>`).join('');
   const canAdd = d.studentId && d.subjectId && d.date && d.mode;
   const balanceNote = (d.studentId && d.subjectId)
-    ? `<div class="hint">${esc(studentName(d.studentId))} — ${esc(subjectName(d.subjectId))}: ${TYPES.map(ty=>`${ty} left: <b>${studentRemaining(d.studentId,d.subjectId,ty)}</b>`).join(' · ')}</div>` : '';
-  const noBalanceWarning = (d.studentId && d.subjectId && studentRemaining(d.studentId, d.subjectId, d.classType) <= 0)
-    ? `<div class="hint" style="color:var(--brick)">${esc(studentName(d.studentId))} has no ${d.classType} classes remaining for ${esc(subjectName(d.subjectId))} — this student needs a new subscription payment before logging this class.</div>` : '';
+    ? `<div class="hint">${esc(studentName(d.studentId))} — shared ${d.classType || 'class'} pool for ${esc(subjectName(d.subjectId))} and other subjects with this teacher: <b>${studentPoolRemainingForSubject(d.studentId,d.subjectId,d.classType || 'Group')} classes remaining</b>.</div>` : '';
+  const noBalanceWarning = (d.studentId && d.subjectId && studentPoolRemainingForSubject(d.studentId, d.subjectId, d.classType) <= 0)
+    ? `<div class="hint" style="color:var(--brick)">${esc(studentName(d.studentId))} has no ${d.classType} credits remaining in the shared pool with this teacher — ask Admin to add subscription credits before logging this class.</div>` : '';
 
   const monthEntries = (teacherAttendanceViewMode === 'day'
       ? data.sessions.filter(s=>s.teacherId===teacher.id && s.date===d.date)
