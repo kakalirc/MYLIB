@@ -11934,7 +11934,7 @@ function demandRowNote(r) {
   const classesNote = r.classesEdited ? `${r.why} → classes changed by admin to ${r.classes}` : r.why;
   const frequencySource = r.frequencyMethod || '';
   return `${r.manual ? 'Calculated ' + todayStr + ' for ' + monthLabelOf(r.month) : demandRunLabel(r.month)} · ${classesNote}. Amount: ${price}${r.leaveAdjustment ? `. Teacher-leave adjustment: −${r.leaveAdjustment} class${r.leaveAdjustment===1?'':'es'} (${r.leaveNote})` : ''}${r.reviewFlag ? `. REVIEW: ${r.reviewFlag}` : ''}`
-    + (frequencySource && frequencySource !== 'Saved frequency' ? `\nFrequency source: ${frequencySource}` : '')
+    + (frequencySource ? `\nFrequency source: ${frequencySource}` : '')
     + (r.parentWhy && !r.classesEdited ? `\n${PARENT_WHY_PREFIX}${r.classes} classes): ${r.parentWhy}` : '');
 }
 // Yellow warning for any calculated request whose class count did not use the saved student/subject frequency.
