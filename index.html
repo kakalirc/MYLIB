@@ -7763,9 +7763,9 @@ function studentTypeBalanceLabel(studentId, subjectPool) {
   const teacherId = subjectPool && subjectPool.length ? subjectPool[0].teacherId : '';
   return TYPES.map(type => {
     const hasCredits = studentPoolSubscribed(studentId, teacherId, type) > 0 || studentPoolUsed(studentId, teacherId, type) > 0;
-    if (!hasCredits) return type === 'Individual' ? 'Individual —' : 'Group —';
+    if (!hasCredits) return type === 'Individual' ? 'Individual pool —' : 'Group pool —';
     const balance = studentPoolRemaining(studentId, teacherId, type);
-    const shortType = type === 'Individual' ? 'Individual' : 'Group';
+    const shortType = type === 'Individual' ? 'Individual pool' : 'Group pool';
     return `${shortType} ${balance<=0?'⚠ ':''}${balance}`;
   }).join(' | ');
 }
@@ -21966,8 +21966,11 @@ function renderTeacherAttendance(teacher) {
   const availSubjects = d.studentId ? subjectsForStudentAndTeacher(d.studentId, teacher.id) : [];
   const subjectOptions = availSubjects.map(s=>`<option value="${s.id}" ${d.subjectId===s.id?'selected':''}>${esc(s.name)} (${catLabel(s.category)})</option>`).join('');
   const canAdd = d.studentId && d.subjectId && d.date && d.mode;
-  const balanceNote = (d.studentId && d.subjectId)
-    ? `<div class="hint">${esc(studentName(d.studentId))} — shared ${d.classType || 'class'} pool for ${esc(subjectName(d.subjectId))} and other subjects with this teacher: <b>${studentPoolRemainingForSubject(d.studentId,d.subjectId,d.classType || 'Group')} classes remaining</b>.</div>` : '';
+  const balanceNote = (d.studentId && d.subjectId && d.classType)
+    ? sharedPoolDetailHtml(d.studentId, teacher.id, d.classType)
+    : (d.studentId && d.subjectId
+      ? `<div class="hint">${esc(studentName(d.studentId))} — select Group or Individual to view the shared balance.</div>`
+      : '');
   const noBalanceWarning = (d.studentId && d.subjectId && studentPoolRemainingForSubject(d.studentId, d.subjectId, d.classType) <= 0)
     ? `<div class="hint" style="color:var(--brick)">${esc(studentName(d.studentId))} has no ${d.classType} credits remaining in the shared pool with this teacher — ask Admin to add subscription credits before logging this class.</div>` : '';
 
