@@ -10963,6 +10963,43 @@ function applyDiscountToLocal(s, row) {
   if (row.amount_paid != null) s.amountPaid = Number(row.amount_paid);
 }
 // Work the family's pending requests out again and save any that changed. Returns an error text or ''.
+// Recalculate the saved pricing for all pending requests in a family using current fee rates and bulk-discount rules.
+async function recalculatePendingFamilyFees(studentId) {
+  const reqs = familyDiscountRequests(studentId);
+  if (!reqs.length) { alert('No recalculable pending requests found for this family.'); return; }
+  const priced = [];
+  for (const r of reqs) {
+    const mode = studentUsualMode(r.studentId, r.subjectId, r.type);
+    const base = feeBaseFor(r.subjectId, r.type, mode, r.classes, r.studentId);
+    if (base > 0) priced.push({ ...r, baseAmount: base, _recalcMode: mode });
+  }
+  if (!priced.length) { alert('No current fee rates are available for these pending requests.'); return; }
+  const items = priced.map(r => ({
+    key: r.id, studentId: r.studentId, classes: r.classes, base: r.baseAmount,
+    fixed: r.discountBasis === 'off' ? 'off' : r.discountBasis === 'manual' ? 'manual' : null
+  }));
+  const discounts = bulkDiscountFor(items);
+  for (const r of priced) {
+    const d = discounts.get(r.id);
+    if (!d) continue;
+    const manual = r.discountBasis === 'manual';
+    const patch = {
+      base_amount: r.baseAmount,
+      discount_percent: manual ? 0 : d.percent,
+      discount_basis: manual ? 'manual' : d.basis,
+      discount_classes: d.classes,
+      discount_group: d.group
+    };
+    if (!manual) patch.amount_paid = d.amount;
+    const { error } = await sb.from('subscriptions').update(patch).eq('id', r.id).eq('kind', 'Request');
+    if (error) { alert(isDiscountColError(error) ? DISCOUNT_COLS_MSG : 'Fee recalculation failed: ' + error.message); await loadSubscriptions(); render(); return; }
+    const local = data.subscriptions.find(x => x.id === r.id);
+    if (local) applyDiscountToLocal(local, patch);
+  }
+  await loadSubscriptions();
+  render();
+  alert(`Recalculated ${priced.length} pending request(s) using current fee rates and family discounts. Paid records were not changed.`);
+}
 async function repriceFamilyRequests(studentId) {
   const reqs = familyDiscountRequests(studentId);
   if (!reqs.length) return '';
@@ -11681,7 +11718,7 @@ function pendingFeeRequestsByFamilyHtml() {
         const phones = familyPhones(f.sid);
         const head = `<tr class="pending-fee-family-row" style="background:var(--soft)"><td colspan="9" style="white-space:normal">
           <b>${esc(familyParentName(f.sid))}</b> · ${esc(phones.join(', ') || '—')}${copyBtnHtml(phones[0])} · ${f.reqs.length} request${f.reqs.length === 1 ? '' : 's'} · <b>Family total ₹${total.toFixed(2)}</b>
-          <span style="margin-left:6px"><button class="btn-small" onclick="generateFeeMessageForRequest('${f.reqs[0].id}')">Message</button>${familyWaChips(f.sid, familyFeeMessage(f.sid))}${f.reqs.length > 1 ? `<button class="btn-small btn-primary" onclick="startMarkAllPaid('${f.sid}')">Mark all paid</button>` : ''}</span> ${familyReminderHtml(f.sid)}
+          <span style="margin-left:6px"><button class="btn-small" onclick="recalculatePendingFamilyFees('${f.sid}')">Recalculate fees</button><button class="btn-small" onclick="generateFeeMessageForRequest('${f.reqs[0].id}')">Message</button>${familyWaChips(f.sid, familyFeeMessage(f.sid))}${f.reqs.length > 1 ? `<button class="btn-small btn-primary" onclick="startMarkAllPaid('${f.sid}')">Mark all paid</button>` : ''}</span> ${familyReminderHtml(f.sid)}
         </td></tr>`;
         const rows = kids.map(kid => {
           const mine = f.reqs.filter(r => r.studentId === kid);
@@ -11689,7 +11726,7 @@ function pendingFeeRequestsByFamilyHtml() {
             const isEditing = editingRequestId === r.id;
             const subjectOptions = subjectsForStudent(r.studentId).map(s => `<option value="${s.id}" ${editRequestDraft.subjectId===s.id?'selected':''}>${esc(studentLabel(s))}</option>`).join('');
             const editPanel = isEditing && formsHere ? `<tr class="pending-fee-edit-row"><td colspan="9"><div style="margin:8px 0;padding:12px;border:1px solid var(--forest);border-radius:8px;background:rgba(60,94,66,0.06)"><div class="hint" style="margin-bottom:8px"><b>Edit pending fee request</b> — ${esc(studentNameWithCode(r.studentId))}</div>${editRequestMsg ? `<div class="hint" style="color:var(--brick)">${esc(editRequestMsg)}</div>` : ''}<div class="row-form" style="margin-bottom:0"><select onchange="editRequestDraftSet('subjectId', this.value)">${subjectOptions}</select><select onchange="editRequestDraftSet('type', this.value)">${TYPES.map(ty=>`<option value="${ty}" ${editRequestDraft.type===ty?'selected':''}>${ty}</option>`).join('')}</select><label>Classes <input type="number" id="editReqClasses_${r.id}" value="${editRequestDraft.classes}" min="0.5" step="0.5" style="width:80px" oninput="requestQuoteInput('edit','classes',this.value)"></label><label>Amount ₹ <input type="number" id="editReqAmount_${r.id}" value="${editRequestDraft.amountPaid}" min="0" step="any" style="width:100px" oninput="requestQuoteInput('edit','amount',this.value)"></label><label>Requested date <input type="date" id="editReqDate_${r.id}" value="${editRequestDraft.date}" onchange="editRequestDraft.date=this.value"></label><button class="btn-small btn-primary" onclick="saveRequestEdit('${r.id}')">Save</button><button class="btn-small" onclick="cancelEditRequest()">Cancel</button></div><div class="hint" id="editReqQuoteHint">${feeQuoteHintHtml(editRequestDraft, 'edit')}</div></div></td></tr>` : '';
-            return `<tr class="pending-fee-request-row"><td data-label="Select"><input type="checkbox" aria-label="Select pending request for ${esc(studentNameWithCode(r.studentId))}" ${selectedPendingRequestIds.has(r.id) ? 'checked' : ''} onchange="togglePendingRequestSelection('${r.id}',this.checked)"></td><td data-label="Student">${esc(studentNameWithCode(r.studentId))}</td><td data-label="Subject">${esc(subjectName(r.subjectId))}</td><td data-label="Type">${r.type}</td><td data-label="Classes requested">${r.classes}</td><td data-label="Classes remaining"><b>${studentRemaining(r.studentId, r.subjectId, r.type)}</b></td><td data-label="Amount">${(r.amountPaid || 0).toFixed(2)}${requestDiscountHint(r)}</td><td data-label="Requested date"><div class="pending-request-date"><b>${esc(r.date || '—')}</b>${savedAtHtml(r.createdAt, r.date)}</div></td><td data-label="Reference &amp; working">${r.paymentReference ? esc(r.paymentReference) : '<span class="hint">—</span>'}${calcNoteHtml(r)}<div class="pending-request-actions">${markingPaidId === r.id ? '<span class="hint">Confirm below</span>' : `<button class="btn-small" onclick="startMarkPaid('${r.id}')">Mark paid</button><button class="btn-small" onclick="startEditRequest('${r.id}')">Edit</button><button class="icon-btn" title="Remove pending request" aria-label="Remove pending request" onclick="if(confirm('Remove this pending fee request? This cannot be undone.')) cancelFeeRequest('${r.id}')">✕</button>`}</div></td></tr>${editPanel}`;
+            return `<tr class="pending-fee-request-row"><td data-label="Select"><input type="checkbox" aria-label="Select pending request for ${esc(studentNameWithCode(r.studentId))}" ${selectedPendingRequestIds.has(r.id) ? 'checked' : ''} onchange="togglePendingRequestSelection('${r.id}',this.checked)"></td><td data-label="Student">${esc(studentNameWithCode(r.studentId))}</td><td data-label="Subject">${esc(subjectName(r.subjectId))}</td><td data-label="Type">${r.type}</td><td data-label="Classes requested">${r.classes}</td><td data-label="Classes remaining"><b>${studentRemaining(r.studentId, r.subjectId, r.type)}</b></td><td data-label="Amount">${(r.amountPaid || 0).toFixed(2)}${requestDiscountHint(r)}</td><td data-label="Requested date"><div class="pending-request-date"><b>${esc(r.date || '—')}</b>${savedAtHtml(r.createdAt, r.date)}</div></td><td data-label="Reference &amp; working">${r.paymentReference ? esc(r.paymentReference) : '<span class="hint">—</span>'}${calcNoteHtml(r)}<div class="pending-request-actions">${markingPaidId === r.id ? '<span class="hint">Confirm below</span>' : `<button class="btn-small" onclick="recalculatePendingFamilyFees('${r.studentId}')">Recalculate</button><button class="btn-small" onclick="startMarkPaid('${r.id}')">Mark paid</button><button class="btn-small" onclick="startEditRequest('${r.id}')">Edit</button><button class="icon-btn" title="Remove pending request" aria-label="Remove pending request" onclick="if(confirm('Remove this pending fee request? This cannot be undone.')) cancelFeeRequest('${r.id}')">✕</button>`}</div></td></tr>${editPanel}`;
           }).join('')
             + (kids.length > 1 ? `<tr class="pending-fee-subtotal-row"><td colspan="9"><span>Subtotal for ${esc((data.students.find(s => s.id === kid) || {}).name || '')}</span><b>₹${mine.reduce((a, r) => a + (r.amountPaid || 0), 0).toFixed(2)}</b></td></tr>` : '');
         }).join('');
