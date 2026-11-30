@@ -11035,7 +11035,7 @@ async function applyIgnoreLeftToRequests(requests, checked, studentId) {
   if (!repriced) alert('The Ignore classes left choice and class count were saved, but family fee repricing did not complete.');
   render();
 }
-async async function setPendingRequestIgnoreLeft(id, checked) {
+async function setPendingRequestIgnoreLeft(id, checked) {
   const r = data.subscriptions.find(x => x.id === id && x.kind === 'Request');
   if (!r || !isMonthlyAutoRequest(r)) return;
   if (/classes changed by admin|amount set by admin/i.test(r.calcNote || '')) { alert('This request has a manual class or amount override and cannot use this setting.'); render(); return; }
