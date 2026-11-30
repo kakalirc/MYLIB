@@ -6191,7 +6191,7 @@ async function loadStudentsAndSubscriptions() {
       reminderSentAt: r.reminder_sent_at || '', reminderCount: Number(r.reminder_count) || 0,
       baseAmount: r.base_amount == null ? null : Number(r.base_amount), discountPercent: Number(r.discount_percent) || 0,
       discountBasis: r.discount_basis || '', discountClasses: Number(r.discount_classes) || 0, discountGroup: r.discount_group || '',
-      transferGroupId: r.transfer_group_id || '',
+      transferGroupId: r.transfer_group_id || '', teacherId: r.teacher_id || '',
       expiresOn: r.expires_on || '', expiredBatchId: r.expired_batch_id || '',
       createdAt: r.created_at || ''   // teachers' list (teacher_my_subscriptions) has no saved time
     }));
@@ -7941,8 +7941,10 @@ function studentRemaining(id, subjectId, type) { return studentSubscribed(id,sub
 // Option B: subjects enrolled with the same teacher share one credit pool per student and class type.
 // Financial subscription rows remain subject-specific; only class-credit consumption is pooled.
 function studentPoolSubscribed(studentId, teacherId, type) {
-  const subjectIds = new Set(subjectsForStudentAndTeacher(studentId, teacherId).map(x => x.id));
-  return data.subscriptions.filter(s => s.studentId === studentId && subjectIds.has(s.subjectId) && s.type === type && s.kind !== 'Request').reduce((sum, s) => sum + Number(s.classes || 0), 0);
+  return data.subscriptions.filter(s => {
+    const mappedTeacherId = s.teacherId || ((subject(s.subjectId) || {}).teacherId);
+    return s.studentId === studentId && mappedTeacherId === teacherId && s.type === type && s.kind !== 'Request';
+  }).reduce((sum, s) => sum + Number(s.classes || 0), 0);
 }
 function studentPoolUsed(studentId, teacherId, type) {
   return data.sessions.filter(s => s.studentId === studentId && s.teacherId === teacherId && s.classType === type).reduce((sum, s) => sum + Number(s.count || 0), 0);
@@ -11678,7 +11680,7 @@ function familyFeeMessage(studentId, short) {
       const dl = discountLabel(requestDiscountOf(r));
       if (dl) lines.push(`${ind}Fee: ${inrText(r.baseAmount)} less ${dl}`);
       lines.push(`${ind}Amount Payable: ${inrText(r.amountPaid)}`);
-      const left = studentRemaining(s.id, r.subjectId, r.type);
+      const left = studentPoolRemainingForSubject(s.id, r.subjectId, r.type);
       if (left < 0 || !requestIgnoredLeft(r)) lines.push(`${ind}Right now: ${remainingText(left)}`);   // owed always shows
     });
     if (kids.length > 1 && mine.length > 1) lines.push(`Subtotal for ${s.name}: ${inrText(mine.reduce((a, r) => a + (r.amountPaid || 0), 0))}`);
@@ -11868,7 +11870,7 @@ function pendingFeeRequestsByFamilyHtml() {
             const isEditing = editingRequestId === r.id;
             const subjectOptions = subjectsForStudent(r.studentId).map(s => `<option value="${s.id}" ${editRequestDraft.subjectId===s.id?'selected':''}>${esc(studentLabel(s))}</option>`).join('');
             const editPanel = isEditing && formsHere ? `<tr class="pending-fee-edit-row"><td colspan="9"><div style="margin:8px 0;padding:12px;border:1px solid var(--forest);border-radius:8px;background:rgba(60,94,66,0.06)"><div class="hint" style="margin-bottom:8px"><b>Edit pending fee request</b> — ${esc(studentNameWithCode(r.studentId))}</div>${editRequestMsg ? `<div class="hint" style="color:var(--brick)">${esc(editRequestMsg)}</div>` : ''}<div class="row-form" style="margin-bottom:0"><select onchange="editRequestDraftSet('subjectId', this.value)">${subjectOptions}</select><select onchange="editRequestDraftSet('type', this.value)">${TYPES.map(ty=>`<option value="${ty}" ${editRequestDraft.type===ty?'selected':''}>${ty}</option>`).join('')}</select><label>Classes <input type="number" id="editReqClasses_${r.id}" value="${editRequestDraft.classes}" min="0.5" step="0.5" style="width:80px" oninput="requestQuoteInput('edit','classes',this.value)"></label><label>Amount ₹ <input type="number" id="editReqAmount_${r.id}" value="${editRequestDraft.amountPaid}" min="0" step="any" style="width:100px" oninput="requestQuoteInput('edit','amount',this.value)"></label><label>Requested date <input type="date" id="editReqDate_${r.id}" value="${editRequestDraft.date}" onchange="editRequestDraft.date=this.value"></label><button class="btn-small btn-primary" onclick="saveRequestEdit('${r.id}')">Save</button><button class="btn-small" onclick="cancelEditRequest()">Cancel</button></div><div class="hint" id="editReqQuoteHint">${feeQuoteHintHtml(editRequestDraft, 'edit')}</div></div></td></tr>` : '';
-            return `<tr class="pending-fee-request-row"${pendingRequestFrequencyWarning(r)?' style="background:#fff1b8"':''}><td data-label="Select"><input type="checkbox" aria-label="Select pending request for ${esc(studentNameWithCode(r.studentId))}" ${selectedPendingRequestIds.has(r.id) ? 'checked' : ''} onchange="togglePendingRequestSelection('${r.id}',this.checked)"></td><td data-label="Student">${esc(studentNameWithCode(r.studentId))}</td><td data-label="Subject">${esc(subjectName(r.subjectId))}${pendingRequestFrequencyWarning(r)?'<div style="display:inline-block;margin-top:3px;padding:2px 5px;border-radius:4px;background:#ffe08a;color:#5b4300;font-size:10px;font-weight:700">⚠ SAVED FREQUENCY NOT USED</div>':''}</td><td data-label="Type">${r.type}</td><td data-label="Classes requested">${r.classes}</td><td data-label="Classes remaining"><b>${studentRemaining(r.studentId, r.subjectId, r.type)}</b></td><td data-label="Amount">${(r.amountPaid || 0).toFixed(2)}${requestDiscountHint(r)}</td><td data-label="Requested date"><div class="pending-request-date"><b>${esc(r.date || '—')}</b>${savedAtHtml(r.createdAt, r.date)}</div></td><td data-label="Reference &amp; working">${r.paymentReference ? esc(r.paymentReference) : '<span class="hint">—</span>'}${calcNoteHtml(r)}<div class="pending-request-actions">${markingPaidId === r.id ? '<span class="hint">Confirm below</span>' : `${isMonthlyAutoRequest(r) ? '<label style="display:inline-flex;align-items:center;gap:5px"><input type="checkbox" ' + (pendingIgnoreLeftValue(r) ? 'checked' : '') + ' onchange="stagePendingRequestIgnoreLeft(\'' + r.id + '\',this.checked)">Ignore classes left</label>' : ''}<button class="btn-small" onclick="startMarkPaid('${r.id}')">Mark paid</button><button class="btn-small" onclick="startEditRequest('${r.id}')">Edit</button><button class="icon-btn" title="Remove pending request" aria-label="Remove pending request" onclick="if(confirm('Remove this pending fee request? This cannot be undone.')) cancelFeeRequest('${r.id}')">✕</button>`}</div></td></tr>${editPanel}`;
+            return `<tr class="pending-fee-request-row"${pendingRequestFrequencyWarning(r)?' style="background:#fff1b8"':''}><td data-label="Select"><input type="checkbox" aria-label="Select pending request for ${esc(studentNameWithCode(r.studentId))}" ${selectedPendingRequestIds.has(r.id) ? 'checked' : ''} onchange="togglePendingRequestSelection('${r.id}',this.checked)"></td><td data-label="Student">${esc(studentNameWithCode(r.studentId))}</td><td data-label="Subject">${esc(subjectName(r.subjectId))}${pendingRequestFrequencyWarning(r)?'<div style="display:inline-block;margin-top:3px;padding:2px 5px;border-radius:4px;background:#ffe08a;color:#5b4300;font-size:10px;font-weight:700">⚠ SAVED FREQUENCY NOT USED</div>':''}</td><td data-label="Type">${r.type}</td><td data-label="Classes requested">${r.classes}</td><td data-label="Classes remaining"><b>${studentPoolRemainingForSubject(r.studentId, r.subjectId, r.type)}</b></td><td data-label="Amount">${(r.amountPaid || 0).toFixed(2)}${requestDiscountHint(r)}</td><td data-label="Requested date"><div class="pending-request-date"><b>${esc(r.date || '—')}</b>${savedAtHtml(r.createdAt, r.date)}</div></td><td data-label="Reference &amp; working">${r.paymentReference ? esc(r.paymentReference) : '<span class="hint">—</span>'}${calcNoteHtml(r)}<div class="pending-request-actions">${markingPaidId === r.id ? '<span class="hint">Confirm below</span>' : `${isMonthlyAutoRequest(r) ? '<label style="display:inline-flex;align-items:center;gap:5px"><input type="checkbox" ' + (pendingIgnoreLeftValue(r) ? 'checked' : '') + ' onchange="stagePendingRequestIgnoreLeft(\'' + r.id + '\',this.checked)">Ignore classes left</label>' : ''}<button class="btn-small" onclick="startMarkPaid('${r.id}')">Mark paid</button><button class="btn-small" onclick="startEditRequest('${r.id}')">Edit</button><button class="icon-btn" title="Remove pending request" aria-label="Remove pending request" onclick="if(confirm('Remove this pending fee request? This cannot be undone.')) cancelFeeRequest('${r.id}')">✕</button>`}</div></td></tr>${editPanel}`;
           }).join('')
             + (kids.length > 1 ? `<tr class="pending-fee-subtotal-row"><td colspan="9"><span>Subtotal for ${esc((data.students.find(s => s.id === kid) || {}).name || '')}</span><b>₹${mine.reduce((a, r) => a + (r.amountPaid || 0), 0).toFixed(2)}</b></td></tr>` : '');
         }).join('');
@@ -13710,7 +13712,7 @@ async function addFeeRequest() {
   const date = dateInput ? dateInput.value : '';
   requestMsg = '';
   if (!selectedStudentId || !d.subjectId || !d.type || !classes || classes <= 0 || !date) return;
-  const currentRemaining = studentRemaining(selectedStudentId, d.subjectId, d.type);
+  const currentRemaining = studentPoolRemainingForSubject(selectedStudentId, d.subjectId, d.type);
   if (currentRemaining < 0 && classes < Math.abs(currentRemaining)) {
     requestMsg = `This student is already ${Math.abs(currentRemaining)} classes over for this subject — the new fee request must be for at least ${Math.abs(currentRemaining)} classes.`;
     render();
@@ -14269,7 +14271,7 @@ async function deleteSubscription(id) {
   const what = sub.kind === 'Refund' ? 'refund' : 'payment';
   // Deleting a payment takes its classes out of the balance; refuse if classes already given would then go negative.
   if (sub.kind !== 'Refund' && sub.kind !== 'Request') {
-    const left = studentRemaining(sub.studentId, sub.subjectId, sub.type) - sub.classes;
+    const left = studentPoolRemainingForSubject(sub.studentId, sub.subjectId, sub.type) - sub.classes;
     if (left < 0) { alert(`Can't delete this payment: ${subjectName(sub.subjectId)} (${sub.type}) would be left at ${fmtN(left)} classes, because classes have already been given against it. Edit the payment instead.`); return; }
   }
   if (!confirm(`Delete this ${what} for good? ${subjectName(sub.subjectId)}, ${sub.type}, ${fmtN(Math.abs(sub.classes))} classes, ₹${Math.abs(sub.amountPaid || 0).toFixed(2)}, ${sub.date || ''}. This cannot be undone.`)) return;
@@ -16532,7 +16534,7 @@ function renderStudents() {
       <h3>Fee requests <button class="help-btn" onclick="openHelp('fee-requests',event)">?</button></h3>
       <div class="hint">A fee request is a placeholder for an expected payment — it does not add to the student's class count until you mark it Paid. Once paid, it becomes a normal subscription payment in the history below.</div>
       ${requestMsg ? `<div class="hint" style="color:var(--brick)">${esc(requestMsg)}</div>` : ''}
-      ${requestDraft.subjectId && studentRemaining(student.id, requestDraft.subjectId, requestDraft.type) < 0 ? `<div class="hint" style="color:var(--brick)">⚠ Negative balance: this student is already ${Math.abs(studentRemaining(student.id, requestDraft.subjectId, requestDraft.type))} classes over for ${esc(subjectName(requestDraft.subjectId))} (${requestDraft.type}). A new fee request must cover at least that many classes.</div>` : ''}
+      ${requestDraft.subjectId && studentPoolRemainingForSubject(student.id, requestDraft.subjectId, requestDraft.type) < 0 ? `<div class="hint" style="color:var(--brick)">⚠ Negative balance: this student is already ${Math.abs(studentPoolRemainingForSubject(student.id, requestDraft.subjectId, requestDraft.type))} classes over in this teacher's shared pool (${requestDraft.type}). A new fee request must cover at least that many classes.</div>` : ''}
       ${enrolledSubjects.length===0 ? '' : `
       <div class="row-form">
         <select onchange="requestDraftSet('subjectId', this.value)">${requestSubjectOptions}</select>
@@ -17000,9 +17002,9 @@ function renderLog() {
   const subjectOptions = availSubjects.map(s=>`<option value="${s.id}" ${d.subjectId===s.id?'selected':''}>${esc(s.name)} (${catLabel(s.category)})</option>`).join('');
 
   const balanceNote = (d.studentId && d.subjectId)
-    ? `<div class="hint">${esc(studentName(d.studentId))} — ${esc(subjectName(d.subjectId))}: ${TYPES.map(ty=>`${ty} left: <b>${studentRemaining(d.studentId,d.subjectId,ty)}</b>`).join(' · ')}</div>` : '';
-  const noBalanceWarning = (d.studentId && d.subjectId && studentRemaining(d.studentId, d.subjectId, d.classType) <= 0)
-    ? `<div class="hint" style="color:var(--brick)">${esc(studentName(d.studentId))} has no ${d.classType} classes remaining for ${esc(subjectName(d.subjectId))} — record a new subscription payment in Students &amp; Subscriptions before logging this class.</div>` : '';
+    ? `<div class="hint">${esc(studentName(d.studentId))} — shared ${d.classType || 'class'} pool for ${esc(subjectName(d.subjectId))} and the other subjects with this teacher: <b>${studentPoolRemainingForSubject(d.studentId,d.subjectId,d.classType || 'Group')} classes remaining</b>.</div>` : '';
+  const noBalanceWarning = (d.studentId && d.subjectId && studentPoolRemainingForSubject(d.studentId, d.subjectId, d.classType) <= 0)
+    ? `<div class="hint" style="color:var(--brick)">${esc(studentName(d.studentId))} has no ${d.classType} credits remaining in the shared pool with this teacher — ask Admin to add subscription credits before logging this class.</div>` : '';
 
   const canAdd = d.studentId && d.subjectId && d.date && d.mode;
 
@@ -20006,7 +20008,7 @@ function studentFeeCalculatorHtml(student) {
     `<option value="${s.id}" ${s.id===sCalcSubjectId?'selected':''}>${esc(s.name)} (${catLabel(s.category)})</option>`
   ).join('');
 
-  const remaining = calcSubj ? studentRemaining(student.id, sCalcSubjectId, sCalcType) : null;
+  const remaining = calcSubj ? studentPoolRemainingForSubject(student.id, sCalcSubjectId, sCalcType) : null;
 
   const ratesFeesContent = !studentRatesFeesPanelOpen ? '' : !mySubjs.length ? `
     <div class="card"><div class="empty">You are not enrolled in any subjects yet — contact the admin to get enrolled.</div></div>` : `
