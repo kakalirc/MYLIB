@@ -17000,7 +17000,7 @@ function renderLog() {
   const teacher = data.teachers.find(t=>t.id===d.teacherId);
   const roster = byName(studentsForTeacher(d.teacherId).filter(s=>!s.archived));
   const studentOptions = roster.map(s=>{
-    const bal = ` [${studentTypeBalanceLabel(s.id, subjectsForStudent(s.id))}]`;
+    const bal = ` [${studentTypeBalanceLabel(s.id, subjectsForStudentAndTeacher(s.id, d.teacherId))}]`;
     return `<option value="${s.id}" ${d.studentId===s.id?'selected':''}>${esc(studentLabel(s))}${bal}</option>`;
   }).join('');
 
