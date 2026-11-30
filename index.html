@@ -17518,7 +17518,7 @@ function renderFees() {
       <tr><th>Student</th><th>Subject</th><th>Type</th><th>Classes</th><th>Amount</th><th>Date</th><th>Status</th><th>Used</th><th>Expired</th><th>Remaining</th><th>Reference &amp; Remarks</th></tr>
       ${allPaymentsFiltered.map(r=>`
         <tr${r.status==='Refund'?' style="color:var(--brick)"':''}><td>${esc(r.studentName)}</td><td>${esc(r.subjectName)}</td><td>${r.type}</td><td>${r.classes}</td><td>${(r.amountPaid||0).toFixed(2)}</td>
-          <td>${r.date||'—'}${savedAtHtml(r.createdAt, r.date)}</td><td>${subscriptionStatusCellHtml(r)}</td><td>${r.status==='Refund'?'—':r.usedHere}</td><td>${r.status==='Refund'||!r.expiredClasses?'—':`<span style="color:var(--brick)">${r.expiredClasses}</span>`}</td><td>${r.status==='Refund'?'—':r.remainingHere}</td><td>${r.paymentReference?esc(r.paymentReference):'<span class="hint">—</span>'}${r.paymentRemarks?`<div class="hint">${esc(r.paymentRemarks)}</div>`:''}${calcNoteHtml(r)}</td></tr>`).join('')}
+          <td>${r.date||'—'}${savedAtHtml(r.createdAt, r.date)}</td><td>${subscriptionStatusCellHtml(r)}</td><td>${r.status==='Refund'?'—':r.usedHere}</td><td>${r.status==='Refund'||!r.expiredClasses?'—':`<span style="color:var(--brick)">${r.expiredClasses}</span>`}</td><td>${r.status==='Refund'?'—':studentPoolRemainingForSubject(r.studentId, r.subjectId, r.type)}</td><td>${r.paymentReference?esc(r.paymentReference):'<span class="hint">—</span>'}${r.paymentRemarks?`<div class="hint">${esc(r.paymentRemarks)}</div>`:''}${calcNoteHtml(r)}</td></tr>`).join('')}
     </table></div>` : (allPaymentsStudentFilter==='' ? '<div class="empty">Pick a student above to see their subscription payments.</div>' : `<div class="empty">No matching subscription payments.</div>`);
   const allPaymentsStudentOptions = `
     <option value="" ${allPaymentsStudentFilter===''?'selected':''}>Pick a student…</option>
@@ -19379,11 +19379,15 @@ function renderStudentReportCards(student, viewMonth, monthSetterFn, titlePrefix
   // parts: optional list of cards to show (student login splits them across its menu). Left out = all cards.
   const want = p => !parts || parts.includes(p);
   const myEnrolledSubjects = byName(subjectsForStudent(student.id));
-  const balRows = myEnrolledSubjects.length ? myEnrolledSubjects.map(subj => TYPES.map(ty=>{
-    const sub=studentSubscribed(student.id,subj.id,ty), used=studentUsed(student.id,subj.id,ty), left=sub-used;
+  const balanceGroups = new Map();
+  myEnrolledSubjects.forEach(subj => { const key = subj.teacherId || `subject:${subj.id}`; if (!balanceGroups.has(key)) balanceGroups.set(key, { teacherId: subj.teacherId || '', subjects: [] }); balanceGroups.get(key).subjects.push(subj); });
+  const balRows = balanceGroups.size ? [...balanceGroups.values()].flatMap(group => TYPES.map(ty=>{
+    const sub = group.teacherId ? studentPoolSubscribed(student.id, group.teacherId, ty) : studentSubscribed(student.id, group.subjects[0].id, ty);
+    const used = group.teacherId ? studentPoolUsed(student.id, group.teacherId, ty) : studentUsed(student.id, group.subjects[0].id, ty);
+    const left = sub-used;
     if (sub===0 && used===0) return '';
-    return `<tr><td>${esc(subj.name)}</td><td>${ty}</td><td>${sub}</td><td>${used}</td><td class="${left<=2?'low':'ok'}">${left}</td></tr>`;
-  }).join('')).join('') : '<tr><td colspan="5" class="hint">Not enrolled in any subject.</td></tr>';
+    return `<tr><td>${esc(group.teacherId ? teacherName(group.teacherId) : '—')}</td><td>${esc(group.subjects.map(x=>x.name).join(' + '))}</td><td>${ty}</td><td>${sub}</td><td>${used}</td><td class="${left<=2?'low':'ok'}">${left}</td></tr>`;
+  })).join('') : '<tr><td colspan="6" class="hint">Not enrolled in any subject.</td></tr>';
 
   const monthSessions = data.sessions.filter(s=>s.studentId===student.id && s.date.startsWith(viewMonth)).sort((a,b)=>a.date.localeCompare(b.date));
   const rows = monthSessions.length ? `
@@ -19403,7 +19407,7 @@ function renderStudentReportCards(student, viewMonth, monthSetterFn, titlePrefix
   const myTransfers = transferHistoryRows(student.id);
   const paymentsHtml = (myPayments.length || myTransfers.length) ? `
     <div class="table-scroll"><table>
-      <tr><th>Subject</th><th>Type</th><th>Classes</th><th>Amount</th><th>Date</th><th>Status</th><th>Used</th><th>Expired</th><th>Remaining</th><th>Reference &amp; Remarks</th></tr>
+      <tr><th>Subject</th><th>Type</th><th>Classes</th><th>Amount</th><th>Date</th><th>Status</th><th>Used in subject</th><th>Expired</th><th>Shared pool remaining</th><th>Reference &amp; Remarks</th></tr>
       ${myPayments.map(r=>`
         <tr${r.status==='Refund'?' style="color:var(--brick)"':''}>
           <td>${esc(r.subjectName)}</td><td>${r.type}</td><td>${r.classes}</td><td>${(r.amountPaid||0).toFixed(2)}</td>
@@ -19481,7 +19485,7 @@ function renderStudentReportCards(student, viewMonth, monthSetterFn, titlePrefix
     ${want('subs') ? `<div class="card">
       <h2>${titlePrefix} Subscription Report</h2>
       <div class="table-scroll"><table>
-        <tr><th>Subject</th><th>Type</th><th>Subscribed</th><th>Used</th><th>Remaining</th></tr>
+        <tr><th>Teacher</th><th>Subjects pooled</th><th>Type</th><th>Credits pooled</th><th>Classes used</th><th>Shared remaining</th></tr>
         ${balRows}
       </table></div>
     </div>` : ''}
