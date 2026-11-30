@@ -19511,7 +19511,7 @@ function renderStudentReportCards(student, viewMonth, monthSetterFn, titlePrefix
     ${want('subs') ? `<div class="card">
       <h2>${titlePrefix} Subscription Report</h2>
       <div class="table-scroll"><table>
-        <tr><th>Teacher</th><th>Subjects pooled</th><th>Type</th><th>Total credits purchased</th><th>Total attendance across subjects</th><th>Combined balance</th></tr>
+        <tr><th>Teacher</th><th>Subjects pooled</th><th>Type</th><th>Total credits purchased</th><th>Total attendance across subjects</th><th>Combined balance</th><th>Deduction source</th></tr>
         ${balRows}
       </table></div>
     </div>` : ''}
@@ -20120,7 +20120,7 @@ function teacherStudentCardHtml(s, teacher) {
       subjRows.push(`<tr><td>${esc(subj.name)}</td><td colspan="3" class="hint">No credits or attendance yet</td></tr>`);
     }
   });
-  const poolSummary = TYPES.map(ty => sharedPoolDetailHtml(s.id, teacher.id, ty)).join('');
+  const poolSummary = TYPES.filter(ty => studentPoolSubscribed(s.id, teacher.id, ty) || studentPoolUsed(s.id, teacher.id, ty)).map(ty => sharedPoolDetailHtml(s.id, teacher.id, ty)).join('');
   const search = [s.name, s.code, s.parentName, s.email, gradeName, ...studentNums, ...parentNums].join(' ').toLowerCase();
   const term = teacherStudentSearch.trim().toLowerCase();
   const hidden = term && !search.includes(term);
