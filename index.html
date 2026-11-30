@@ -10992,11 +10992,10 @@ async function recalculatePendingFamilyFees(studentId) {
     };
     if (!manual) patch.amount_paid = d.amount;
     const { error } = await sb.from('subscriptions').update(patch).eq('id', r.id).eq('kind', 'Request');
-    if (error) { alert(isDiscountColError(error) ? DISCOUNT_COLS_MSG : 'Fee recalculation failed: ' + error.message); await loadSubscriptions(); render(); return; }
+    if (error) { alert(isDiscountColError(error) ? DISCOUNT_COLS_MSG : 'Fee recalculation failed: ' + error.message); render(); return; }
     const local = data.subscriptions.find(x => x.id === r.id);
     if (local) applyDiscountToLocal(local, patch);
   }
-  await loadSubscriptions();
   render();
   alert(`Recalculated ${priced.length} pending request(s) using current fee rates and family discounts. Paid records were not changed.`);
 }
