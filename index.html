@@ -10965,7 +10965,9 @@ function applyDiscountToLocal(s, row) {
 // Work the family's pending requests out again and save any that changed. Returns an error text or ''.
 // Recalculate the saved pricing for all pending requests in a family using current fee rates and bulk-discount rules.
 async function recalculatePendingFamilyFees(studentId, quiet = false) {
-  const reqs = familyDiscountRequests(studentId);
+  // Reprice every pending request in the family, including newly recalculated requests
+  // that do not yet have a saved base_amount. Filtering those out leaves the family total stale.
+  const reqs = familyPendingRequests(studentId);
   if (!reqs.length) { if (!quiet) alert('No recalculable pending requests found for this family.'); return false; }
   const priced = [];
   for (const r of reqs) {
@@ -11004,10 +11006,18 @@ function isMonthlyAutoRequest(r) {
   return !!(r && r.kind === 'Request' && ((r.paymentReference || '').startsWith('AUTO-') || (r.requestMonth && (r.calcNote || '').startsWith(demandRunLabel(r.requestMonth.slice(0, 7))))));
 }
 let pendingFeeRecalcBusy = false;
+let pendingFeeProgressCloseTimer = null;
+function closePendingFeeProgress() {
+  if (pendingFeeProgressCloseTimer) { clearTimeout(pendingFeeProgressCloseTimer); pendingFeeProgressCloseTimer = null; }
+  const el = document.getElementById('pending-fee-progress');
+  if (el) el.remove();
+}
 function showPendingFeeProgress(title, detail = '', rows = []) {
+  if (pendingFeeProgressCloseTimer) { clearTimeout(pendingFeeProgressCloseTimer); pendingFeeProgressCloseTimer = null; }
   let el = document.getElementById('pending-fee-progress');
   if (!el) { el = document.createElement('div'); el.id='pending-fee-progress'; el.style.cssText='position:fixed;right:18px;bottom:18px;z-index:99999;width:min(460px,calc(100vw - 36px));max-height:45vh;overflow:auto;background:#111827;color:#fff;border:1px solid #64748b;border-radius:12px;padding:14px 16px;box-shadow:0 12px 36px #0005;font:13px/1.45 system-ui'; document.body.appendChild(el); }
   el.innerHTML='<div style="font-weight:700;font-size:14px;margin-bottom:5px">'+esc(title)+'</div><div style="color:#cbd5e1">'+esc(detail)+'</div>'+(rows.length?'<ul style="margin:8px 0 0;padding-left:18px">'+rows.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'');
+  if (title === 'Update saved') pendingFeeProgressCloseTimer = setTimeout(closePendingFeeProgress, 4500);
 }
 // Checkbox changes immediately persist the flag and recalculate the pending request.
 let pendingIgnoreLeftDrafts = new Map();
