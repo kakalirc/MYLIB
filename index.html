@@ -16270,13 +16270,22 @@ function renderStudents() {
   const balRows = balanceGroups.size ? [...balanceGroups.values()].map(group => {
     const groupSubjects = group.subjects, isSharedGroup = group.type === 'Group' && !!group.teacherId;
     const subjectIds = new Set(groupSubjects.map(x => x.id)), realKinds = new Set(['Payment','Refund','TransferIn','TransferOut']);
+    const subjectBalanceRows = groupSubjects.map(subj => {
+      const subjectPurchased = data.subscriptions.filter(x => x.studentId === student.id && x.subjectId === subj.id && x.type === group.type && realKinds.has(x.kind)).reduce((sum,x) => sum + Number(x.classes || 0), 0);
+      const subjectUsed = studentUsed(student.id, subj.id, group.type);
+      const subjectExpired = Math.abs(data.subscriptions.filter(x => x.kind === 'Expiry' && x.studentId === student.id && x.subjectId === subj.id && x.type === group.type).reduce((sum,x) => sum + Number(x.classes || 0), 0));
+      const subjectRemaining = subjectPurchased - subjectUsed - subjectExpired;
+      if (subjectPurchased === 0 && subjectUsed === 0 && subjectExpired === 0) return '';
+      return `<tr><td>${esc(subj.name)}${isSharedGroup ? ' <span class="hint">(subject attribution)</span>' : ''}</td><td>${group.type}</td><td>${fmtN(subjectPurchased)}</td><td>${fmtN(subjectUsed)}</td><td>${subjectExpired > 0 ? `<span style="color:var(--brick)">${fmtN(subjectExpired)}</span>` : '—'}</td><td class="${subjectRemaining <= 2 ? 'low' : 'ok'}">${fmtN(subjectRemaining)}</td><td>${isSharedGroup ? 'Attributed to shared pool' : 'Individual subject balance'}</td></tr>`;
+    }).filter(Boolean).join('');
+    if (!isSharedGroup) return subjectBalanceRows;
     const purchased = data.subscriptions.filter(x => x.studentId === student.id && subjectIds.has(x.subjectId) && x.type === group.type && realKinds.has(x.kind)).reduce((sum,x) => sum + Number(x.classes || 0), 0);
-    const used = isSharedGroup ? studentPoolUsed(student.id, group.teacherId, group.type) : studentUsed(student.id, groupSubjects[0].id, group.type);
+    const used = studentPoolUsed(student.id, group.teacherId, group.type);
     const expired = Math.abs(data.subscriptions.filter(x => x.kind === 'Expiry' && x.studentId === student.id && subjectIds.has(x.subjectId) && x.type === group.type).reduce((sum,x) => sum + Number(x.classes || 0), 0));
-    const remaining = isSharedGroup ? studentPoolRemaining(student.id, group.teacherId, group.type) : studentRemaining(student.id, groupSubjects[0].id, group.type);
-    if (purchased === 0 && used === 0 && expired === 0) return '';
-    const subjectLabel = isSharedGroup ? groupSubjects.map(x => esc(x.name)).join(' + ') : esc(groupSubjects[0].name);
-    return `<tr><td>${subjectLabel}${isSharedGroup ? ' <span class="hint">(shared)</span>' : ''}</td><td>${group.type}</td><td>${fmtN(purchased)}</td><td>${fmtN(used)}</td><td>${expired > 0 ? `<span style="color:var(--brick)">${fmtN(expired)}</span>` : '—'}</td><td class="${remaining <= 2 ? 'low' : 'ok'}">${fmtN(remaining)}</td><td>${isSharedGroup ? `Shared Group pool · ${esc(teacherName(group.teacherId))}` : 'Individual subject balance'}</td></tr>`;
+    const remaining = studentPoolRemaining(student.id, group.teacherId, group.type);
+    if (purchased === 0 && used === 0 && expired === 0) return subjectBalanceRows;
+    const poolRow = `<tr style="background:rgba(60,94,66,.08);font-weight:700"><td>Shared Group pool · ${esc(teacherName(group.teacherId))}</td><td>${group.type}</td><td>${fmtN(purchased)}</td><td>${fmtN(used)}</td><td>${expired > 0 ? `<span style="color:var(--brick)">${fmtN(expired)}</span>` : '—'}</td><td class="${remaining <= 2 ? 'low' : 'ok'}">${fmtN(remaining)}</td><td>Combined spendable balance</td></tr>`;
+    return subjectBalanceRows + poolRow;
   }).filter(Boolean).join('') : '<tr><td colspan="7" class="hint">Enroll this student in a subject (Subjects &amp; Classes tab) to record a subscription.</td></tr>';
 
 
