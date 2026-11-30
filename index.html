@@ -11924,7 +11924,14 @@ function demandCalcFor(student, subj, ty, month, ignoreLeft) {
   const owed = left < 0 ? -left : 0;
   const ignoredLeft = ignoreLeft && left > 0 ? left : 0;
   const mode = studentUsualMode(student.id, subj.id, ty);
-  const languageGrade = demandIsLanguageGrade(student);
+  // A saved student/subject frequency is authoritative, including for language subjects.
+  // The legacy language-grade package rule applies only when no valid saved frequency exists.
+  const savedFrequency = frequencyRows.find(r => r.student_id === student.id && r.subject_id === subj.id);
+  const savedFrequencyCounts = savedFrequency ? FREQUENCY_DAYS.map(([key]) => Number(savedFrequency[key])) : [];
+  const hasValidSavedFrequency = savedFrequencyCounts.length === FREQUENCY_DAYS.length
+    && savedFrequencyCounts.every(n => Number.isInteger(n) && n >= 0)
+    && savedFrequencyCounts.reduce((sum, n) => sum + n, 0) > 0;
+  const languageGrade = demandIsLanguageGrade(student) && !hasValidSavedFrequency;
   const frequency = languageGrade ? { expected: 0, method: 'Language grade' } : demandFrequencyFor(student, subj, ty, month);
   if (!languageGrade && frequency.review) return { skip: frequency.review, review: true };
   // Raised early (25th onward): take off this month's remaining classes from what is left; never past zero.
