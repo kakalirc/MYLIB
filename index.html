@@ -11853,7 +11853,13 @@ function pendingFeeRequestsByFamilyHtml() {
             const isEditing = editingRequestId === r.id;
             const subjectOptions = subjectsForStudent(r.studentId).map(s => `<option value="${s.id}" ${editRequestDraft.subjectId===s.id?'selected':''}>${esc(studentLabel(s))}</option>`).join('');
             const editPanel = isEditing && formsHere ? `<tr class="pending-fee-edit-row"><td colspan="9"><div style="margin:8px 0;padding:12px;border:1px solid var(--forest);border-radius:8px;background:rgba(60,94,66,0.06)"><div class="hint" style="margin-bottom:8px"><b>Edit pending fee request</b> — ${esc(studentNameWithCode(r.studentId))}</div>${editRequestMsg ? `<div class="hint" style="color:var(--brick)">${esc(editRequestMsg)}</div>` : ''}<div class="row-form" style="margin-bottom:0"><select onchange="editRequestDraftSet('subjectId', this.value)">${subjectOptions}</select><select onchange="editRequestDraftSet('type', this.value)">${TYPES.map(ty=>`<option value="${ty}" ${editRequestDraft.type===ty?'selected':''}>${ty}</option>`).join('')}</select><label>Classes <input type="number" id="editReqClasses_${r.id}" value="${editRequestDraft.classes}" min="0.5" step="0.5" style="width:80px" oninput="requestQuoteInput('edit','classes',this.value)"></label><label>Amount ₹ <input type="number" id="editReqAmount_${r.id}" value="${editRequestDraft.amountPaid}" min="0" step="any" style="width:100px" oninput="requestQuoteInput('edit','amount',this.value)"></label><label>Requested date <input type="date" id="editReqDate_${r.id}" value="${editRequestDraft.date}" onchange="editRequestDraft.date=this.value"></label><button class="btn-small btn-primary" onclick="saveRequestEdit('${r.id}')">Save</button><button class="btn-small" onclick="cancelEditRequest()">Cancel</button></div><div class="hint" id="editReqQuoteHint">${feeQuoteHintHtml(editRequestDraft, 'edit')}</div></div></td></tr>` : '';
-            return `<tr class="pending-fee-request-row"${pendingRequestFrequencyWarning(r)?' style="background:#fff1b8"':''}><td data-label="Select"><input type="checkbox" aria-label="Select pending request for ${esc(studentNameWithCode(r.studentId))}" ${selectedPendingRequestIds.has(r.id) ? 'checked' : ''} onchange="togglePendingRequestSelection('${r.id}',this.checked)"></td><td data-label="Student">${esc(studentNameWithCode(r.studentId))}</td><td data-label="Subject">${esc(subjectName(r.subjectId))}${pendingRequestFrequencyWarning(r)?'<div style="display:inline-block;margin-top:3px;padding:2px 5px;border-radius:4px;background:#ffe08a;color:#5b4300;font-size:10px;font-weight:700">⚠ SAVED FREQUENCY NOT USED</div>':''}</td><td data-label="Type">${r.type}</td><td data-label="Classes requested">${r.classes}</td><td data-label="Classes remaining"><b>${studentRemaining(r.studentId, r.subjectId, r.type)}</b></td><td data-label="Amount">${(r.amountPaid || 0).toFixed(2)}${requestDiscountHint(r)}</td><td data-label="Requested date"><div class="pending-request-date"><b>${esc(r.date || '—')}</b>${savedAtHtml(r.createdAt, r.date)}</div></td><td data-label="Reference &amp; working">${r.paymentReference ? esc(r.paymentReference) : '<span class="hint">—</span>'}${calcNoteHtml(r)}<div class="pending-request-actions">${markingPaidId === r.id ? '<span class="hint">Confirm below</span>' : `${isMonthlyAutoRequest(r) ? '<label style="display:inline-flex;align-items:center;gap:5px"><input type="checkbox" ' + (pendingIgnoreLeftValue(r) ? 'checked' : '') + ' onchange="stagePendingRequestIgnoreLeft(\'' + r.id + '\',this.checked)">Ignore classes left</label>' : ''}<button class="btn-small" onclick="startMarkPaid('${r.id}')">Mark paid</button><button class="btn-small" onclick="startEditRequest('${r.id}')">Edit</button><button class="icon-btn" title="Remove pending request" aria-label="Remove pending request" onclick="if(confirm('Remove this pending fee request? This cannot be undone.')) cancelFeeRequest('${r.id}')">✕</button>`}</div></td></tr>${editPanel}`;
+            const frequencyStatus = pendingRequestFrequencyStatus(r);
+            const frequencyBadge = frequencyStatus === 'fallback'
+              ? '<div style="display:inline-block;margin-top:3px;padding:2px 5px;border-radius:4px;background:#ffe08a;color:#5b4300;font-size:10px;font-weight:700">⚠ SAVED FREQUENCY NOT USED</div>'
+              : frequencyStatus === 'unverified'
+                ? '<div style="display:inline-block;margin-top:3px;padding:2px 5px;border-radius:4px;background:#e8edf2;color:#45515e;font-size:10px;font-weight:700">FREQUENCY SOURCE UNVERIFIED</div>'
+                : '';
+            return `<tr class="pending-fee-request-row"${frequencyStatus==='fallback'?' style="background:#fff1b8"':''}><td data-label="Select"><input type="checkbox" aria-label="Select pending request for ${esc(studentNameWithCode(r.studentId))}" ${selectedPendingRequestIds.has(r.id) ? 'checked' : ''} onchange="togglePendingRequestSelection('${r.id}',this.checked)"></td><td data-label="Student">${esc(studentNameWithCode(r.studentId))}</td><td data-label="Subject">${esc(subjectName(r.subjectId))}${frequencyBadge}</td><td data-label="Type">${r.type}</td><td data-label="Classes requested">${r.classes}</td><td data-label="Classes remaining"><b>${studentRemaining(r.studentId, r.subjectId, r.type)}</b></td><td data-label="Amount">${(r.amountPaid || 0).toFixed(2)}${requestDiscountHint(r)}</td><td data-label="Requested date"><div class="pending-request-date"><b>${esc(r.date || '—')}</b>${savedAtHtml(r.createdAt, r.date)}</div></td><td data-label="Reference &amp; working">${r.paymentReference ? esc(r.paymentReference) : '<span class="hint">—</span>'}${calcNoteHtml(r)}<div class="pending-request-actions">${markingPaidId === r.id ? '<span class="hint">Confirm below</span>' : `${isMonthlyAutoRequest(r) ? '<label style="display:inline-flex;align-items:center;gap:5px"><input type="checkbox" ' + (pendingIgnoreLeftValue(r) ? 'checked' : '') + ' onchange="stagePendingRequestIgnoreLeft(\'' + r.id + '\',this.checked)">Ignore classes left</label>' : ''}<button class="btn-small" onclick="startMarkPaid('${r.id}')">Mark paid</button><button class="btn-small" onclick="startEditRequest('${r.id}')">Edit</button><button class="icon-btn" title="Remove pending request" aria-label="Remove pending request" onclick="if(confirm('Remove this pending fee request? This cannot be undone.')) cancelFeeRequest('${r.id}')">✕</button>`}</div></td></tr>${editPanel}`;
           }).join('')
             + (kids.length > 1 ? `<tr class="pending-fee-subtotal-row"><td colspan="9"><span>Subtotal for ${esc((data.students.find(s => s.id === kid) || {}).name || '')}</span><b>₹${mine.reduce((a, r) => a + (r.amountPaid || 0), 0).toFixed(2)}</b></td></tr>` : '');
         }).join('');
@@ -11937,17 +11943,26 @@ function demandRowNote(r) {
     + (frequencySource ? `\nFrequency source: ${frequencySource}` : '')
     + (r.parentWhy && !r.classesEdited ? `\n${PARENT_WHY_PREFIX}${r.classes} classes): ${r.parentWhy}` : '');
 }
-// Yellow warning for any calculated request whose class count did not use the saved student/subject frequency.
-function pendingRequestFrequencyWarning(r) {
+// Classify pending requests from the calculation evidence saved with the request.
+// Never infer historical source from today's frequency row: it may have changed since the request was raised.
+function pendingRequestFrequencyStatus(r) {
   const note = String(r && r.calcNote || '');
-  if (!note) return false;
+  if (!note.trim()) return 'unverified';
   const marker = /Frequency source:\s*([^\n]+)/i.exec(note);
-  if (marker) return marker[1].trim() !== 'Saved frequency';
-  if (/Attendance fallback|Language-grade rule|Language grade/i.test(note)) return true;
-  const saved = frequencyRows.find(x => x.student_id === r.studentId && x.subject_id === r.subjectId);
-  const counts = saved ? FREQUENCY_DAYS.map(([key]) => Number(saved[key])) : [];
-  const valid = counts.length === FREQUENCY_DAYS.length && counts.every(n => Number.isInteger(n) && n >= 0) && counts.reduce((a,n)=>a+n,0) > 0;
-  return !valid;
+  if (marker) {
+    const source = marker[1].trim().toLowerCase();
+    if (source === 'saved frequency') return 'saved';
+    if (/attendance fallback|language grade|language-grade/.test(source)) return 'fallback';
+    return 'unverified';
+  }
+  if (/saved frequency\s+expected\s+classes\s*[:=]/i.test(note)
+      || /expected classes?\s*(?:were|=|:)\s*\d+[^\n]*saved frequency/i.test(note)) return 'saved';
+  if (/Attendance fallback|Language-grade rule|Language grade/i.test(note)
+      || /no valid saved class frequency|no reliable attendance pattern/i.test(note)) return 'fallback';
+  return 'unverified';
+}
+function pendingRequestFrequencyWarning(r) {
+  return pendingRequestFrequencyStatus(r) === 'fallback';
 }
 function demandPreviewFrequencyWarning(r) {
   return !!r && r.frequencyMethod && r.frequencyMethod !== 'Saved frequency';
