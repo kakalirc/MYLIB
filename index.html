@@ -11003,21 +11003,19 @@ async function recalculatePendingFamilyFees(studentId, quiet = false) {
 function isMonthlyAutoRequest(r) {
   return !!(r && r.kind === 'Request' && ((r.paymentReference || '').startsWith('AUTO-') || (r.requestMonth && (r.calcNote || '').startsWith(demandRunLabel(r.requestMonth.slice(0, 7))))));
 }
+let pendingFeeRecalcBusy = false;
+function showPendingFeeProgress(title, detail = '', rows = []) {
+  let el = document.getElementById('pending-fee-progress');
+  if (!el) { el = document.createElement('div'); el.id='pending-fee-progress'; el.style.cssText='position:fixed;right:18px;bottom:18px;z-index:99999;width:min(460px,calc(100vw - 36px));max-height:45vh;overflow:auto;background:#111827;color:#fff;border:1px solid #64748b;border-radius:12px;padding:14px 16px;box-shadow:0 12px 36px #0005;font:13px/1.45 system-ui'; document.body.appendChild(el); }
+  el.innerHTML='<div style="font-weight:700;font-size:14px;margin-bottom:5px">'+esc(title)+'</div><div style="color:#cbd5e1">'+esc(detail)+'</div>'+(rows.length?'<ul style="margin:8px 0 0;padding-left:18px">'+rows.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'');
+}
 // Ignore classes left is staged locally; only the explicit Recalculate action persists it.
 let pendingIgnoreLeftDrafts = new Map();
 function pendingIgnoreLeftValue(r) {
   return pendingIgnoreLeftDrafts.has(r.id) ? pendingIgnoreLeftDrafts.get(r.id) : requestIgnoredLeft(r);
 }
-function stagePendingRequestIgnoreLeft(id, checked) {
-  pendingIgnoreLeftDrafts.set(id, !!checked);
-  render();
-}
-function stageFamilyIgnoreLeft(studentId, checked) {
-  const familyKey = familyKeyOf(studentId);
-  const familyReqs = data.subscriptions.filter(r => r.kind === 'Request' && familyKeyOf(r.studentId) === familyKey && isMonthlyAutoRequest(r));
-  familyReqs.forEach(r => pendingIgnoreLeftDrafts.set(r.id, !!checked));
-  render();
-}
+function stagePendingRequestIgnoreLeft(id, checked) { return setPendingRequestIgnoreLeft(id, checked); }
+function stageFamilyIgnoreLeft(studentId, checked) { return setFamilyIgnoreLeft(studentId, checked); }
 async function recalculatePendingRequestIgnoreLeft(id) {
   const r = data.subscriptions.find(x => x.id === id && x.kind === 'Request');
   if (!r || !isMonthlyAutoRequest(r)) return;
@@ -11036,12 +11034,18 @@ async function recalculateFamilyIgnoreLeft(studentId) {
 }
 async function applyIgnoreLeftToRequests(requests, checked, studentId) {
   // Always refresh the authoritative saved frequencies before recalculating an existing request.
+  showPendingFeeProgress('Refreshing saved class frequency','Loading latest student/subject frequency before recalculation…');
   await loadClassFrequencyRows();
+  if (frequencyLoadError) throw new Error('Could not load saved Class Frequency: ' + frequencyLoadError + '. Calculation stopped to avoid using stale data.');
+  showPendingFeeProgress('Calculating fee request','Using refreshed frequency, class balance, teacher-leave adjustments and fee rates…');
   const eligible = requests.filter(r => isMonthlyAutoRequest(r));
   const blocked = eligible.filter(r => /classes changed by admin|amount set by admin/i.test(r.calcNote || ''));
   if (blocked.length) alert(blocked.length + ' request(s) have manual class or amount overrides and were left unchanged.');
+  const progressRows = [];
   for (const r of eligible) {
     if (blocked.includes(r)) continue;
+    showPendingFeeProgress('Calculating fee requests','Processing ' + r.studentId + ' · ' + r.subjectId + '…',progressRows);
+    const oldClasses=Number(r.classes||0), oldAmount=Number(r.amountPaid||0);
     const monthDate = r.requestMonth || ((r.paymentReference || '').startsWith('AUTO-') ? r.paymentReference.slice(5) + '-01' : '');
     const month = String(monthDate).slice(0, 7);
     const student = data.students.find(x => x.id === r.studentId), subj = subject(r.subjectId);
@@ -11062,21 +11066,36 @@ async function applyIgnoreLeftToRequests(requests, checked, studentId) {
     const { error } = await sb.from('subscriptions').update({ classes: fresh.classes, calc_note: calcNote }).eq('id', r.id).eq('kind', 'Request');
     if (error) { alert('Could not save Ignore classes left for this request: ' + error.message); render(); return; }
     r.classes = Number(fresh.classes); r.calcNote = calcNote;
+    progressRows.push(r.studentId + ' · ' + subj.name + ': ' + oldClasses + ' → ' + Number(fresh.classes) + ' classes; ₹' + oldAmount.toFixed(2) + ' → ₹' + Number(fresh.amount).toFixed(2) + ' before discount');
   }
+  showPendingFeeProgress('Repricing family fees','Applying current rates and family discounts…',progressRows);
   const repriced = await recalculatePendingFamilyFees(studentId, true);
-  if (!repriced) alert('The Ignore classes left choice and class count were saved, but family fee repricing did not complete.');
+  if (!repriced) throw new Error('Class count and flag were saved, but family fee repricing failed. Check the request before retrying.');
+  showPendingFeeProgress('Update saved','Flag, class count and family fee repricing completed.',progressRows);
   render();
 }
 async function setPendingRequestIgnoreLeft(id, checked) {
-  const r = data.subscriptions.find(x => x.id === id && x.kind === 'Request');
-  if (!r || !isMonthlyAutoRequest(r)) return;
-  if (/classes changed by admin|amount set by admin/i.test(r.calcNote || '')) { alert('This request has a manual class or amount override and cannot use this setting.'); render(); return; }
-  await applyIgnoreLeftToRequests([r], checked, r.studentId);
+  const r=data.subscriptions.find(x=>x.id===id&&x.kind==='Request');
+  if(!r||!isMonthlyAutoRequest(r)||pendingFeeRecalcBusy)return;
+  if(/classes changed by admin|amount set by admin/i.test(r.calcNote||'')){showPendingFeeProgress('Not recalculated','Manual class-count or amount override; request left unchanged.');render();return;}
+  pendingFeeRecalcBusy=true;
+  showPendingFeeProgress('Saving checkbox choice','Refreshing saved class frequency…');
+  try { await applyIgnoreLeftToRequests([r],!!checked,r.studentId); pendingIgnoreLeftDrafts.delete(id); }
+  catch(e){showPendingFeeProgress('Update failed',e&&e.message?e.message:'Unexpected error');}
+  finally{pendingFeeRecalcBusy=false;render();}
 }
 async function setFamilyIgnoreLeft(studentId, checked) {
-  const familyKey = familyKeyOf(studentId);
-  const familyReqs = data.subscriptions.filter(r => r.kind === 'Request' && familyKeyOf(r.studentId) === familyKey && isMonthlyAutoRequest(r));
-  await applyIgnoreLeftToRequests(familyReqs, checked, studentId);
+  if(pendingFeeRecalcBusy)return;
+  const fk=familyKeyOf(studentId);
+  const all=data.subscriptions.filter(r=>r.kind==='Request'&&familyKeyOf(r.studentId)===fk&&isMonthlyAutoRequest(r));
+  const skipped=all.filter(r=>/classes changed by admin|amount set by admin/i.test(r.calcNote||''));
+  const eligible=all.filter(r=>!skipped.includes(r));
+  if(!eligible.length){showPendingFeeProgress('No requests recalculated','All matching requests have manual overrides.');render();return;}
+  pendingFeeRecalcBusy=true;
+  showPendingFeeProgress('Updating family requests','Processing '+eligible.length+' request(s); '+skipped.length+' manual override(s) will be skipped.');
+  try{await applyIgnoreLeftToRequests(eligible,!!checked,studentId);eligible.forEach(r=>pendingIgnoreLeftDrafts.delete(r.id));}
+  catch(e){showPendingFeeProgress('Family update failed',e&&e.message?e.message:'Unexpected error');}
+  finally{pendingFeeRecalcBusy=false;render();}
 }
 async function repriceFamilyRequests(studentId) {
   const reqs = familyDiscountRequests(studentId);
