@@ -11244,7 +11244,8 @@ function requestCalcNote() {
 }
 function requestCalcHtml() {
   const d = requestDraft, note = requestCalcNote();
-  return (note ? `<div class="hint" style="font-size:12px">🧮 ${esc(note).replace(/\n/g, '<br>')}</div>` : '') + (d.calcMsg ? `<div class="hint" style="color:var(--brick)">${esc(d.calcMsg)}</div>` : '');
+  const frequencyWarning = d.calc && d.calc.frequencyMethod && d.calc.frequencyMethod !== 'Saved frequency';
+  return (note ? `<div class="hint" style="font-size:12px;${frequencyWarning?'background:#fff1b8;border:1px solid #e4bd48;border-radius:6px;padding:8px;color:#5b4300':''}">${frequencyWarning?'<b>⚠ SAVED FREQUENCY NOT USED</b><br>':''}🧮 ${esc(note).replace(/\n/g, '<br>')}</div>` : '') + (d.calcMsg ? `<div class="hint" style="color:var(--brick)">${esc(d.calcMsg)}</div>` : '');
 }
 function useQuoteAmount(which) {
   const d = requestFormDraft(which);
