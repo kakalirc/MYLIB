@@ -11010,7 +11010,7 @@ async function setPendingRequestIgnoreLeft(id, ignoreLeft) {
   if (/classes changed by admin|amount set by admin/i.test(r.calcNote || '')) { alert('This request has a manual class or amount override. Edit it deliberately before changing Ignore classes left.'); render(); return; }
   const monthDate = r.requestMonth || (r.paymentReference.slice(5) + '-01'), month = String(monthDate).slice(0, 7);
   const student = data.students.find(x => x.id === r.studentId), subj = subject(r.subjectId);
-  if (!student || !subj || !/^\\d{4}-\\d{2}$/.test(month)) { alert('Could not identify the original fee-request month.'); return; }
+  if (!student || !subj || !/^\d{4}-\d{2}$/.test(month)) { alert('Could not identify the original fee-request month.'); return; }
   const calculated = demandCalcFor(student, subj, r.type, month, !!ignoreLeft);
   if (!calculated || !calculated.row) { alert((calculated && calculated.skip) || 'This request cannot be recalculated with the current class balance and frequency.'); render(); return; }
   const fresh = calculated.row, base = feeBaseFor(subj.id, r.type, fresh.mode, fresh.classes, student.id);
