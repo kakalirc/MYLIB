@@ -12050,7 +12050,10 @@ function demandPoolLeftForSubject(student, subj, ty, month, poolPays) {
       expected = Number(packageSource && packageSource.classes) || 0;
     } else {
       const f = demandFrequencyFor(student, poolSubject, ty, month);
-      if (f.review) return { review: `Shared teacher subscription cannot be recalculated: ${poolSubject.name} needs a valid saved class frequency or reliable attendance pattern. ${f.review}` };
+      if (f.review) {
+        if (poolSubject.id === subj.id) return { review: `Shared teacher subscription cannot be recalculated: ${poolSubject.name} needs a valid saved class frequency or reliable attendance pattern. ${f.review}` };
+        continue; // an unrelated subject with no usable frequency must not block this subject's recalculation
+      }
       const leave = demandTeacherLeaveAdjustment(student, poolSubject, ty, month);
       expected = Math.max(0, Number(f.expected) - Number(leave.count || 0));
     }
