@@ -7953,8 +7953,12 @@ function studentPoolRemaining(studentId, teacherId, type) {
   return studentPoolSubscribed(studentId, teacherId, type) - studentPoolUsed(studentId, teacherId, type);
 }
 function sharedPoolDetailHtml(studentId, teacherId, type) {
-  const subjects = byName(subjectsForStudentAndTeacher(studentId, teacherId));
-  const rows = subjects.map(subj => {
+  const subjects = uniqueSubjectsForStudentAndTeacher(studentId, teacherId);
+  const contributingSubjects = subjects.filter(subj =>
+    studentSubscribed(studentId, subj.id, type) !== 0 || studentUsed(studentId, subj.id, type) !== 0
+  );
+  const displaySubjects = contributingSubjects.length ? contributingSubjects : subjects;
+  const rows = displaySubjects.map(subj => {
     const purchased = studentSubscribed(studentId, subj.id, type);
     const used = studentUsed(studentId, subj.id, type);
     const subjectRemaining = purchased - used;
@@ -7964,8 +7968,8 @@ function sharedPoolDetailHtml(studentId, teacherId, type) {
   const purchased = subjects.reduce((sum, subj) => sum + studentSubscribed(studentId, subj.id, type), 0);
   const used = studentPoolUsed(studentId, teacherId, type);
   const remaining = studentPoolRemaining(studentId, teacherId, type);
-  const singleSubject = subjects.length === 1;
-  const heading = singleSubject ? esc(type) + ' balance · ' + esc(subjects[0].name) : esc(type) + ' shared pool';
+  const singleSubject = contributingSubjects.length <= 1;
+  const heading = singleSubject ? esc(type) + ' balance · ' + esc((displaySubjects[0] || subjects[0] || {}).name || 'Subject') : esc(type) + ' shared pool';
   const explanation = singleSubject
     ? 'Credit source: this subject subscription with ' + esc(teacherName(teacherId)) + '.'
     : 'Credit source: this shared pool for ' + esc(teacherName(teacherId)) + '. Attendance is still recorded under the selected subject. Subject balances below are attribution only; the shared pool is the spendable balance.';
@@ -16292,7 +16296,13 @@ function renderStudents() {
     const expired = Math.abs(data.subscriptions.filter(x => x.kind === 'Expiry' && x.studentId === student.id && subjectIds.has(x.subjectId) && x.type === group.type).reduce((sum,x) => sum + Number(x.classes || 0), 0));
     const remaining = studentPoolRemaining(student.id, group.teacherId, group.type);
     if (purchased === 0 && used === 0 && expired === 0) return subjectBalanceRows;
-    if (groupSubjects.length === 1) return subjectBalanceRows.replace('Attributed to shared pool', 'Shared Group balance');
+    const contributingSubjectCount = groupSubjects.filter(subj => {
+      const sub = data.subscriptions.filter(x => x.studentId === student.id && x.subjectId === subj.id && x.type === group.type && realKinds.has(x.kind)).reduce((sum,x) => sum + Number(x.classes || 0), 0);
+      const attended = studentUsed(student.id, subj.id, group.type);
+      const expiredForSubject = data.subscriptions.some(x => x.kind === 'Expiry' && x.studentId === student.id && x.subjectId === subj.id && x.type === group.type && Number(x.classes || 0) !== 0);
+      return sub !== 0 || attended !== 0 || expiredForSubject;
+    }).length;
+    if (contributingSubjectCount <= 1) return subjectBalanceRows.replace('Attributed to shared pool', 'Shared Group balance');
     const poolRow = `<tr style="background:rgba(60,94,66,.08);font-weight:700"><td>Shared Group pool · ${esc(teacherName(group.teacherId))}</td><td>${group.type}</td><td>${fmtN(purchased)}</td><td>${fmtN(used)}</td><td>${expired > 0 ? `<span style="color:var(--brick)">${fmtN(expired)}</span>` : '—'}</td><td class="${remaining <= 2 ? 'low' : 'ok'}">${fmtN(remaining)}</td><td>Combined spendable balance</td></tr>`;
     return subjectBalanceRows + poolRow;
   }).filter(Boolean).join('') : '<tr><td colspan="7" class="hint">Enroll this student in a subject (Subjects &amp; Classes tab) to record a subscription.</td></tr>';
@@ -19434,7 +19444,10 @@ function renderStudentReportCards(student, viewMonth, monthSetterFn, titlePrefix
     const used = studentPoolUsed(student.id, group.teacherId, group.type);
     const left = studentPoolRemaining(student.id, group.teacherId, group.type);
     if (sub === 0 && used === 0) return subjectRows;
-    if (group.subjects.length === 1) return subjectRows.replace('Attributed to shared pool', 'Shared Group balance');
+    const contributingSubjectCount = group.subjects.filter(subj =>
+      studentSubscribed(student.id, subj.id, group.type) !== 0 || studentUsed(student.id, subj.id, group.type) !== 0
+    ).length;
+    if (contributingSubjectCount <= 1) return subjectRows.replace('Attributed to shared pool', 'Shared Group balance');
     const poolRow = `<tr style="background:rgba(60,94,66,.08);font-weight:700"><td>${esc(teacherName(group.teacherId))}</td><td>Combined shared Group pool</td><td>${group.type}</td><td>${sub}</td><td>${used}</td><td class="${left<=2?'low':'ok'}">${left}</td><td>Combined spendable balance</td></tr>`;
     return subjectRows + poolRow;
   }).filter(Boolean).join('') : '<tr><td colspan="7" class="hint">Not enrolled in any subject.</td></tr>';
