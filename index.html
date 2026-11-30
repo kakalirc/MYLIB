@@ -7763,7 +7763,7 @@ function studentTypeBalanceLabel(studentId, subjectPool) {
   const teacherId = subjectPool && subjectPool.length ? subjectPool[0].teacherId : '';
   return TYPES.map(type => {
     const hasCredits = studentPoolSubscribed(studentId, teacherId, type) > 0 || studentPoolUsed(studentId, teacherId, type) > 0;
-    if (!hasCredits) return type === 'Individual' ? 'Individual —' : 'Group —';
+    if (!hasCredits) return type === 'Individual' ? 'Individual pool —' : 'Group pool —';
     const balance = studentPoolRemaining(studentId, teacherId, type);
     const shortType = type === 'Individual' ? 'Individual pool' : 'Group pool';
     return `${shortType} ${balance<=0?'⚠ ':''}${balance}`;
