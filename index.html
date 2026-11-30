@@ -19413,11 +19413,20 @@ function renderStudentReportCards(student, viewMonth, monthSetterFn, titlePrefix
   }));
   const balRows = balanceGroups.size ? [...balanceGroups.values()].map(group => {
     const shared = group.type === 'Group' && !!group.teacherId;
-    const sub = shared ? studentPoolSubscribed(student.id, group.teacherId, group.type) : studentSubscribed(student.id, group.subjects[0].id, group.type);
-    const used = shared ? studentPoolUsed(student.id, group.teacherId, group.type) : studentUsed(student.id, group.subjects[0].id, group.type);
-    const left = shared ? studentPoolRemaining(student.id, group.teacherId, group.type) : studentRemaining(student.id, group.subjects[0].id, group.type);
-    if (sub === 0 && used === 0) return '';
-    return `<tr><td>${esc(shared ? teacherName(group.teacherId) : '—')}</td><td>${esc(group.subjects.map(x=>x.name).join(' + '))}</td><td>${group.type}</td><td>${sub}</td><td>${used}</td><td class="${left<=2?'low':'ok'}">${left}</td><td>${shared ? 'Shared Group pool' : 'Individual subject balance'}</td></tr>`;
+    const subjectRows = group.subjects.map(subj => {
+      const sub = studentSubscribed(student.id, subj.id, group.type);
+      const used = studentUsed(student.id, subj.id, group.type);
+      const left = studentRemaining(student.id, subj.id, group.type);
+      if (sub === 0 && used === 0) return '';
+      return `<tr><td>${esc(shared ? teacherName(group.teacherId) : '—')}</td><td>${esc(subj.name)}${shared ? ' <span class="hint">(subject attribution)</span>' : ''}</td><td>${group.type}</td><td>${sub}</td><td>${used}</td><td class="${left<=2?'low':'ok'}">${left}</td><td>${shared ? 'Attributed to shared pool' : 'Individual subject balance'}</td></tr>`;
+    }).filter(Boolean).join('');
+    if (!shared) return subjectRows;
+    const sub = studentPoolSubscribed(student.id, group.teacherId, group.type);
+    const used = studentPoolUsed(student.id, group.teacherId, group.type);
+    const left = studentPoolRemaining(student.id, group.teacherId, group.type);
+    if (sub === 0 && used === 0) return subjectRows;
+    const poolRow = `<tr style="background:rgba(60,94,66,.08);font-weight:700"><td>${esc(teacherName(group.teacherId))}</td><td>Combined shared Group pool</td><td>${group.type}</td><td>${sub}</td><td>${used}</td><td class="${left<=2?'low':'ok'}">${left}</td><td>Combined spendable balance</td></tr>`;
+    return subjectRows + poolRow;
   }).filter(Boolean).join('') : '<tr><td colspan="7" class="hint">Not enrolled in any subject.</td></tr>';
 
   const monthSessions = data.sessions.filter(s=>s.studentId===student.id && s.date.startsWith(viewMonth)).sort((a,b)=>a.date.localeCompare(b.date));
