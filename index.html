@@ -11043,43 +11043,64 @@ async function recalculateFamilyIgnoreLeft(studentId) {
   render();
 }
 async function applyIgnoreLeftToRequests(requests, checked, studentId) {
-  // Always refresh the authoritative saved frequencies before recalculating an existing request.
+  // Always refresh authoritative saved frequencies before recalculating existing requests.
   showPendingFeeProgress('Refreshing saved class frequency','Loading latest student/subject frequency before recalculation…');
   await loadClassFrequencyRows();
   if (frequencyLoadError) throw new Error('Could not load saved Class Frequency: ' + frequencyLoadError + '. Calculation stopped to avoid using stale data.');
-  showPendingFeeProgress('Calculating fee request','Using refreshed frequency, class balance, teacher-leave adjustments and fee rates…');
+  showPendingFeeProgress('Calculating fee requests','Using refreshed frequency, class balance, teacher-leave adjustments and fee rates…');
   const eligible = requests.filter(r => isMonthlyAutoRequest(r));
   const blocked = eligible.filter(r => /classes changed by admin|amount set by admin/i.test(r.calcNote || ''));
-  if (blocked.length) alert(blocked.length + ' request(s) have manual class or amount overrides and were left unchanged.');
   const progressRows = [];
+  const issues = [];
+  let savedCount = 0;
   for (const r of eligible) {
-    if (blocked.includes(r)) continue;
-    showPendingFeeProgress('Calculating fee requests','Processing ' + r.studentId + ' · ' + r.subjectId + '…',progressRows);
-    const oldClasses=Number(r.classes||0), oldAmount=Number(r.amountPaid||0);
+    if (blocked.includes(r)) {
+      issues.push(r.studentId + ' · ' + subjectName(r.subjectId) + ': manual class/amount override; left unchanged');
+      continue;
+    }
+    showPendingFeeProgress('Calculating family requests','Processing ' + r.studentId + ' · ' + r.subjectId + '…',progressRows);
+    const oldClasses = Number(r.classes || 0), oldAmount = Number(r.amountPaid || 0);
     const monthDate = r.requestMonth || ((r.paymentReference || '').startsWith('AUTO-') ? r.paymentReference.slice(5) + '-01' : '');
     const month = String(monthDate).slice(0, 7);
     const student = data.students.find(x => x.id === r.studentId), subj = subject(r.subjectId);
     if (!student || !subj || !/^\d{4}-\d{2}$/.test(month)) {
-      throw new Error('Could not identify the original fee-request month for ' + r.studentId + '. No further requests were changed.');
+      issues.push(r.studentId + ' · ' + subjectName(r.subjectId) + ': missing student, subject or original request month');
+      continue;
     }
     const ignoreLeft = typeof checked === 'function' ? !!checked(r) : !!checked;
     const calculated = demandCalcFor(student, subj, r.type, month, ignoreLeft);
     if (!calculated || !calculated.row) {
-      throw new Error((calculated && calculated.skip) || 'This request cannot be recalculated with the current class balance and frequency. No further requests were changed.');
+      issues.push(r.studentId + ' · ' + subj.name + ': ' + ((calculated && (calculated.skip || (calculated.neverPaid && 'No previous payment to calculate from'))) || 'request could not be recalculated'));
+      continue;
     }
     const fresh = calculated.row;
     const base = feeBaseFor(subj.id, r.type, fresh.mode, fresh.classes, student.id);
     let calcNote = demandRowNote({ ...fresh, manual: false, classesEdited: false, amountEdited: false, discount: null, base, amount: fresh.amount, quoteAmount: fresh.amount });
-    if (fresh.ignoredLeft > 0) calcNote += `; ${IGNORED_LEFT_PREFIX}${fresh.ignoredLeft} left)`;
+    // Persist the checkbox choice even when there are currently zero remaining classes to ignore.
+    if (ignoreLeft) calcNote += `; ${IGNORED_LEFT_PREFIX}${Number(fresh.ignoredLeft) || 0} left)`;
     const { error } = await sb.from('subscriptions').update({ classes: fresh.classes, calc_note: calcNote }).eq('id', r.id).eq('kind', 'Request');
-    if (error) throw new Error('Could not save the recalculated class count and Ignore classes left flag: ' + error.message);
-    r.classes = Number(fresh.classes); r.calcNote = calcNote;
+    if (error) {
+      issues.push(r.studentId + ' · ' + subj.name + ': save failed — ' + error.message);
+      continue;
+    }
+    r.classes = Number(fresh.classes);
+    r.calcNote = calcNote;
+    savedCount++;
     progressRows.push(r.studentId + ' · ' + subj.name + ': ' + oldClasses + ' → ' + Number(fresh.classes) + ' classes; ₹' + oldAmount.toFixed(2) + ' → ₹' + Number(fresh.amount).toFixed(2) + ' before discount');
   }
+  if (!savedCount) {
+    throw new Error('No family requests were recalculated. ' + (issues.slice(0, 4).join(' | ') || 'Check that the family has eligible monthly auto requests.'));
+  }
+  // Use a real student ID from a successfully updated request as the family anchor.
+  const familyAnchorStudentId = studentId;
   showPendingFeeProgress('Repricing family fees','Applying current rates and family discounts…',progressRows);
-  const repriced = await recalculatePendingFamilyFees(studentId, true);
-  if (!repriced) throw new Error('Class count and flag were saved, but family fee repricing failed. Check the request before retrying.');
-  showPendingFeeProgress('Update saved','Flag, class count and family fee repricing completed.',progressRows);
+  const repriced = await recalculatePendingFamilyFees(familyAnchorStudentId, true);
+  if (!repriced) throw new Error('Class count and checkbox choice were saved, but family fee repricing failed. Check the request before retrying.');
+  if (issues.length) {
+    showPendingFeeProgress('Family update completed with exceptions', savedCount + ' request(s) saved and repriced; ' + issues.length + ' request(s) were not changed.', [...progressRows, ...issues]);
+  } else {
+    showPendingFeeProgress('Update saved', savedCount + ' family request(s): checkbox, class count and family fee repricing completed.', progressRows);
+  }
   render();
 }
 async function setPendingRequestIgnoreLeft(id, checked) {
