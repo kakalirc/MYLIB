@@ -12936,7 +12936,7 @@ async function aiHowAmIDoing(studentId) {
   const st=data.students.find(s=>s.id===studentId);
   const ms=data.sessions.filter(s=>s.studentId===studentId&&s.date.startsWith(monthStr)&&s.status==='Present').length;
   const subjs=subjectsForStudent(studentId);
-  const bal=subjs.map(subj=>TYPES.map(ty=>{const r=studentRemaining(studentId,subj.id,ty);return r>0?`${subj.name} ${ty}:${r} left`:''}).filter(Boolean)).flat().join(', ')||'all used';
+  const bal=[...new Set(subjs.map(x=>x.teacherId).filter(Boolean))].map(tid=>{const names=subjs.filter(x=>x.teacherId===tid).map(x=>x.name).join(' + ');return names+': '+TYPES.map(ty=>studentPoolRemaining(studentId,tid,ty)+' '+ty+' left').join(', ');}).join('; ')||'all used';
   const r=await callClaude(
     'You are a friendly assistant for LIB Education. Write a warm encouraging 3-4 sentence summary for a student about their learning progress. Return only the summary.',
     `Student:${st?.name} | Classes this month:${ms} | Subjects:${subjs.map(s=>s.name).join(',')} | Remaining:${bal}`);
@@ -12945,10 +12945,11 @@ async function aiHowAmIDoing(studentId) {
 async function aiRenewalMessage(studentId) {
   aiRenewal={...aiRenewal,[studentId]:{loading:true,result:'',error:''}};render();
   const st=data.students.find(s=>s.id===studentId);
-  const subjs=subjectsForStudent(studentId).map(subj=>{
-    const rem=TYPES.map(ty=>Math.max(0,studentRemaining(studentId,subj.id,ty))).reduce((a,v)=>a+v,0);
-    return `${subj.name}:${rem} classes left`;
-  }).join(', ');
+  const studentSubjects=subjectsForStudent(studentId);
+  const subjs=[...new Set(studentSubjects.map(x=>x.teacherId).filter(Boolean))].map(tid=>{
+    const names=studentSubjects.filter(x=>x.teacherId===tid).map(x=>x.name).join(' + ');
+    return `${names}: ${TYPES.map(ty=>studentPoolRemaining(studentId,tid,ty)+' '+ty+' left').join(', ')}`;
+  }).join('; ');
   const lp=data.subscriptions.filter(s=>s.studentId===studentId&&s.kind==='Payment').sort((a,b)=>b.date.localeCompare(a.date))[0];
   const r=await callClaude(
     'You are an assistant for LIB Education. Write a short warm WhatsApp message to a parent about renewing their child classes. Under 80 words. Return only the message.',
@@ -12976,7 +12977,7 @@ async function aiChatSend(studentId) {
   aiChat={...aiChat,messages:[...aiChat.messages,{role:'user',content:q}],input:'',loading:true};render();
   const st=data.students.find(s=>s.id===studentId);
   const subjs=subjectsForStudent(studentId);
-  const bal=subjs.map(subj=>TYPES.map(ty=>{const rem=studentRemaining(studentId,subj.id,ty);const sub=studentSubscribed(studentId,subj.id,ty);const used=studentUsed(studentId,subj.id,ty);return sub>0?`${subj.name} ${ty}: ${sub} subscribed, ${used} used, ${rem} remaining`:''}).filter(Boolean)).flat().join('; ');
+  const bal=[...new Set(subjs.map(x=>x.teacherId).filter(Boolean))].map(tid=>{const names=subjs.filter(x=>x.teacherId===tid).map(x=>x.name).join(' + ');return `${names}: ${TYPES.map(ty=>`${studentPoolSubscribed(studentId,tid,ty)} credits, ${studentPoolUsed(studentId,tid,ty)} used, ${studentPoolRemaining(studentId,tid,ty)} left (${ty})`).join('; ')}`;}).join(' | ');
   const recent=data.sessions.filter(s=>s.studentId===studentId&&s.status==='Present').slice(-20).map(s=>`${s.date} ${s.classType}`).join(', ');
   const sys='You are a helpful assistant for LIB Education. You may ONLY answer questions about THIS student\'s own attendance and subscription data. Never reveal information about other students, teachers, fees, payroll, or institute financials. If asked about anything outside this student\'s own data, say: "I can only help with your own account details." Student:'+(st?st.name:'?')+'. Balances:'+(bal||'none')+'. Recent sessions:'+(recent||'none')+'.';
   const msgs=[...aiChat.messages.slice(-5),{role:'user',content:q}];
@@ -16256,7 +16257,7 @@ function renderStudents() {
       const used = studentUsed(student.id,subj.id,ty);
       if (subPayments===0 && used===0) return '';
       const expiredClasses = Math.abs(data.subscriptions.filter(p=>p.kind==='Expiry' && p.studentId===student.id && p.subjectId===subj.id && p.type===ty).reduce((a,p)=>a+p.classes,0));
-      const left = subPayments - used - expiredClasses;
+      const left = studentPoolRemainingForSubject(student.id, subj.id, ty);
       return `<tr><td>${esc(subj.name)}${isEnrolled?'':' <span class="hint">(not enrolled)</span>'}</td><td>${ty}</td><td>${fmtN(subPayments)}</td><td>${fmtN(used)}</td><td>${expiredClasses>0?`<span style="color:var(--brick)">${fmtN(expiredClasses)}</span>`:'—'}</td><td class="${left<=2?'low':'ok'}">${fmtN(left)}</td></tr>`;
     }).join('');
     return rowsForSubject || `<tr><td>${esc(subj.name)}</td><td colspan="4" class="hint">No subscription recorded yet for this subject.</td></tr>`;
@@ -16528,7 +16529,7 @@ function renderStudents() {
     smInCard = `
       <div class="student-section" style="background:#e8f8ee">
       <h3>Subscription balances <button class="help-btn" onclick="openHelp('sub-balances',event)">?</button></h3>
-      <div class="table-scroll"><table><tr><th>Subject</th><th>Type</th><th>Subscribed</th><th>Used</th><th>Expired</th><th>Remaining</th></tr>${balRows}</table></div>
+      <div class="hint">The final column is the shared balance for that teacher and class type; purchase and attendance figures remain subject-wise.</div><div class="table-scroll"><table><tr><th>Subject</th><th>Type</th><th>Credits purchased</th><th>Classes used in subject</th><th>Expired</th><th>Shared pool left</th></tr>${balRows}</table></div>
 
       </div>
       <div class="student-section" style="background:#e8f8ee">
