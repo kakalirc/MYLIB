@@ -11002,7 +11002,760 @@ async function recalculatePendingFamilyFees(studentId) {
 function isMonthlyAutoRequest(r) {
   return !!(r && r.kind === 'Request' && (r.requestMonth || (r.paymentReference || '').startsWith('AUTO-')));
 }
-async function setPendingRequestIgnoreLeft(' + "'" + r.id + "'" + ',+ (!requestIgnoredLeft(r)) + ')">Ignore classes left: ' + (requestIgnoredLeft(r) ? 'On' : 'Off') + '</button>' : ''}<button class="btn-small" onclick="recalculatePendingFamilyFees('${r.studentId}')">Recalculate</button><button class="btn-small" onclick="startMarkPaid('${r.id}')">Mark paid</button><button class="btn-small" onclick="startEditRequest('${r.id}')">Edit</button><button class="icon-btn" title="Remove pending request" aria-label="Remove pending request" onclick="if(confirm('Remove this pending fee request? This cannot be undone.')) cancelFeeRequest('${r.id}')">✕</button>`}</div></td></tr>${editPanel}`;
+// Change the saved Ignore classes left choice on one monthly-generated pending request.
+// Recalculate its class count from the original request month, then reprice the whole family.
+async function setPendingRequestIgnoreLeft(id, ignoreLeft) {
+  const r = data.subscriptions.find(x => x.id === id && x.kind === 'Request');
+  if (!r || !isMonthlyAutoRequest(r)) return;
+  if (/classes changed by admin|amount set by admin/i.test(r.calcNote || '')) { alert('This request has a manual class or amount override. Edit it deliberately before changing Ignore classes left.'); render(); return; }
+  const monthDate = r.requestMonth || (r.paymentReference.slice(5) + '-01'), month = String(monthDate).slice(0, 7);
+  const student = data.students.find(x => x.id === r.studentId), subj = subject(r.subjectId);
+  if (!student || !subj || !/^\\d{4}-\\d{2}$/.test(month)) { alert('Could not identify the original fee-request month.'); return; }
+  const calculated = demandCalcFor(student, subj, r.type, month, !!ignoreLeft);
+  if (!calculated || !calculated.row) { alert((calculated && calculated.skip) || 'This request cannot be recalculated with the current class balance and frequency.'); render(); return; }
+  const fresh = calculated.row, base = feeBaseFor(subj.id, r.type, fresh.mode, fresh.classes, student.id);
+  const calcNote = demandRowNote({ ...fresh, manual: false, classesEdited: false, amountEdited: false, discount: null, base, amount: fresh.amount, quoteAmount: fresh.amount });
+  const { error } = await sb.from('subscriptions').update({ classes: fresh.classes, calc_note: calcNote }).eq('id', r.id).eq('kind', 'Request');
+  if (error) { alert('Could not save Ignore classes left: ' + error.message); return; }
+  r.classes = Number(fresh.classes); r.calcNote = calcNote;
+  await recalculatePendingFamilyFees(r.studentId);
+  const current = data.subscriptions.find(x => x.id === r.id);
+  if (current) {
+    const family = familyDiscountRequests(r.studentId), d = bulkDiscountFor(family.map(requestDiscountItem)).get(r.id);
+    const finalNote = demandRowNote({ ...fresh, manual: false, classesEdited: false, amountEdited: false, discount: d || null, base: current.baseAmount, amount: current.amountPaid, quoteAmount: current.amountPaid });
+    const saved = await sb.from('subscriptions').update({ calc_note: finalNote }).eq('id', r.id).eq('kind', 'Request');
+    if (saved.error) { alert('Fee values recalculated, but updated working could not be saved: ' + saved.error.message); return; }
+    current.calcNote = finalNote;
+  }
+  render();
+}
+async function repriceFamilyRequests(studentId) {
+  const reqs = familyDiscountRequests(studentId);
+  if (!reqs.length) return '';
+  const res = bulkDiscountFor(reqs.map(requestDiscountItem));
+  for (const r of reqs) {
+    const d = res.get(r.id); if (!d) continue;
+    const manual = r.discountBasis === 'manual';
+    const patch = { discount_percent: manual ? 0 : d.percent, discount_basis: manual ? 'manual' : d.basis, discount_classes: d.classes, discount_group: d.group };
+    if (!manual) patch.amount_paid = d.amount;
+    const same = Math.abs((manual ? r.amountPaid : d.amount) - r.amountPaid) < 0.005 && Number(r.discountPercent) === patch.discount_percent && r.discountBasis === patch.discount_basis && Number(r.discountClasses) === Number(d.classes) && r.discountGroup === d.group;
+    if (same) continue;
+    const { error } = await sb.from('subscriptions').update(patch).eq('id', r.id).eq('kind', 'Request');
+    if (error) return isDiscountColError(error) ? DISCOUNT_COLS_MSG : 'Could not update the family discount: ' + error.message;
+    applyDiscountToLocal(r, Object.assign({ base_amount: r.baseAmount }, patch));
+  }
+  return '';
+}
+// The discount fields for a request saved from a form: auto-priced (amount = the quote) or typed by the admin.
+function formRequestDiscountCols(studentId, subjectId, type, mode, classes, amount) {
+  const base = feeBaseFor(subjectId, type, mode, classes, studentId);
+  if (!base) return null;
+  const q = feeQuote(subjectId, type, mode, classes, studentId);
+  const manual = !q || Math.abs(Number(amount) - q.amount) > 0.009;
+  return { base_amount: base, discount_percent: manual ? 0 : (q.tier ? Number(q.tier.percent) : 0), discount_basis: manual ? 'manual' : (q.tier ? 'request' : 'none'), discount_classes: Number(classes), discount_group: familyKeyOf(studentId) };
+}
+// Insert a subscriptions row with discount columns; without SQL 76 the row is saved without them.
+async function insertWithDiscount(row, cols) {
+  let res = await sb.from('subscriptions').insert(cols ? Object.assign({}, row, cols) : row).select().single();
+  let lost = false;
+  if (cols && res.error && isDiscountColError(res.error)) { lost = true; res = await sb.from('subscriptions').insert(row).select().single(); }
+  return Object.assign(res, { discountLost: lost });
+}
+// Online/Offline the student used most in their last 20 classes of this subject
+// and type (any type if none yet); Offline when they have no classes at all.
+function studentUsualMode(studentId, subjectId, type) {
+  if (!studentId || !subjectId) return 'Offline';
+  const mine = data.sessions.filter(x => x.studentId === studentId && x.subjectId === subjectId && x.mode);
+  const pool = mine.filter(x => x.classType === type).length ? mine.filter(x => x.classType === type) : mine;
+  const counts = {};
+  pool.slice().sort((a,b) => (b.date||'').localeCompare(a.date||'')).slice(0, 20).forEach(x => { counts[x.mode] = (counts[x.mode]||0) + 1; });
+  const best = Object.entries(counts).sort((a,b) => b[1]-a[1])[0];
+  return best && RATE_MODES.includes(best[0]) ? best[0] : 'Offline';
+}
+// The student a fee form draft belongs to: the request being edited, else the open student.
+function draftStudentId(d) {
+  if (d === editRequestDraft) { const row = data.subscriptions.find(x => x.id === editingRequestId); if (row) return row.studentId; }
+  return selectedStudentId;
+}
+function refillRequestAmount(d) {
+  if (d.amountEdited) return;
+  const q = feeQuote(d.subjectId, d.type, d.mode, d.classes, draftStudentId(d));
+  d.amountPaid = q && q.rate ? q.amount : '';
+}
+function feeQuoteHintHtml(d, which) {
+  const q = feeQuote(d.subjectId, d.type, d.mode, d.classes, draftStudentId(d));
+  if (!q) return '';
+  if (!q.rate) return `<span style="color:var(--brick)">⚠ No rate in ${q.special ? 'this student\'s special rate' : 'Fee setup'} for ${esc(catLabel(q.subj.category))}, ${q.type}, ${q.mode} — type the amount yourself.</span>`;
+  const sum = `${q.special ? specialRateTag(q.special).trim() : 'Fee setup:'} ₹${q.rate.toFixed(2)} × ${q.classes} class${q.classes===1?'':'es'}${q.tier ? `, ${q.tier.percent}% discount (${q.tier.minClasses}+ classes)` : ''} = <b>₹${q.amount.toFixed(2)}</b>`;
+  const differs = d.amountPaid !== '' && Math.abs(Number(d.amountPaid) - q.amount) > 0.009;
+  return differs ? `${sum} — you've entered your own amount. <button type="button" class="btn-small" onclick="useQuoteAmount('${which}')">Use ₹${q.amount.toFixed(2)}</button>` : sum;
+}
+// The saved working of an auto-raised fee request (SQL 59); stays on the row after it is marked paid.
+function calcNoteHtml(r) { return r && r.calcNote ? `<div class="hint" style="font-size:11px;white-space:normal;min-width:220px;max-width:360px">🧮 ${esc(r.calcNote).replace(/\n/g, '<br>')}</div>` : ''; }
+function requestFormDraft(which) { return which === 'edit' ? editRequestDraft : which === 'pay' ? subDraft : requestDraft; }
+// Typing in Classes/Amount updates the draft and the hint in place (no full
+// render, so the cursor stays in the box).
+function requestQuoteInput(which, field, val) {
+  const d = requestFormDraft(which);
+  const amountBox = document.getElementById(which === 'edit' ? 'editReqAmount_' + editingRequestId : which === 'pay' ? 'payAmount' : 'reqAmount');
+  if (field === 'classes') {
+    d.classes = val;
+    if (which === 'edit') d.amountEdited = false;
+    refillRequestAmount(d);
+    if (amountBox && !d.amountEdited) amountBox.value = d.amountPaid;
+  } else {
+    d.amountPaid = val;
+    d.amountEdited = val !== '';
+  }
+  const hint = document.getElementById(which === 'edit' ? 'editReqQuoteHint' : which === 'pay' ? 'payQuoteHint' : 'reqQuoteHint');
+  if (hint) hint.innerHTML = feeQuoteHintHtml(d, which);
+  const calcBox = which === 'new' && document.getElementById('reqCalcNote');
+  if (calcBox) calcBox.innerHTML = requestCalcHtml();
+}
+// "Calculate" on a student's fee request form: the Raise fee requests rules for this subject + type, this month.
+async function calcFeeRequest() {
+  await Promise.all([loadClassFrequencyRows(), loadSessions(), loadScheduledClasses(), loadTeacherLeave()]);
+  const d = requestDraft, student = data.students.find(s => s.id === selectedStudentId), subj = subject(d.subjectId);
+  d.calc = null; d.calcMsg = ''; requestMsg = '';
+  if (!student || !subj) { render(); return; }
+  const res = demandCalcFor(student, subj, d.type, monthStr);
+  const pending = data.subscriptions.filter(s => s.kind === 'Request' && s.studentId === student.id && s.subjectId === subj.id && s.type === d.type).length;
+  const pendingNote = pending ? ` Note: ${pending} fee request${pending === 1 ? ' is' : 's are'} already pending for this subject and type.` : '';
+  if (res.neverPaid || res.skip) { d.classes = ''; d.amountPaid = ''; d.amountEdited = false; }
+  if (res.neverPaid) d.calcMsg = `Never paid for ${subj.name} (${d.type}), so there is nothing to calculate from — type the classes yourself.`;
+  else if (res.skip) d.calcMsg = `No request needed: ${res.skip}.` + pendingNote;
+  else {
+    const r = Object.assign(res.row, { manual: true });
+    d.calc = r; d.calcMsg = pendingNote.trim();
+    d.mode = r.mode; d.classes = r.classes; d.amountPaid = r.amount; d.amountEdited = false;
+  }
+  render();
+}
+// The working as it will be saved: the calculation, plus any change made to classes, mode or amount since.
+function requestCalcNote() {
+  const d = requestDraft;
+  if (!d.calc) return '';
+  const r = Object.assign({}, d.calc);
+  r.mode = d.mode || r.mode;
+  r.classes = Number(d.classes) || 0;
+  r.classesEdited = r.classes !== r.baseClasses;
+  const q = feeQuote(r.subj.id, r.ty, r.mode, r.classes, r.student.id);
+  r.quoteAmount = q && q.rate ? q.amount : 0;
+  r.amount = Number(d.amountPaid) || 0;
+  r.amountEdited = Math.abs(r.amount - r.quoteAmount) > 0.009;
+  return demandRowNote(r);
+}
+function requestCalcHtml() {
+  const d = requestDraft, note = requestCalcNote();
+  return (note ? `<div class="hint" style="font-size:12px">🧮 ${esc(note).replace(/\n/g, '<br>')}</div>` : '') + (d.calcMsg ? `<div class="hint" style="color:var(--brick)">${esc(d.calcMsg)}</div>` : '');
+}
+function useQuoteAmount(which) {
+  const d = requestFormDraft(which);
+  d.amountEdited = false;
+  refillRequestAmount(d);
+  render();
+}
+async function addSubscriptionPayment() {
+  const d = subDraft;
+  let classes, amountPaid, date, paymentReference, paymentRemarks;
+
+  if (subPayPendingWarning) {
+    // Use stored values — form was re-rendered and inputs have been cleared
+    ({ classes, amountPaid, date, paymentReference, paymentRemarks } = subPayPendingWarning);
+  } else {
+    const classesInput = document.getElementById('payClasses');
+    const amountInput = document.getElementById('payAmount');
+    const dateInput = document.getElementById('payDate');
+    const refInput = document.getElementById('payReference');
+    const remarksInput = document.getElementById('payRemarks');
+    classes = Number(classesInput ? classesInput.value : 0);
+    amountPaid = Number(amountInput ? amountInput.value : 0) || 0;
+    date = dateInput ? dateInput.value : '';
+    paymentReference = refInput ? refInput.value.trim() : '';
+    paymentRemarks = remarksInput ? remarksInput.value.trim() : '';
+    if (!selectedStudentId || !d.subjectId || !d.type || !classes || classes <= 0 || !date) return;
+
+    // Check for pending fee requests for this exact subject before recording payment
+    const pendingForSubject = data.subscriptions.filter(s => s.studentId === selectedStudentId && s.subjectId === d.subjectId && s.kind === 'Request');
+    if (pendingForSubject.length > 0) {
+      subPayPendingWarning = { pending: pendingForSubject, classes, amountPaid, date, paymentReference, paymentRemarks };
+      render();
+      return;
+    }
+  }
+
+  subPayPendingWarning = null;
+  const { data: row, error } = await sb.from('subscriptions').insert({
+    student_id: selectedStudentId, subject_id: d.subjectId, type: d.type, classes, amount_paid: amountPaid, date, kind: 'Payment',
+    payment_reference: paymentReference || null, payment_remarks: paymentRemarks || null
+  }).select().single();
+  if (error) { alert('Could not record this payment: ' + error.message); render(); return; }
+  data.subscriptions.push({ id: row.id, studentId: row.student_id, subjectId: row.subject_id, type: row.type, classes: Number(row.classes), amountPaid: Number(row.amount_paid), date: row.date, kind: row.kind, paymentReference: row.payment_reference||'', paymentRemarks: row.payment_remarks||'', expiresOn: row.expires_on || '', expiredBatchId: '' });
+  subDraft = newSubDraft();
+  render();
+}
+// The money being recorded IS the payment for the pending request(s): mark them paid with the date, reference and
+// remarks typed in the form, and add no second payment (that used to give the student the classes twice).
+async function markPendingThenPay() {
+  if (!subPayPendingWarning) return;
+  const { pending, date, paymentReference, paymentRemarks, amountPaid } = subPayPendingWarning;
+  // The amount typed is the money received: less than due is a part payment (bulk discount worked out again).
+  const plan = settlePlan(pending, Number(amountPaid) > 0 ? Number(amountPaid) : pending.reduce((a, r) => a + (r.amountPaid || 0), 0));
+  if (plan.part && !plan.lines.some(l => l.classes > 0)) { alert(`${rupees(amountPaid)} does not cover even one class at the full price. Nothing was saved.`); return; }
+  if (!settleConfirm(plan, `Mark the pending request${pending.length === 1 ? '' : 's'} paid?`)) return;
+  const failed = await applySettlePlan(plan, { date, reference: paymentReference, remarks: paymentRemarks || 'Marked paid on recording payment' });
+  subPayPendingWarning = null;
+  if (failed.length) alert('Some changes were not saved: ' + failed[0]);
+  subDraft = newSubDraft();
+  render();
+}
+function cancelPendingPayCheck() { subPayPendingWarning = null; render(); }
+
+// ---------- fee requests ----------
+// A fee request is a subscriptions row with kind='Request' — a third kind
+// alongside 'Payment' and 'Refund', so no schema change is needed. It
+// deliberately does NOT count toward the student's class balance (every
+// balance/allocation function already only counts kind='Payment' rows) until
+// an admin marks it Paid, at which point the SAME row's kind flips to
+// 'Payment' and it becomes an ordinary payment.
+// ---------- fee rate setup (global, category+type only) ----------
+async function persistFeeSettings(rates, tiers) {
+  if (feeSettingsRowId) {
+    const { error } = await sb.from('fee_settings').update({ rates, discount_tiers: tiers, updated_at: new Date().toISOString() }).eq('id', feeSettingsRowId);
+    if (error) return error;
+  } else {
+    const { data: row, error } = await sb.from('fee_settings').insert({ rates, discount_tiers: tiers }).select().single();
+    if (error) return error;
+    feeSettingsRowId = row.id;
+  }
+  feeRates = rates;
+  discountTiers = tiers;
+  return null;
+}
+async function saveFeeRates() {
+  const rates = {};
+  categories.forEach(c => { TYPES.forEach(ty => { RATE_MODES.forEach(md => { rates[rateKey(c.id,ty,md)] = Number(document.getElementById('feeRate_'+c.id+'_'+ty+'_'+md).value) || 0; }); }); });
+  const error = await persistFeeSettings(rates, discountTiers);
+  feeRatesMsg = error ? ('Could not save: ' + error.message) : 'Fee rates saved.';
+  render();
+}
+
+// ---------- discount structure (bulk-class discount tiers) ----------
+function newTierSet(field, val) { if (field === 'minClasses') newTierMinClasses = val; else newTierPercent = val; }
+async function addDiscountTier() {
+  const minClasses = Number(newTierMinClasses);
+  const percent = Number(newTierPercent);
+  discountMsg = '';
+  if (!minClasses || minClasses <= 0 || !percent || percent <= 0 || percent > 100) {
+    discountMsg = 'Enter a positive class count and a discount percent between 0 and 100.';
+    render();
+    return;
+  }
+  if (discountTiers.some(t => Number(t.minClasses) === minClasses)) {
+    discountMsg = 'A tier for that class count already exists — remove it first to change the percent.';
+    render();
+    return;
+  }
+  const newTiers = [...discountTiers, { minClasses, percent }].sort((a,b) => Number(a.minClasses) - Number(b.minClasses));
+  const error = await persistFeeSettings(feeRates, newTiers);
+  if (error) { discountMsg = 'Could not save: ' + error.message; render(); return; }
+  newTierMinClasses = ''; newTierPercent = '';
+  render();
+}
+async function removeDiscountTier(index) {
+  const newTiers = discountTiers.filter((t,i) => i !== index);
+  const error = await persistFeeSettings(feeRates, newTiers);
+  if (error) { discountMsg = 'Could not save: ' + error.message; render(); return; }
+  render();
+}
+
+// ---------- fee calculator ----------
+function goToFeeCalculator(studentId, subjectId, type) {
+  calcStudentId = studentId;
+  calcSubjectId = subjectId;
+  calcType = type;
+  calcClasses = '';
+  calcDate = todayStr;
+  calcMsg = '';
+  currentTab = 'fees';
+  render();
+  setTimeout(()=>{ const el = document.getElementById('feeCalculatorSection'); if(el) el.scrollIntoView({behavior:'smooth'}); }, 100);
+}
+function calcSet(field, val) {
+  if (field === 'studentId') { calcStudentId = val; calcSubjectId = ''; }
+  else if (field === 'subjectId') calcSubjectId = val;
+  else if (field === 'type') calcType = val;
+  else if (field === 'mode') calcMode = val;
+  calcMsg = '';
+  render();
+}
+function calculatedBaseAmount() {
+  if (!calcSubjectId || !calcType) return 0;
+  const subj = subject(calcSubjectId);
+  if (!subj) return 0;
+  const classes = Number(calcClasses) || 0;
+  const rate = feeRateFor(calcStudentId, subj, calcType, calcMode).rate;
+  return rate * classes;
+}
+// The single best-matching tier: the highest minClasses threshold the entered
+// class count actually reaches. Tiers don't stack — one discount applies.
+function applicableDiscountTier() {
+  const classes = Number(calcClasses) || 0;
+  if (!classes || !discountTiers.length) return null;
+  const eligible = discountTiers.filter(t => classes >= Number(t.minClasses));
+  if (!eligible.length) return null;
+  return eligible.reduce((best,t) => Number(t.minClasses) > Number(best.minClasses) ? t : best);
+}
+function calculatedDiscountedAmount() {
+  const base = calculatedBaseAmount();
+  const tier = applicableDiscountTier();
+  if (!tier) return base;
+  return base * (1 - Number(tier.percent)/100);
+}
+async function calculatorPushFeeRequest() {
+  const classesInput = document.getElementById('calcClasses');
+  const dateInput = document.getElementById('calcDate');
+  const classes = Number(classesInput ? classesInput.value : 0);
+  const date = dateInput ? dateInput.value : '';
+  calcMsg = '';
+  if (!calcStudentId || !calcSubjectId || !calcType || !classes || classes <= 0 || !date) {
+    calcMsg = 'Fill in student, subject, type, classes, and date first.';
+    render();
+    return;
+  }
+  const currentRemaining = studentRemaining(calcStudentId, calcSubjectId, calcType);
+  if (currentRemaining < 0 && classes < Math.abs(currentRemaining)) {
+    calcMsg = `This student is already ${Math.abs(currentRemaining)} classes over for this subject — the new fee request must be for at least ${Math.abs(currentRemaining)} classes.`;
+    render();
+    return;
+  }
+  const amount = calculatedDiscountedAmount();
+  const res = await insertWithDiscount({
+    student_id: calcStudentId, subject_id: calcSubjectId, type: calcType, classes, amount_paid: amount, date, kind: 'Request'
+  }, formRequestDiscountCols(calcStudentId, calcSubjectId, calcType, calcMode, classes, amount));
+  const { data: row, error } = res;
+  if (error) { calcMsg = 'Could not push fee request: ' + error.message; render(); return; }
+  const local = { id: row.id, studentId: row.student_id, subjectId: row.subject_id, type: row.type, classes: Number(row.classes), amountPaid: Number(row.amount_paid), date: row.date, kind: row.kind, paymentReference: '', paymentRemarks: '' };
+  applyDiscountToLocal(local, row);
+  data.subscriptions.push(local);
+  const discErr = res.discountLost ? DISCOUNT_COLS_MSG : await repriceFamilyRequests(local.studentId);
+  calcSavedStudentId = calcStudentId;
+  calcMsg = `Fee request for ₹${local.amountPaid.toFixed(2)} pushed for ${studentName(calcStudentId)}.` + (discErr ? ' ' + discErr : local.amountPaid < amount - 0.009 ? ` (${discountLabel(requestDiscountOf(local))})` : '');
+  calcClasses = '';
+  render();
+  setTimeout(() => { const el = document.getElementById('calcSavedRequests'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, 100);
+}
+
+// Message box: "Short reminder" swaps the text (any edits are replaced); shows when the family was last reminded.
+function setFeeMessageShort(on) {
+  const r = data.subscriptions.find(x => x.id === feeMessageForRequestId);
+  feeMessageShort = !!on;
+  feeMessageDraft = r ? familyFeeMessage(r.studentId, feeMessageShort) : '';
+  feeMessageCopyStatus = '';
+  render();
+}
+function feeMessageShortToggleHtml() {
+  const r = data.subscriptions.find(x => x.id === feeMessageForRequestId);
+  return `<div class="row-form" style="margin:4px 0;align-items:center"><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" ${feeMessageShort ? 'checked' : ''} onchange="setFeeMessageShort(this.checked)"> Short reminder (opening line says “gentle reminder … still due”)</label> ${helpBtn('fee-message')} ${r ? familyReminderHtml(r.studentId) : ''}</div>`
+    + (feeReminderMsg ? `<div class="hint" style="color:var(--brick)">${esc(feeReminderMsg)}</div>` : '');
+}
+function generateFeeMessageForRequest(requestId) {
+  const r = data.subscriptions.find(x => x.id === requestId);
+  feeMessageShort = false;
+  feeMessageDraft = r ? familyFeeMessage(r.studentId) : '';   // the whole family's pending requests in one message
+  feeMessageForRequestId = requestId;
+  feeMessageCopyStatus = '';
+  render();
+}
+// Text of the fee message for a request's family (all its pending requests), without changing any state.
+function feeMessageTextForRequest(requestId) {
+  const r = data.subscriptions.find(x => x.id === requestId);
+  return r ? familyFeeMessage(r.studentId) : '';
+}
+// ---------- families: one combined fee message per family ----------
+// Students are one family when they share a parent login, or any parent phone number or main mobile (compared on
+// the last 10 digits). Requests stay one per subject; only the screens and the message are combined.
+let familyCache = null, familyCacheSig = '';
+const FAMILY_MAX_CHILDREN = 4;
+// Shown wherever families are used, so a skipped shared number can be found and corrected.
+function familySkippedHtml() {
+  const sk = familyIndex().skipped;
+  if (!sk.length) return '';
+  return `<div class="hint" style="color:var(--brick)">⚠ Not used to group families (shared by more than ${FAMILY_MAX_CHILDREN} students): ${sk.map(x => `${esc(x.label)} (${x.count} students)`).join(', ')}. If this is a real parent's number, it is saved on students who are not their children.</div>`;
+}
+function phoneKey(n) { const d = String(n || '').replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; }
+function familyIndex() {
+  const sig = data.students.map(s => s.id + ':' + (s.mobileNumber || '') + (s.billSeparately ? ':sep' : '')).join(',') + '|' + data.studentPhoneNumbers.map(p => p.studentId + ':' + p.type + ':' + p.number).join(',') + '|' + (data.parentStudents || []).map(m => m.parentUserId + ':' + m.studentId).join(',');
+  if (familyCache && sig === familyCacheSig) return familyCache;
+  const up = new Map();
+  const find = id => { while (up.get(id) !== id) { up.set(id, up.get(up.get(id))); id = up.get(id); } return id; };
+  data.students.forEach(s => up.set(s.id, s.id));
+  const separate = new Set(data.students.filter(s => s.billSeparately).map(s => s.id));   // "Bill separately" (SQL 60)
+  // Collect every key first: a number or login shared by more than FAMILY_MAX_CHILDREN students is an office /
+  // admin number, not a family, and would chain everyone into one group — it is skipped and listed instead.
+  const byKey = new Map();
+  const add = (key, studentId) => { if (!key || !up.has(studentId) || separate.has(studentId)) return; (byKey.get(key) || byKey.set(key, new Set()).get(key)).add(studentId); };
+  (data.parentStudents || []).forEach(m => add('login:' + m.parentUserId, m.studentId));
+  data.students.forEach(s => { const k = phoneKey(s.mobileNumber); if (k) add('ph:' + k, s.id); });
+  data.studentPhoneNumbers.filter(p => p.type === 'parent').forEach(p => { const k = phoneKey(p.number); if (k) add('ph:' + k, p.studentId); });
+  const skipped = [];
+  byKey.forEach((ids, key) => {
+    if (ids.size > FAMILY_MAX_CHILDREN) {
+      const label = key.startsWith('login:') ? 'parent login ' + ((data.users.find(u => u.id === key.slice(6)) || {}).username || '?') : key.slice(3);
+      skipped.push({ label, count: ids.size });
+      return;
+    }
+    const list = [...ids], a = find(list[0]);
+    list.slice(1).forEach(id => { const b = find(id); if (b !== a) up.set(b, a); });
+  });
+  const members = new Map();
+  data.students.forEach(s => { const r = find(s.id); (members.get(r) || members.set(r, []).get(r)).push(s); });
+  members.forEach(list => list.sort((a, b) => a.name.localeCompare(b.name)));
+  const keyOf = new Map(data.students.map(s => [s.id, find(s.id)]));
+  familyCache = { keyOf, members, skipped }; familyCacheSig = sig;
+  return familyCache;
+}
+function familyKeyOf(studentId) { return familyIndex().keyOf.get(studentId) || studentId; }
+function familyMembers(studentId) { return familyIndex().members.get(familyKeyOf(studentId)) || data.students.filter(s => s.id === studentId); }
+// Pending requests of the whole family, child by child (alphabetical), oldest first within a child.
+function familyPendingRequests(studentId) {
+  const order = familyMembers(studentId).map(s => s.id);
+  return data.subscriptions.filter(r => r.kind === 'Request' && order.includes(r.studentId))
+    .sort((a, b) => order.indexOf(a.studentId) - order.indexOf(b.studentId) || (a.date || '').localeCompare(b.date || ''));
+}
+function familyParentName(studentId) { const m = familyMembers(studentId); const p = m.find(s => s.parentName); return p ? p.parentName : (m[0] ? m[0].name : ''); }
+// Every parent number in the family (each once), else the main mobiles.
+function familyPhones(studentId) { return familyPhoneList(studentId).map(p => p.number); }
+// The same numbers with whose they are: the child's parent name (no mother/father is saved) or "Main mobile · <child>".
+function familyPhoneList(studentId) {
+  const seen = new Set(), out = [];
+  const add = (n, label) => { const k = phoneKey(n); if (k && !seen.has(k)) { seen.add(k); out.push({ number: n, label }); } };
+  const m = familyMembers(studentId);
+  m.forEach(s => phoneNumbersFor(s.id, 'parent').forEach(p => add(p.number, s.parentName || 'Parent')));
+  if (!out.length) m.forEach(s => add(s.mobileNumber, 'Main mobile · ' + s.name.split(' ')[0]));
+  return out;
+}
+// Every WhatsApp button in the app: phones open wa.me (the WhatsApp app takes it); computers get "📤 …" (WhatsApp
+// Desktop, no in-between page) and a small "Web" button (WhatsApp Web), so no second window is opened by itself.
+// A button inside the fee Message box sends the box's text as edited (data-wa-box).
+function waNumber(phone) {
+  const clean = String(phone || '').replace(/\D/g, '');
+  return clean.length === 10 ? '91' + clean : clean;
+}
+function launchWhatsApp(phone, message, how) {
+  const num = waNumber(phone);
+  const text = message ? encodeURIComponent(message) : '';
+  if (how === 'app') {
+    const q = [num ? 'phone=' + num : '', text ? 'text=' + text : ''].filter(Boolean).join('&');
+    location.href = 'whatsapp://send' + (q ? '?' + q : '');
+  } else window.open('https://wa.me/' + num + (text ? '?text=' + text : ''), '_blank', 'noopener');
+}
+function waHow() { return isMobileDevice() ? 'web' : 'app'; }
+function openWhatsApp(phone, button, how) {
+  const box = button && button.dataset && button.dataset.waBox ? document.getElementById('feeMessageTextarea') : null;
+  const message = box ? box.value : (button && button.dataset ? (button.dataset.waText || '') : '');
+  launchWhatsApp(phone, message, how);
+  if (button && button.dataset && button.dataset.waFamily) markFeeReminderSent(button.dataset.waFamily);
+  if (button && button.dataset && button.dataset.waAck) markWixAckSent(button.dataset.waAck);
+}
+// One WhatsApp button (phones) or 📤 Desktop + Web pair (computers). label is HTML; opts: title, style, data (extra attributes).
+function waButtonHtml(phone, label, message, opts) {
+  opts = opts || {};
+  const num = waNumber(phone);
+  const style = 'display:inline-flex;align-items:center' + (opts.style ? ';' + opts.style : '');
+  const small = /font-size/.test(opts.style || '') ? ' style="font-size:11px"' : '';
+  const data_ = `data-wa-text="${escAttr(message || '')}"${opts.data ? ' ' + opts.data : ''}`;
+  const title = opts.title || '';
+  if (isMobileDevice()) return `<button type="button" class="btn-small" style="${style}" title="${escAttr(title)}" ${data_} onclick="openWhatsApp('${num}',this,'web')">${label}</button>`;
+  return `<span style="display:inline-flex;gap:2px;align-items:center;margin:2px 4px 2px 0"><button type="button" class="btn-small" style="${style}" title="${escAttr('Open in WhatsApp Desktop' + (title ? ': ' + title : ''))}" ${data_} onclick="openWhatsApp('${num}',this,'app')">${label}</button><button type="button" class="btn-small"${small} title="Open in WhatsApp Web instead" ${data_} onclick="openWhatsApp('${num}',this,'web')">Web</button></span>`;
+}
+function familyWaChips(studentId, messageText, fromBox) {
+  if (!messageText) return '';
+  const data_ = `data-wa-family="${escAttr(studentId)}"${fromBox ? ' data-wa-box="1"' : ''}`;
+  const makeButton = (num, label, title) => waButtonHtml(num, '📤 ' + label, messageText, { title, data: data_ });
+  const phones = familyPhoneList(studentId);
+  if (!phones.length) return makeButton('', 'WhatsApp', 'No number on file: pick the chat in WhatsApp');
+  return phones.map(ph => {
+    const clean = ph.number.replace(/\D/g, '');
+    const num = clean.length === 10 ? '91' + clean : clean;
+    return makeButton(num, `${esc(ph.label)} · ${esc(ph.number)}`, ph.label + ' · ' + ph.number);
+  }).join('');
+}
+// "Reminder sent": pressing a 📤 button stamps every pending request of the family (SQL 65 adds the columns).
+let feeReminderMsg = '';
+async function markFeeReminderSent(studentId) {
+  const reqs = familyPendingRequests(studentId);
+  if (!reqs.length) return;
+  const now = new Date().toISOString();
+  feeReminderMsg = '';
+  for (const r of reqs) {
+    const count = (r.reminderCount || 0) + 1;
+    const { error } = await sb.from('subscriptions').update({ reminder_sent_at: now, reminder_count: count }).eq('id', r.id).eq('kind', 'Request');
+    if (error) { feeReminderMsg = /reminder_/.test(error.message || '') ? 'Reminder date not saved: run SQL 65 (fee-requests/65-fee-reminder-sent.sql) in Supabase first.' : 'Reminder date not saved: ' + error.message; break; }
+    r.reminderSentAt = now; r.reminderCount = count;
+  }
+  render();
+}
+// "Reminded 27 Oct 2026, 9:40 pm (2×)" for a family, from its latest stamp.
+function familyReminderHtml(studentId) {
+  const reqs = familyPendingRequests(studentId).filter(r => r.reminderSentAt);
+  if (!reqs.length) return '';
+  const last = reqs.reduce((a, r) => r.reminderSentAt > a.reminderSentAt ? r : a);
+  const when = new Date(last.reminderSentAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const times = Math.max(...reqs.map(r => r.reminderCount || 1));
+  return `<span class="hint" style="color:var(--forest)">📨 Reminded ${esc(when)}${times > 1 ? ` (${times}×)` : ''}</span>`;
+}
+function requestMonthLong(r) {
+  const ym = r.requestMonth ? r.requestMonth.slice(0, 7) : r.paymentReference && r.paymentReference.startsWith('AUTO-') ? r.paymentReference.slice(5) : (r.date || '').slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(ym)) return '';
+  const [yr, mo] = ym.split('-').map(Number);
+  return new Date(yr, mo - 1, 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' });
+}
+// Razorpay payment page (asks for amount, email, phone, student name); payments are matched and marked paid by hand.
+const RAZORPAY_FEE_PAGE = 'https://pages.razorpay.com/pl_P9Dy5JA4jygV77/view';
+function inrText(n) { return 'Rs ' + (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function joinAnd(list) { return list.length > 1 ? list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1] : (list[0] || ''); }
+// "N classes still available" / "N classes already taken but not yet paid" (never a minus number for parents).
+function remainingText(left) {
+  if (left < 0) return `${-left} class${left === -1 ? '' : 'es'} already taken but not yet paid (please pay at the earliest)`;
+  return `${left} class${left === 1 ? '' : 'es'} still available (before this payment)`;
+}
+// One message for every pending request in the family (one request or many: same layout).
+// short = a second reminder: the same message, only the opening says "gentle reminder … still due".
+// "10% family bulk discount (55 classes), full fee ₹10,000" under a pending request's amount.
+function requestDiscountHint(r) {
+  const dl = discountLabel(requestDiscountOf(r));
+  return dl ? `<div class="hint" style="font-size:11px;color:var(--forest)">${esc(dl)}, full fee ₹${Number(r.baseAmount).toFixed(2)}</div>` : '';
+}
+// Student / parent screens: what the discount saves and the full-payment rule.
+function discountRuleHtml(saved, family) {
+  if (!saved) return '';
+  return `<div class="hint" style="color:var(--forest);margin-top:6px">Bulk discount: you save <b>₹${saved.toFixed(2)}</b>. Please pay ${family ? 'all the fees due for the family (every child)' : 'all of these'} together to keep the discount. If only part is paid, the discount is worked out again on the classes paid for.</div>`;
+}
+// Money saved by the bulk discount on these pending requests.
+function familyDiscountSaved(reqs) {
+  return Math.round(reqs.reduce((a, r) => a + (discountLabel(requestDiscountOf(r)) ? Math.max(0, r.baseAmount - r.amountPaid) : 0), 0) * 100) / 100;
+}
+function familyFeeMessage(studentId, short) {
+  const reqs = familyPendingRequests(studentId);
+  if (!reqs.length) return '';
+  const kids = familyMembers(studentId).filter(s => reqs.some(r => r.studentId === s.id));
+  const months = [...new Set(reqs.map(requestMonthLong).filter(Boolean))];
+  const total = reqs.reduce((a, r) => a + (r.amountPaid || 0), 0);
+  const names = kids.map(s => s.name);
+  const many = reqs.length > 1;
+  const forMonth = months.length ? ` for ${joinAnd(months)}` : '';
+  const subjLabel = r => { const subj = subject(r.subjectId); return subj ? subj.name : 'Subject'; };
+  // First message: plain fee details; the Short reminder (second message) is the one that says "reminder".
+  const opening = short
+    ? `This is a gentle reminder that the tuition fee${many ? 's' : ''}${forMonth} for the classes of ${joinAnd(names)} ${many ? 'are' : 'is'} still due.`
+    : `Please find below the tuition fee details${forMonth} for the classes of ${joinAnd(names)}.`;
+  const lines = [`Dear ${familyParentName(studentId)},`, '', opening, '', 'Fee Details'];
+  kids.forEach(s => {
+    const mine = reqs.filter(r => r.studentId === s.id);
+    lines.push('');
+    if (kids.length > 1) lines.push(`${s.name}:`);
+    mine.forEach((r, i) => {
+      const typeMode = [r.type, s.modePreference].filter(Boolean).join(', ');
+      const why = parentWhyOf(r);
+      lines.push(`${many ? (i + 1) + '. ' : ''}${subjLabel(r)} (${typeMode})${months.length > 1 ? ', ' + requestMonthLong(r) : ''}`);
+      const ind = many ? '   ' : '';
+      lines.push(`${ind}Classes Included: ${r.classes}`);
+      if (why) lines.push(`${ind}How we worked it out: ${why}`);
+      const dl = discountLabel(requestDiscountOf(r));
+      if (dl) lines.push(`${ind}Fee: ${inrText(r.baseAmount)} less ${dl}`);
+      lines.push(`${ind}Amount Payable: ${inrText(r.amountPaid)}`);
+      const left = studentRemaining(s.id, r.subjectId, r.type);
+      if (left < 0 || !requestIgnoredLeft(r)) lines.push(`${ind}Right now: ${remainingText(left)}`);   // owed always shows
+    });
+    if (kids.length > 1 && mine.length > 1) lines.push(`Subtotal for ${s.name}: ${inrText(mine.reduce((a, r) => a + (r.amountPaid || 0), 0))}`);
+  });
+  lines.push('', `Total due: ${inrText(total)}`);
+  const saved = familyDiscountSaved(reqs);
+  if (saved) lines.push(`Bulk discount: you save ${inrText(saved)}`, `Please pay the full ${inrText(total)} together to keep the discount. If only part is paid, the discount is worked out again on the classes paid for.`);
+  lines.push('');
+  if (upiId || razorpayOn) lines.push('Payment Options');
+  if (upiId) lines.push(`UPI: ${upiId}`);
+  if (razorpayOn) lines.push(`Online Payment: ${razorpayFeePage}`, 'While making the online payment, please enter the following details:', `Tuition Fee: ${inrText(total)}`, `Student Name: ${names.join(', ')}`);
+  lines.push('');
+  if (feeContactMobile) lines.push(`After completing the payment, kindly share the payment confirmation screenshot at ${feeContactMobile} for our records.`, '');
+  // Include the family parent login and each child's individual student login when available.
+  // A parent login does not replace a student's own login; make missing student accounts explicit.
+  const parentIds = new Set((data.parentStudents || []).filter(m => kids.some(s => s.id === m.studentId)).map(m => m.parentUserId));
+  const parentLogin = data.users.find(u => u.role === 'Parent' && parentIds.has(u.id) && !u.archived);
+  const studentLogins = kids.map(s => ({
+    s,
+    u: data.users.find(u => u.role === 'Student' && u.linkedId === s.id && !u.archived)
+  }));
+  lines.push('App Login');
+  if (parentLogin) lines.push(`Parent login (shows ${kids.length > 1 ? 'all your children’s' : 'your child’s'} classes and fees): ${parentLogin.username}`);
+  studentLogins.forEach(x => lines.push(
+    x.u ? `${x.s.name} - Student login ID: ${x.u.username}` : `${x.s.name} - Student login: Not set up yet`
+  ));
+  if (parentLogin || studentLogins.some(x => x.u)) {
+    lines.push('Password: same as the respective login ID, unless you have already changed it.');
+  }
+  lines.push(...APP_LINK_LINES, '');
+  lines.push('Discount offers: https://www.libeducation.com/discountoffers', '', 'Thank you for choosing LIB Education. We appreciate your continued trust and support.', '');
+  lines.push('Regards,', 'LIB Education');
+  const out = []; let prevBlank = false;
+  for (const l of lines) { if (l === '') { if (!prevBlank) out.push(''); prevBlank = true; } else { out.push(l); prevBlank = false; } }
+  return out.join('\n').trim();
+}
+let billSeparatelyMsg = '';
+async function setBillSeparately(studentId, on) {
+  billSeparatelyMsg = '';
+  const before = familyMembers(studentId).map(s => s.id).filter(id => id !== studentId);
+  const { error } = await sb.from('students').update({ bill_separately: !!on }).eq('id', studentId);
+  if (error) billSeparatelyMsg = /bill_separately/.test(error.message || '') ? 'Run SQL 60 (fee-requests/60-bill-separately.sql) in Supabase first.' : 'Could not save: ' + error.message;
+  else {
+    const st = data.students.find(s => s.id === studentId); if (st) st.billSeparately = !!on;
+    // The bulk discount is worked out again for this child and for the family it left or joined.
+    const e = await repriceFamilyRequests(studentId) || (before.length ? await repriceFamilyRequests(before[0]) : '');
+    if (e) billSeparatelyMsg = e;
+  }
+  render();
+}
+// "No bulk discount" (SQL 76): set for the whole family at once; no child in it gets any bulk discount.
+async function setFamilyNoDiscount(studentId, on) {
+  billSeparatelyMsg = '';
+  const ids = familyMembers(studentId).map(s => s.id).concat(studentId).filter((v, i, a) => a.indexOf(v) === i);
+  const { error } = await sb.from('students').update({ no_bulk_discount: !!on }).in('id', ids);
+  if (error) billSeparatelyMsg = isDiscountColError(error) ? DISCOUNT_COLS_MSG : 'Could not save: ' + error.message;
+  else {
+    data.students.forEach(s => { if (ids.includes(s.id)) s.noBulkDiscount = !!on; });
+    const e = await repriceFamilyRequests(studentId);
+    if (e) billSeparatelyMsg = e;
+  }
+  render();
+}
+function billSeparatelyHtml(student) {
+  const fam = familyMembers(student.id).filter(s => s.id !== student.id);
+  return `<div class="hint" style="margin:4px 0">
+    <label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" ${student.billSeparately ? 'checked' : ''} onchange="setBillSeparately('${student.id}', this.checked)"> Bill separately (not grouped with family)</label>
+    <label style="display:inline-flex;align-items:center;gap:6px;margin-left:12px"><input type="checkbox" ${familyNoDiscount(student.id) ? 'checked' : ''} onchange="setFamilyNoDiscount('${student.id}', this.checked)"> No bulk discount${fam.length && !student.billSeparately ? ' (whole family)' : ''}</label>
+    ${student.billSeparately ? '' : fam.length ? ` · Family: ${esc(fam.map(s => s.name).join(', '))} (same parent login or parent mobile)` : ''}
+    ${billSeparatelyMsg ? `<span style="color:var(--brick)"> ${esc(billSeparatelyMsg)}</span>` : ''}
+  </div>`;
+}
+// "Mark all paid": every pending request of one family, with one date and reference.
+let markAllPaidStudentId = null;
+function startMarkAllPaid(studentId) { markAllPaidStudentId = studentId; markingPaidId = null; render(); }
+function cancelMarkAllPaid() { markAllPaidStudentId = null; render(); }
+function markAllPaidFormHtml(studentId) {
+  if (!markAllPaidStudentId || familyKeyOf(markAllPaidStudentId) !== familyKeyOf(studentId)) return '';
+  const reqs = familyPendingRequests(studentId);
+  const total = reqs.reduce((a, r) => a + (r.amountPaid || 0), 0);
+  return `
+        <div style="margin-top:10px;padding:12px;border:1px solid var(--forest);border-radius:8px;background:rgba(60,94,66,0.06)">
+          <div class="hint" style="margin-bottom:6px"><b>Mark all paid</b> — ${reqs.length} request${reqs.length === 1 ? '' : 's'}, ₹${total.toFixed(2)} in total:</div>
+          <ul class="hint" style="margin:0 0 8px 16px;padding:0">${reqs.map(r => `<li>${esc(studentNameWithCode(r.studentId))} · ${esc(subjectName(r.subjectId))} (${r.type}) · ${r.classes} class${Number(r.classes) === 1 ? '' : 'es'} · ₹${(r.amountPaid || 0).toFixed(2)}</li>`).join('')}</ul>
+          <div class="row-form" style="margin-bottom:0">
+            <label>Paid on <input type="date" id="markAllPaidDate" value="${todayStr}" style="width:140px"></label>
+            <label>Amount received ₹ <input type="number" min="0" step="1" id="markAllPaidAmount" value="${total.toFixed(2)}" style="width:110px"></label>
+            <label>Reference <input type="text" id="markAllPaidReference" placeholder="Keeps each request's own if empty" style="width:200px"></label>
+            <label>Remarks <input type="text" id="markAllPaidRemarks" style="width:140px"></label>
+            <button class="btn-small btn-primary" onclick="confirmMarkAllPaid()">Confirm all</button>
+            <button class="btn-small" onclick="cancelMarkAllPaid()">Cancel</button>
+          </div>
+        </div>`;
+}
+async function confirmMarkAllPaid() {
+  if (!markAllPaidStudentId) return;
+  const val = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+  const date = val('markAllPaidDate') || todayStr, reference = val('markAllPaidReference'), remarks = val('markAllPaidRemarks');
+  const reqs = familyPendingRequests(markAllPaidStudentId);
+  if (!reqs.length) { markAllPaidStudentId = null; render(); return; }
+  const amtText = val('markAllPaidAmount');
+  const received = amtText !== '' ? Number(amtText) : reqs.reduce((a, r) => a + (r.amountPaid || 0), 0);
+  if (!(received > 0)) { alert('Type the amount received.'); return; }
+  const plan = settlePlan(reqs, received);
+  if (plan.part && !plan.lines.some(l => l.classes > 0)) { alert(`${rupees(received)} does not cover even one class at the full price. Nothing was saved.`); return; }
+  if (!settleConfirm(plan, `Mark ${familyParentName(markAllPaidStudentId)}'s family paid?`)) return;
+  const failed = await applySettlePlan(plan, { date, reference, remarks });
+  if (failed.length) alert('Some changes were not saved: ' + failed[0]);
+  markAllPaidStudentId = null;
+  render();
+}
+// Fees + Reports: pending requests grouped by family, total per family (and per child when there are several).
+function togglePendingRequestSelection(id, checked) {
+  if (checked) selectedPendingRequestIds.add(id);
+  else selectedPendingRequestIds.delete(id);
+  render();
+}
+function selectAllPendingRequests(checked) {
+  data.subscriptions.filter(s => s.kind === 'Request').forEach(s => {
+    if (checked) selectedPendingRequestIds.add(s.id);
+    else selectedPendingRequestIds.delete(s.id);
+  });
+  render();
+}
+async function deleteSelectedPendingRequests() {
+  const selected = [...selectedPendingRequestIds];
+  if (!selected.length) { alert('Select at least one pending fee request.'); return; }
+  const stillPending = selected.filter(id => data.subscriptions.some(s => s.id === id && s.kind === 'Request'));
+  if (!stillPending.length) { selectedPendingRequestIds.clear(); render(); alert('None of the selected records are still pending.'); return; }
+  if (!confirm(`Delete ${stillPending.length} selected pending fee request${stillPending.length === 1 ? '' : 's'}? This cannot be undone. Paid records will not be deleted.`)) return;
+  const deleted = [];
+  const skipped = [];
+  const failed = [];
+  for (const id of stillPending) {
+    // Re-check kind in the database so a request converted to Payment is never deleted.
+    const { data: rows, error } = await sb.from('subscriptions')
+      .delete().eq('id', id).eq('kind', 'Request').select('id');
+    if (error) failed.push({ id, message: error.message });
+    else if (rows && rows.some(row => row.id === id)) deleted.push(id);
+    else skipped.push(id); // no longer pending, or not deletable under current database permissions
+  }
+  if (deleted.length) {
+    const gone = new Set(deleted);
+    data.subscriptions = data.subscriptions.filter(s => !gone.has(s.id));
+  }
+  selectedPendingRequestIds.clear();
+  render();
+  let msg = `Deleted ${deleted.length} request${deleted.length === 1 ? '' : 's'}.`;
+  if (skipped.length) msg += ` ${skipped.length} skipped because they were no longer pending or the database did not return a deleted row.`;
+  if (failed.length) msg += ` ${failed.length} failed: ` + failed.map(x => x.message).join('; ');
+  alert(msg);
+}
+function pendingFeeRequestsByFamilyHtml() {
+  const reqs = data.subscriptions.filter(s => s.kind === 'Request');
+  if (!reqs.length) { selectedPendingRequestIds.clear(); return '<div class="empty">No pending fee requests.</div>'; }
+  // Drop stale selections for records that are no longer pending.
+  const pendingIds = new Set(reqs.map(r => r.id));
+  selectedPendingRequestIds = new Set([...selectedPendingRequestIds].filter(id => pendingIds.has(id)));
+  const selectedCount = reqs.filter(r => selectedPendingRequestIds.has(r.id)).length;
+  const allSelected = reqs.length > 0 && selectedCount === reqs.length;
+  const fams = new Map();
+  reqs.forEach(r => { const k = familyKeyOf(r.studentId); if (!fams.has(k)) fams.set(k, r.studentId); });
+  const list = [...fams.values()].map(sid => ({ sid, reqs: familyPendingRequests(sid) }))
+    .sort((a, b) => studentNameWithCode(a.reqs[0].studentId).localeCompare(studentNameWithCode(b.reqs[0].studentId)));
+  const grand = reqs.reduce((a, r) => a + (r.amountPaid || 0), 0);
+  const calcFam = feeReqFormHost === 'calc' ? calcSavedFamilyKey() : null;   // its boxes are open under the Fee calculator
+  return familySkippedHtml() + (feeReminderMsg ? `<div class="hint" style="color:var(--brick)">${esc(feeReminderMsg)}</div>` : '') + `<div class="hint" style="margin-bottom:6px">${reqs.length} request${reqs.length === 1 ? '' : 's'} from ${list.length} famil${list.length === 1 ? 'y' : 'ies'} · ₹${grand.toFixed(2)} in total. Brothers and sisters (same parent login or parent mobile) are shown together with one message.</div>
+    <div class="row-form" style="margin:8px 0;align-items:center">
+      <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" ${allSelected ? 'checked' : ''} onchange="selectAllPendingRequests(this.checked)"> Select all pending requests</label>
+      <button class="btn-small" onclick="selectAllPendingRequests(false)" ${selectedCount ? '' : 'disabled'}>Clear selection</button>
+      <button class="btn-small" style="border-color:var(--brick);color:var(--brick)" onclick="deleteSelectedPendingRequests()" ${selectedCount ? '' : 'disabled'}>Delete selected (${selectedCount})</button>
+    </div>
+    <div class="table-scroll pending-fee-requests-scroll"><table class="pending-fee-requests-table no-stack">
+      <tr class="pending-fee-head"><th>Select</th><th>Student</th><th>Subject</th><th>Type</th><th>Classes requested</th><th>Classes remaining</th><th>Amount</th><th>Requested date</th><th>Reference &amp; working</th></tr>
+      ${list.map(f => {
+        const formsHere = !calcFam || familyKeyOf(f.sid) !== calcFam;
+        const total = f.reqs.reduce((a, r) => a + (r.amountPaid || 0), 0);
+        const kids = [...new Set(f.reqs.map(r => r.studentId))];
+        const phones = familyPhones(f.sid);
+        const head = `<tr class="pending-fee-family-row" style="background:var(--soft)"><td colspan="9" style="white-space:normal">
+          <b>${esc(familyParentName(f.sid))}</b> · ${esc(phones.join(', ') || '—')}${copyBtnHtml(phones[0])} · ${f.reqs.length} request${f.reqs.length === 1 ? '' : 's'} · <b>Family total ₹${total.toFixed(2)}</b>
+          <span style="margin-left:6px"><button class="btn-small" onclick="recalculatePendingFamilyFees('${f.sid}')">Recalculate fees</button><button class="btn-small" onclick="generateFeeMessageForRequest('${f.reqs[0].id}')">Message</button>${familyWaChips(f.sid, familyFeeMessage(f.sid))}${f.reqs.length > 1 ? `<button class="btn-small btn-primary" onclick="startMarkAllPaid('${f.sid}')">Mark all paid</button>` : ''}</span> ${familyReminderHtml(f.sid)}
+        </td></tr>`;
+        const rows = kids.map(kid => {
+          const mine = f.reqs.filter(r => r.studentId === kid);
+          return mine.map(r => {
+            const isEditing = editingRequestId === r.id;
+            const subjectOptions = subjectsForStudent(r.studentId).map(s => `<option value="${s.id}" ${editRequestDraft.subjectId===s.id?'selected':''}>${esc(studentLabel(s))}</option>`).join('');
+            const editPanel = isEditing && formsHere ? `<tr class="pending-fee-edit-row"><td colspan="9"><div style="margin:8px 0;padding:12px;border:1px solid var(--forest);border-radius:8px;background:rgba(60,94,66,0.06)"><div class="hint" style="margin-bottom:8px"><b>Edit pending fee request</b> — ${esc(studentNameWithCode(r.studentId))}</div>${editRequestMsg ? `<div class="hint" style="color:var(--brick)">${esc(editRequestMsg)}</div>` : ''}<div class="row-form" style="margin-bottom:0"><select onchange="editRequestDraftSet('subjectId', this.value)">${subjectOptions}</select><select onchange="editRequestDraftSet('type', this.value)">${TYPES.map(ty=>`<option value="${ty}" ${editRequestDraft.type===ty?'selected':''}>${ty}</option>`).join('')}</select><label>Classes <input type="number" id="editReqClasses_${r.id}" value="${editRequestDraft.classes}" min="0.5" step="0.5" style="width:80px" oninput="requestQuoteInput('edit','classes',this.value)"></label><label>Amount ₹ <input type="number" id="editReqAmount_${r.id}" value="${editRequestDraft.amountPaid}" min="0" step="any" style="width:100px" oninput="requestQuoteInput('edit','amount',this.value)"></label><label>Requested date <input type="date" id="editReqDate_${r.id}" value="${editRequestDraft.date}" onchange="editRequestDraft.date=this.value"></label><button class="btn-small btn-primary" onclick="saveRequestEdit('${r.id}')">Save</button><button class="btn-small" onclick="cancelEditRequest()">Cancel</button></div><div class="hint" id="editReqQuoteHint">${feeQuoteHintHtml(editRequestDraft, 'edit')}</div></div></td></tr>` : '';
+            return `<tr class="pending-fee-request-row"><td data-label="Select"><input type="checkbox" aria-label="Select pending request for ${esc(studentNameWithCode(r.studentId))}" ${selectedPendingRequestIds.has(r.id) ? 'checked' : ''} onchange="togglePendingRequestSelection('${r.id}',this.checked)"></td><td data-label="Student">${esc(studentNameWithCode(r.studentId))}</td><td data-label="Subject">${esc(subjectName(r.subjectId))}</td><td data-label="Type">${r.type}</td><td data-label="Classes requested">${r.classes}</td><td data-label="Classes remaining"><b>${studentRemaining(r.studentId, r.subjectId, r.type)}</b></td><td data-label="Amount">${(r.amountPaid || 0).toFixed(2)}${requestDiscountHint(r)}</td><td data-label="Requested date"><div class="pending-request-date"><b>${esc(r.date || '—')}</b>${savedAtHtml(r.createdAt, r.date)}</div></td><td data-label="Reference &amp; working">${r.paymentReference ? esc(r.paymentReference) : '<span class="hint">—</span>'}${calcNoteHtml(r)}<div class="pending-request-actions">${markingPaidId === r.id ? '<span class="hint">Confirm below</span>' : `<button class="btn-small" ${isMonthlyAutoRequest(r) ? '<button class="btn-small" onclick="setPendingRequestIgnoreLeft(' + "'" + r.id + "'" + ',' + (!requestIgnoredLeft(r)) + ')">Ignore classes left: ' + (requestIgnoredLeft(r) ? 'On' : 'Off') + '</button>' : ''}onclick="recalculatePendingFamilyFees('${r.studentId}')">Recalculate</button><button class="btn-small" onclick="startMarkPaid('${r.id}')">Mark paid</button><button class="btn-small" onclick="startEditRequest('${r.id}')">Edit</button><button class="icon-btn" title="Remove pending request" aria-label="Remove pending request" onclick="if(confirm('Remove this pending fee request? This cannot be undone.')) cancelFeeRequest('${r.id}')">✕</button>`}</div></td></tr>${editPanel}`;
           }).join('')
             + (kids.length > 1 ? `<tr class="pending-fee-subtotal-row"><td colspan="9"><span>Subtotal for ${esc((data.students.find(s => s.id === kid) || {}).name || '')}</span><b>₹${mine.reduce((a, r) => a + (r.amountPaid || 0), 0).toFixed(2)}</b></td></tr>` : '');
         }).join('');
