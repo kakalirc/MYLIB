@@ -7954,10 +7954,17 @@ function studentPoolRemaining(studentId, teacherId, type) {
 }
 function sharedPoolDetailHtml(studentId, teacherId, type) {
   const subjects = byName(subjectsForStudentAndTeacher(studentId, teacherId));
-  const rows = subjects.map(subj => { const purchased = studentSubscribed(studentId, subj.id, type); const used = studentUsed(studentId, subj.id, type); if (!purchased && !used) return ''; return '<tr><td>' + esc(subj.name) + '</td><td>' + purchased + '</td><td>' + used + '</td></tr>'; }).filter(Boolean).join('');
+  const rows = subjects.map(subj => {
+    const purchased = studentSubscribed(studentId, subj.id, type);
+    const used = studentUsed(studentId, subj.id, type);
+    const subjectRemaining = purchased - used;
+    if (!purchased && !used) return '';
+    return '<tr><td>' + esc(subj.name) + '</td><td>' + purchased + '</td><td>' + used + '</td><td><b style="color:' + (subjectRemaining < 0 ? 'var(--brick)' : 'var(--text)') + '">' + subjectRemaining + '</b></td></tr>';
+  }).filter(Boolean).join('');
   const purchased = subjects.reduce((sum, subj) => sum + studentSubscribed(studentId, subj.id, type), 0);
-  const used = studentPoolUsed(studentId, teacherId, type); const remaining = studentPoolRemaining(studentId, teacherId, type);
-  return '<div style="border:1px solid var(--forest);border-radius:9px;padding:10px;margin:8px 0;background:rgba(60,94,66,.05)"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap"><b>' + esc(type) + ' shared subscription pool</b><b style="color:' + (remaining <= 0 ? 'var(--brick)' : 'var(--forest)') + '">' + remaining + ' classes available</b></div><div class="hint" style="margin:4px 0 7px">Credit source: this shared pool for ' + esc(teacherName(teacherId)) + '. Attendance is still recorded under the selected subject.</div><div class="table-scroll"><table><tr><th>Subject</th><th>Credits purchased</th><th>Attendance recorded</th></tr>' + (rows || '<tr><td colspan="3" class="hint">No subscription or attendance entries yet.</td></tr>') + '</table></div><div style="font-size:13px;margin-top:7px"><b>Pool calculation:</b> ' + purchased + ' purchased − ' + used + ' used across these subjects = <b>' + remaining + ' remaining</b>.</div></div>';
+  const used = studentPoolUsed(studentId, teacherId, type);
+  const remaining = studentPoolRemaining(studentId, teacherId, type);
+  return '<div style="border:1px solid var(--forest);border-radius:9px;padding:10px;margin:8px 0;background:rgba(60,94,66,.05)"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap"><b>' + esc(type) + ' shared subscription pool</b><b style="color:' + (remaining <= 0 ? 'var(--brick)' : 'var(--forest)') + '">' + remaining + ' classes available</b></div><div class="hint" style="margin:4px 0 7px">Credit source: this shared pool for ' + esc(teacherName(teacherId)) + '. Attendance is still recorded under the selected subject. Subject balances below are attribution only; the shared pool is the spendable balance.</div><div class="table-scroll"><table><tr><th>Subject</th><th>Credits purchased</th><th>Attendance recorded</th><th>Subject balance</th></tr>' + (rows || '<tr><td colspan="4" class="hint">No subscription or attendance entries yet.</td></tr>') + '</table></div><div style="font-size:13px;margin-top:7px"><b>Pool calculation:</b> ' + purchased + ' purchased − ' + used + ' used across these subjects = <b>' + remaining + ' remaining</b>.</div></div>';
 }
 function studentPoolRemainingForSubject(studentId, subjectId, type, teacherIdOverride) {
   const subj = subject(subjectId);
@@ -14701,12 +14708,14 @@ async function addSession() {
 }
 async function actuallyAddSession(count) {
   if (savingAttendance) return;
-  savingAttendance = true;
-  sessionConfirmModal = null;
   const d = logDraft;
   const savedDate = d.date;
   const remarksInput = document.getElementById('logRemarks');
   const remarks = remarksInput ? remarksInput.value.trim() : '';
+  savingAttendance = true;
+  sessionConfirmModal = null;
+  logMsg = 'Processing attendance and reallocating subject credits if needed…';
+  render();
   const { data: row, error } = await sb.from('sessions').insert({
     date: d.date, student_id: d.studentId, teacher_id: d.teacherId, subject_id: d.subjectId,
     class_type: d.classType, mode: d.mode, status: d.status, count: count, remarks: remarks || null
@@ -17106,7 +17115,7 @@ function renderLog() {
         <label>Remarks
           <input type="text" id="logRemarks" value="${escAttr(d.remarks||'')}" oninput="logDraft.remarks=this.value" placeholder="Optional" style="width:160px">
         </label>
-        <button class="btn-primary" ${canAdd?'':'disabled'} onclick="addSession()">Log class</button>
+        <button class="btn-primary" ${canAdd && !savingAttendance?'':'disabled'} onclick="addSession()">${savingAttendance?'Processing…':'Log class'}</button>
       </div>
       ${balanceNote}
       ${noBalanceWarning}
