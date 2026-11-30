@@ -16542,10 +16542,10 @@ function renderStudents() {
     ${(()=>{
       const ms = data.sessions.filter(s=>s.studentId===student.id && s.date.startsWith(studentViewMonth)).sort((a,b)=>a.date.localeCompare(b.date));
       if (!ms.length) return '<div class="empty">No classes recorded for this month.</div>';
-      return '<div class="table-scroll"><table><tr><th>Date</th><th>Subject</th><th>Teacher</th><th>Type</th><th>Mode</th><th>Status</th><th>Classes</th><th>Remarks</th></tr>'
+      return '<div class="table-scroll"><table><tr><th>Date</th><th>Subject (attendance)</th><th>Teacher</th><th>Type</th><th>Mode</th><th>Status</th><th>Classes</th><th>Credit deducted from</th><th>Remarks</th></tr>'
         + ms.map(s=>'<tr><td>'+s.date+'</td><td>'+esc(subjectName(s.subjectId))+'</td><td>'+esc(teacherName(s.teacherId))+'</td><td>'+s.classType+'</td><td>'+s.mode+'</td>'
           +'<td>'+(s.status==='Present'?'<span class="tag">Present</span>':'<span class="tag absent">Absent</span>')+'</td>'
-          +'<td>'+s.count+'</td><td>'+(s.remarks?esc(s.remarks):'<span class="hint">—</span>')+'</td></tr>').join('')
+          +'<td>'+s.count+'</td><td>'+(s.teacherId?'Shared '+esc(s.classType)+' pool · '+esc(teacherName(s.teacherId)):'Subject subscription')+'</td><td>'+(s.remarks?esc(s.remarks):'<span class="hint">—</span>')+'</td></tr>').join('')
         + '</table></div>';
     })()}
   </div>
@@ -19412,7 +19412,7 @@ function renderStudentReportCards(student, viewMonth, monthSetterFn, titlePrefix
     const left = sub-used;
     if (sub===0 && used===0) return '';
     return `<tr><td>${esc(group.teacherId ? teacherName(group.teacherId) : '—')}</td><td>${esc(group.subjects.map(x=>x.name).join(' + '))}</td><td>${ty}</td><td>${sub}</td><td>${used}</td><td class="${left<=2?'low':'ok'}">${left}</td><td>${group.teacherId ? 'Shared teacher pool' : 'Subject balance'}</td></tr>`;
-  })).join('') : '<tr><td colspan="6" class="hint">Not enrolled in any subject.</td></tr>';
+  })).join('') : '<tr><td colspan="7" class="hint">Not enrolled in any subject.</td></tr>';
 
   const monthSessions = data.sessions.filter(s=>s.studentId===student.id && s.date.startsWith(viewMonth)).sort((a,b)=>a.date.localeCompare(b.date));
   const rows = monthSessions.length ? `
@@ -19511,7 +19511,7 @@ function renderStudentReportCards(student, viewMonth, monthSetterFn, titlePrefix
     ${want('subs') ? `<div class="card">
       <h2>${titlePrefix} Subscription Report</h2>
       <div class="table-scroll"><table>
-        <tr><th>Teacher</th><th>Subjects pooled</th><th>Type</th><th>Credits pooled</th><th>Classes used</th><th>Shared remaining</th></tr>
+        <tr><th>Teacher</th><th>Subjects pooled</th><th>Type</th><th>Total credits purchased</th><th>Total attendance across subjects</th><th>Combined balance</th></tr>
         ${balRows}
       </table></div>
     </div>` : ''}
