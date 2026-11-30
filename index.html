@@ -11955,7 +11955,10 @@ function pendingRequestFrequencyStatus(r) {
     if (/attendance fallback|language grade|language-grade/.test(source)) return 'fallback';
     return 'unverified';
   }
-  if (/saved frequency\s+expected\s+classes\s*[:=]/i.test(note)
+  // Current fee-request notes use the format: "Saved frequency: 9 expected classes".
+  // Treat that explicit saved-calculation evidence as authoritative even without a separate source marker.
+  if (/saved frequency\s*:\s*\d+(?:\.\d+)?\s+expected\s+classes?/i.test(note)
+      || /saved frequency\s+expected\s+classes\s*[:=]/i.test(note)
       || /expected classes?\s*(?:were|=|:)\s*\d+[^\n]*saved frequency/i.test(note)) return 'saved';
   if (/Attendance fallback|Language-grade rule|Language grade/i.test(note)
       || /no valid saved class frequency|no reliable attendance pattern/i.test(note)) return 'fallback';
