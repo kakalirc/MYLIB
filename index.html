@@ -7952,9 +7952,10 @@ function studentPoolUsed(studentId, teacherId, type) {
 function studentPoolRemaining(studentId, teacherId, type) {
   return studentPoolSubscribed(studentId, teacherId, type) - studentPoolUsed(studentId, teacherId, type);
 }
-function studentPoolRemainingForSubject(studentId, subjectId, type) {
+function studentPoolRemainingForSubject(studentId, subjectId, type, teacherIdOverride) {
   const subj = subject(subjectId);
-  return subj && subj.teacherId ? studentPoolRemaining(studentId, subj.teacherId, type) : studentRemaining(studentId, subjectId, type);
+  const teacherId = teacherIdOverride || (subj && subj.teacherId);
+  return teacherId ? studentPoolRemaining(studentId, teacherId, type) : studentRemaining(studentId, subjectId, type);
 }
 
 // ---- aggregate across all subjects (used for the all-students overview report) ----
@@ -11683,7 +11684,7 @@ function familyFeeMessage(studentId, short) {
       const dl = discountLabel(requestDiscountOf(r));
       if (dl) lines.push(`${ind}Fee: ${inrText(r.baseAmount)} less ${dl}`);
       lines.push(`${ind}Amount Payable: ${inrText(r.amountPaid)}`);
-      const left = studentPoolRemainingForSubject(s.id, r.subjectId, r.type);
+      const left = studentPoolRemainingForSubject(s.id, r.subjectId, r.type, r.teacherId);
       if (left < 0 || !requestIgnoredLeft(r)) lines.push(`${ind}Right now: ${remainingText(left)}`);   // owed always shows
     });
     if (kids.length > 1 && mine.length > 1) lines.push(`Subtotal for ${s.name}: ${inrText(mine.reduce((a, r) => a + (r.amountPaid || 0), 0))}`);
@@ -11873,7 +11874,7 @@ function pendingFeeRequestsByFamilyHtml() {
             const isEditing = editingRequestId === r.id;
             const subjectOptions = subjectsForStudent(r.studentId).map(s => `<option value="${s.id}" ${editRequestDraft.subjectId===s.id?'selected':''}>${esc(studentLabel(s))}</option>`).join('');
             const editPanel = isEditing && formsHere ? `<tr class="pending-fee-edit-row"><td colspan="9"><div style="margin:8px 0;padding:12px;border:1px solid var(--forest);border-radius:8px;background:rgba(60,94,66,0.06)"><div class="hint" style="margin-bottom:8px"><b>Edit pending fee request</b> — ${esc(studentNameWithCode(r.studentId))}</div>${editRequestMsg ? `<div class="hint" style="color:var(--brick)">${esc(editRequestMsg)}</div>` : ''}<div class="row-form" style="margin-bottom:0"><select onchange="editRequestDraftSet('subjectId', this.value)">${subjectOptions}</select><select onchange="editRequestDraftSet('type', this.value)">${TYPES.map(ty=>`<option value="${ty}" ${editRequestDraft.type===ty?'selected':''}>${ty}</option>`).join('')}</select><label>Classes <input type="number" id="editReqClasses_${r.id}" value="${editRequestDraft.classes}" min="0.5" step="0.5" style="width:80px" oninput="requestQuoteInput('edit','classes',this.value)"></label><label>Amount ₹ <input type="number" id="editReqAmount_${r.id}" value="${editRequestDraft.amountPaid}" min="0" step="any" style="width:100px" oninput="requestQuoteInput('edit','amount',this.value)"></label><label>Requested date <input type="date" id="editReqDate_${r.id}" value="${editRequestDraft.date}" onchange="editRequestDraft.date=this.value"></label><button class="btn-small btn-primary" onclick="saveRequestEdit('${r.id}')">Save</button><button class="btn-small" onclick="cancelEditRequest()">Cancel</button></div><div class="hint" id="editReqQuoteHint">${feeQuoteHintHtml(editRequestDraft, 'edit')}</div></div></td></tr>` : '';
-            return `<tr class="pending-fee-request-row"${pendingRequestFrequencyWarning(r)?' style="background:#fff1b8"':''}><td data-label="Select"><input type="checkbox" aria-label="Select pending request for ${esc(studentNameWithCode(r.studentId))}" ${selectedPendingRequestIds.has(r.id) ? 'checked' : ''} onchange="togglePendingRequestSelection('${r.id}',this.checked)"></td><td data-label="Student">${esc(studentNameWithCode(r.studentId))}</td><td data-label="Subject">${esc(subjectName(r.subjectId))}${pendingRequestFrequencyWarning(r)?'<div style="display:inline-block;margin-top:3px;padding:2px 5px;border-radius:4px;background:#ffe08a;color:#5b4300;font-size:10px;font-weight:700">⚠ SAVED FREQUENCY NOT USED</div>':''}</td><td data-label="Type">${r.type}</td><td data-label="Classes requested">${r.classes}</td><td data-label="Classes remaining"><b>${studentPoolRemainingForSubject(r.studentId, r.subjectId, r.type)}</b></td><td data-label="Amount">${(r.amountPaid || 0).toFixed(2)}${requestDiscountHint(r)}</td><td data-label="Requested date"><div class="pending-request-date"><b>${esc(r.date || '—')}</b>${savedAtHtml(r.createdAt, r.date)}</div></td><td data-label="Reference &amp; working">${r.paymentReference ? esc(r.paymentReference) : '<span class="hint">—</span>'}${calcNoteHtml(r)}<div class="pending-request-actions">${markingPaidId === r.id ? '<span class="hint">Confirm below</span>' : `${isMonthlyAutoRequest(r) ? '<label style="display:inline-flex;align-items:center;gap:5px"><input type="checkbox" ' + (pendingIgnoreLeftValue(r) ? 'checked' : '') + ' onchange="stagePendingRequestIgnoreLeft(\'' + r.id + '\',this.checked)">Ignore classes left</label>' : ''}<button class="btn-small" onclick="startMarkPaid('${r.id}')">Mark paid</button><button class="btn-small" onclick="startEditRequest('${r.id}')">Edit</button><button class="icon-btn" title="Remove pending request" aria-label="Remove pending request" onclick="if(confirm('Remove this pending fee request? This cannot be undone.')) cancelFeeRequest('${r.id}')">✕</button>`}</div></td></tr>${editPanel}`;
+            return `<tr class="pending-fee-request-row"${pendingRequestFrequencyWarning(r)?' style="background:#fff1b8"':''}><td data-label="Select"><input type="checkbox" aria-label="Select pending request for ${esc(studentNameWithCode(r.studentId))}" ${selectedPendingRequestIds.has(r.id) ? 'checked' : ''} onchange="togglePendingRequestSelection('${r.id}',this.checked)"></td><td data-label="Student">${esc(studentNameWithCode(r.studentId))}</td><td data-label="Subject">${esc(subjectName(r.subjectId))}${pendingRequestFrequencyWarning(r)?'<div style="display:inline-block;margin-top:3px;padding:2px 5px;border-radius:4px;background:#ffe08a;color:#5b4300;font-size:10px;font-weight:700">⚠ SAVED FREQUENCY NOT USED</div>':''}</td><td data-label="Type">${r.type}</td><td data-label="Classes requested">${r.classes}</td><td data-label="Classes remaining"><b>${studentPoolRemainingForSubject(r.studentId, r.subjectId, r.type, r.teacherId)}</b></td><td data-label="Amount">${(r.amountPaid || 0).toFixed(2)}${requestDiscountHint(r)}</td><td data-label="Requested date"><div class="pending-request-date"><b>${esc(r.date || '—')}</b>${savedAtHtml(r.createdAt, r.date)}</div></td><td data-label="Reference &amp; working">${r.paymentReference ? esc(r.paymentReference) : '<span class="hint">—</span>'}${calcNoteHtml(r)}<div class="pending-request-actions">${markingPaidId === r.id ? '<span class="hint">Confirm below</span>' : `${isMonthlyAutoRequest(r) ? '<label style="display:inline-flex;align-items:center;gap:5px"><input type="checkbox" ' + (pendingIgnoreLeftValue(r) ? 'checked' : '') + ' onchange="stagePendingRequestIgnoreLeft(\'' + r.id + '\',this.checked)">Ignore classes left</label>' : ''}<button class="btn-small" onclick="startMarkPaid('${r.id}')">Mark paid</button><button class="btn-small" onclick="startEditRequest('${r.id}')">Edit</button><button class="icon-btn" title="Remove pending request" aria-label="Remove pending request" onclick="if(confirm('Remove this pending fee request? This cannot be undone.')) cancelFeeRequest('${r.id}')">✕</button>`}</div></td></tr>${editPanel}`;
           }).join('')
             + (kids.length > 1 ? `<tr class="pending-fee-subtotal-row"><td colspan="9"><span>Subtotal for ${esc((data.students.find(s => s.id === kid) || {}).name || '')}</span><b>₹${mine.reduce((a, r) => a + (r.amountPaid || 0), 0).toFixed(2)}</b></td></tr>` : '');
         }).join('');
@@ -14672,7 +14673,7 @@ async function addSession() {
 
   const proceedToBalanceCheck = () => {
     sessionConfirmModal = null;
-    const remaining = studentPoolRemainingForSubject(d.studentId, d.subjectId, d.classType);
+    const remaining = studentPoolRemainingForSubject(d.studentId, d.subjectId, d.classType, d.teacherId);
     if (remaining - count < 0) {
       if (currentRole === 'Teacher') {
         // Teachers are blocked outright - no way to proceed from here. Admin gets the
@@ -14798,7 +14799,7 @@ async function saveSessionEdit(id) {
   const orig = data.sessions.find(x=>x.id===id);
   if (orig) {
     const giveBack = orig.classType === d.classType ? orig.count : 0;   // this class's own count is already in "used"
-    const leftAfter = studentPoolRemainingForSubject(orig.studentId, orig.subjectId, d.classType) + giveBack - count;
+    const leftAfter = studentPoolRemainingForSubject(orig.studentId, orig.subjectId, d.classType, orig.teacherId) + giveBack - count;
     if (count > giveBack && leftAfter < 0) {
       const left = leftAfter + count;
       if (currentRole === 'Teacher') {
@@ -17007,8 +17008,8 @@ function renderLog() {
   const subjectOptions = availSubjects.map(s=>`<option value="${s.id}" ${d.subjectId===s.id?'selected':''}>${esc(s.name)} (${catLabel(s.category)})</option>`).join('');
 
   const balanceNote = (d.studentId && d.subjectId)
-    ? `<div class="hint">${esc(studentName(d.studentId))} — shared ${d.classType || 'class'} pool for ${esc(subjectName(d.subjectId))} and the other subjects with this teacher: <b>${studentPoolRemainingForSubject(d.studentId,d.subjectId,d.classType || 'Group')} classes remaining</b>.</div>` : '';
-  const noBalanceWarning = (d.studentId && d.subjectId && studentPoolRemainingForSubject(d.studentId, d.subjectId, d.classType) <= 0)
+    ? `<div class="hint">${esc(studentName(d.studentId))} — shared ${d.classType || 'class'} pool for ${esc(subjectName(d.subjectId))} and the other subjects with this teacher: <b>${studentPoolRemainingForSubject(d.studentId,d.subjectId,d.classType || 'Group',d.teacherId)} classes remaining</b>.</div>` : '';
+  const noBalanceWarning = (d.studentId && d.subjectId && studentPoolRemainingForSubject(d.studentId, d.subjectId, d.classType, d.teacherId) <= 0)
     ? `<div class="hint" style="color:var(--brick)">${esc(studentName(d.studentId))} has no ${d.classType} credits remaining in the shared pool with this teacher — ask Admin to add subscription credits before logging this class.</div>` : '';
 
   const canAdd = d.studentId && d.subjectId && d.date && d.mode;
