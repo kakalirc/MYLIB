@@ -7762,7 +7762,7 @@ function studentLabel(s) { return s.name + (s.code ? ' (' + s.code + ')' : ''); 
 function studentTypeBalanceLabel(studentId, subjectPool) {
   const teacherId = subjectPool && subjectPool.length ? subjectPool[0].teacherId : '';
   return TYPES.map(type => {
-    const hasCredits = subjectPool.some(subj => data.subscriptions.some(p => p.studentId===studentId && p.subjectId===subj.id && p.type===type && ['Payment','TransferIn'].includes(p.kind)));
+    const hasCredits = studentPoolSubscribed(studentId, teacherId, type) > 0 || studentPoolUsed(studentId, teacherId, type) > 0;
     if (!hasCredits) return type === 'Individual' ? 'Individual —' : 'Group —';
     const balance = studentPoolRemaining(studentId, teacherId, type);
     const shortType = type === 'Individual' ? 'Individual' : 'Group';
@@ -13212,11 +13212,12 @@ async function aiParentUpdateMsg(teacher,studentId) {
   var ms=(data.sessions||[]).filter(function(s){return s.teacherId===teacher.id&&s.studentId===studentId&&s.date.startsWith(monthStr);});
   var present=ms.filter(function(s){return s.status==='Present';}).reduce(function(a,s){return a+s.count;},0);
   var absent=ms.filter(function(s){return s.status==='Absent';}).reduce(function(a,s){return a+s.count;},0);
-  var subjs=subjectsForStudentAndTeacher(studentId,teacher.id).map(function(subj){var rem=TYPES.map(function(ty){return Math.max(0,studentRemaining(studentId,subj.id,ty));}).reduce(function(a,v){return a+v;},0);return subj.name+':'+rem+' classes left';}).join(', ');
+  var subjs=subjectsForStudentAndTeacher(studentId,teacher.id).map(function(subj){return subj.name;}).join(' + ');
+  var sharedBalance=TYPES.map(function(ty){return ty+': '+studentPoolRemaining(studentId,teacher.id,ty)+' left';}).join(', ');
   var upcoming=scheduledClasses.filter(function(sc){return sc.studentId===studentId&&sc.date>todayStr&&sc.status==='Pending';}).slice(0,3).map(function(sc){return sc.date+' '+sc.time;}).join(', ');
   var r=await callClaude(
     'You are an assistant for LIB Education. Write a comprehensive but concise WhatsApp update message for a parent about their child. Cover attendance, remaining balance and next classes. Under 100 words. Return only the message.',
-    'Student:'+(st?st.name:'?')+' | Parent:'+(st?st.parentName||'Parent':'Parent')+' | Month:'+monthStr+' | Attended:'+present+' | Missed:'+absent+' | Subjects & remaining:'+subjs+' | Upcoming classes:'+( upcoming||'none scheduled')
+    'Student:'+(st?st.name:'?')+' | Parent:'+(st?st.parentName||'Parent':'Parent')+' | Month:'+monthStr+' | Attended:'+present+' | Missed:'+absent+' | Subjects with this teacher:'+subjs+' | Shared subscription balance:'+sharedBalance+' | Upcoming classes:'+( upcoming||'none scheduled')
   );
   aiParentUpdate=r.ok?{studentId:studentId,loading:false,result:r.text,error:''}:{studentId:studentId,loading:false,result:'',error:r.text};  }catch(e){aiParentUpdate={...aiParentUpdate,loading:false,error:"Error: "+e.message};
   }
@@ -19557,8 +19558,9 @@ function studentTodayClassHtml(student) {
 function studentFeeOverdueBanner(student) {
   var mySubjs = subjectsForStudent(student.id);
   if (!mySubjs.length) return ''; // not enrolled in any subject yet — no banner
-  var totalRemaining = mySubjs.reduce(function(sum, subj) {
-    return sum + TYPES.reduce(function(s2, ty) { return s2 + Math.max(0, studentRemaining(student.id, subj.id, ty)); }, 0);
+  var teacherIds = [...new Set(mySubjs.map(subj => subj.teacherId).filter(Boolean))];
+  var totalRemaining = teacherIds.reduce(function(sum, teacherId) {
+    return sum + TYPES.reduce(function(s2, ty) { return s2 + Math.max(0, studentPoolRemaining(student.id, teacherId, ty)); }, 0);
   }, 0);
   if (totalRemaining > 0) return ''; // still has classes — no banner
   return '<div style="background:#fff3f0;border:2px solid var(--brick);border-radius:10px;padding:14px 18px;margin-bottom:12px;display:flex;align-items:center;gap:12px">'
@@ -19574,10 +19576,12 @@ function studentFeeOverdueBanner(student) {
 function studentLowBalanceNudgeHtml(student) {
   var lowItems = [];
   var myEnrolledSubjects = byName(subjectsForStudent(student.id));
-  myEnrolledSubjects.forEach(function(subj){ TYPES.forEach(function(ty){
-    var sub=studentSubscribed(student.id,subj.id,ty), used=studentUsed(student.id,subj.id,ty), left=sub-used;
+  var byTeacher = new Map();
+  myEnrolledSubjects.forEach(function(subj){ if(!byTeacher.has(subj.teacherId)) byTeacher.set(subj.teacherId, []); byTeacher.get(subj.teacherId).push(subj); });
+  byTeacher.forEach(function(subjects, teacherId){ TYPES.forEach(function(ty){
+    var sub=studentPoolSubscribed(student.id,teacherId,ty), used=studentPoolUsed(student.id,teacherId,ty), left=sub-used;
     if (sub===0 && used===0) return;
-    if (left>0 && left<=3) lowItems.push({ subject: subj.name, type: ty, left: left });
+    if (left>0 && left<=3) lowItems.push({ subject: subjects.map(x=>x.name).join(' + '), type: ty, left: left });
   }); });
   if (!lowItems.length) return '';
   var names = lowItems.map(function(i){ return i.subject+(i.type!=='Regular'?' ('+i.type+')':''); });
@@ -20180,9 +20184,9 @@ function renderTeacherStudentWorkspace(teacher) {
   const nextClass = upcoming[0] || null;
   const sessions = data.sessions.filter(s => s.teacherId === teacher.id && s.studentId === student.id && (!subject || s.subjectId === subject.id)).sort((a,b) => b.date.localeCompare(a.date)).slice(0,5);
   const remainingHtml = subject ? TYPES.map(ty => {
-    const paid = studentSubscribed(student.id, subject.id, ty);
-    const used = studentUsed(student.id, subject.id, ty);
-    return `<span style="display:inline-block;padding:4px 8px;border:1px solid var(--line);border-radius:7px;margin:2px;font-size:12px">${ty}: <b style="color:${paid-used<=1?'var(--brick)':'var(--ink)'}">${paid-used}</b> left</span>`;
+    const paid = studentPoolSubscribed(student.id, teacher.id, ty);
+    const used = studentPoolUsed(student.id, teacher.id, ty);
+    return `<span style="display:inline-block;padding:4px 8px;border:1px solid var(--line);border-radius:7px;margin:2px;font-size:12px">Shared ${ty}: <b style="color:${paid-used<=1?'var(--brick)':'var(--ink)'}">${paid-used}</b> left</span>`;
   }).join('') : '';
   const nextTopics = planItems.filter(i => i.status !== 'done').slice(0,4);
   const savedBriefs = Array.isArray(researchNotes) && subject ? researchNotes.filter(n => n.student_id === student.id && String(n.subject_name||'').toLowerCase() === String(subject.name||'').toLowerCase()) : [];
@@ -21042,7 +21046,9 @@ function scheduleSet(field, val) {
 }
 function scheduleTypeOptionsFor(studentId, subjectId) {
   if (!studentId || !subjectId) return [];
-  return TYPES.filter(ty => studentRemaining(studentId, subjectId, ty) > 0 || studentSubscribed(studentId, subjectId, ty) > 0);
+  const subj = subject(subjectId);
+  if (!subj) return [];
+  return TYPES.filter(ty => studentPoolRemaining(studentId, subj.teacherId, ty) > 0 || studentPoolSubscribed(studentId, subj.teacherId, ty) > 0);
 }
 async function addScheduledClass(teacherId) {
   scheduleMsg = '';
@@ -21055,7 +21061,7 @@ async function addScheduledClass(teacherId) {
   if (error) { scheduleMsg = 'Could not schedule: ' + error.message; render(); return; }
   if (!result || !result.ok) {
     if (result && result.error === 'over_limit') {
-      scheduleMsg = `Already scheduled ${result.already_scheduled} of ${result.subscribed} subscribed classes for this subject/type — cannot schedule more.`;
+      scheduleMsg = `Already scheduled ${result.already_scheduled} of ${result.subscribed} credits in this teacher's shared ${classType} pool — cannot schedule more.`;
     } else if (result && result.error === 'not_subscribed') {
       scheduleMsg = 'This student has no subscription for that subject/type.';
     } else if (result && result.error === 'on_leave') {
@@ -21693,7 +21699,7 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
         </select>
         <select onchange="scheduleSet('classType', this.value)" ${!scheduleDraft.subjectId?'disabled':''}>
           <option value="">Type…</option>
-          ${draftTypes.map(ty=>`<option value="${ty}" ${scheduleDraft.classType===ty?'selected':''}>${ty} (${studentRemaining(scheduleDraft.studentId,scheduleDraft.subjectId,ty)} remaining)</option>`).join('')}
+          ${draftTypes.map(ty=>`<option value="${ty}" ${scheduleDraft.classType===ty?'selected':''}>${ty} (${studentPoolRemainingForSubject(scheduleDraft.studentId,scheduleDraft.subjectId,ty)} shared remaining)</option>`).join('')}
         </select>
         <label>Date <input type="date" value="${scheduleDraft.date}" onchange="scheduleSet('date', this.value)"></label>
         <label>Time <input type="time" value="${scheduleDraft.time}" onchange="scheduleSet('time', this.value)"></label>
