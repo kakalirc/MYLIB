@@ -11000,7 +11000,7 @@ async function recalculatePendingFamilyFees(studentId) {
   alert(`Recalculated ${priced.length} pending request(s) using current fee rates and family discounts. Paid records were not changed.`);
 }
 function isMonthlyAutoRequest(r) {
-  return !!(r && r.kind === 'Request' && (r.requestMonth || (r.paymentReference || '').startsWith('AUTO-')));
+  return !!(r && r.kind === 'Request' && ((r.paymentReference || '').startsWith('AUTO-') || (r.requestMonth && (r.calcNote || '').startsWith(demandRunLabel(r.requestMonth.slice(0, 7))))));
 }
 // Change the saved Ignore classes left choice on one monthly-generated pending request.
 // Recalculate its class count from the original request month, then reprice the whole family.
