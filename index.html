@@ -854,7 +854,7 @@ const APP_VERSION = '2026.11.1';
 const APP_LINK_LINES = ['Stable Release: https://app.libeducation.com', 'Latest Release: https://app.kakali.workers.dev/', 'LIB Education Website: https://www.libeducation.com/'];
 // Demo messages go to families who have no app login yet, so they carry only the website link.
 const WEBSITE_LINK_LINE = APP_LINK_LINES.find(l => /Website/.test(l)) || 'LIB Education Website: https://www.libeducation.com/';
-const BUILD_TIMESTAMP = '2026-12-02 21:05 IST'; // Teacher column in Subscription balances
+const BUILD_TIMESTAMP = '2026-12-02 21:35 IST'; // Send parent login on the student's page
 const SUPABASE_URL = 'https://kqkojscbaycolaioyarh.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_q0TO3XyUaWHqrKSwpcm4Pw_q_sj-Hmq';
 const EMAIL_DOMAIN = 'lib-education.local';
@@ -10450,6 +10450,13 @@ function studentLoginWaHtml(s, u) {
   const phones = [...new Set([s.mobileNumber || ''].concat(phoneNumbersFor(s.id, 'parent').map(p => p.number)).map(phoneKey).filter(Boolean))];
   return bulkStudentWaHtml({ s, username: u.username, phones, resend: true });
 }
+// Student's page → Login: the family's parent login(s), with 📤 to send them again.
+function studentParentLoginHtml(s) {
+  const parents = data.parentStudents.filter(m => m.studentId === s.id).map(m => data.users.find(u => u.id === m.parentUserId)).filter(Boolean);
+  if (!parents.length) return `<div class="row-form" style="margin:6px 0 0"><span class="hint">Parent login: none yet. Make one on the Parents page (Create all parent logins).</span> <button class="btn-small" onclick="setTab('parents')">Parents page</button></div>`;
+  return parents.map(u => `<div class="row-form" style="margin:6px 0 0"><span class="hint">Send parent login (${esc(u.username)})${u.archived ? ' (archived)' : ''}:</span> ${parentLoginWaHtml(u)} <button class="btn-small" onclick="openParentLoginPage('${u.id}')">Open</button></div>`).join('');
+}
+function openParentLoginPage(userId) { selectedParentUserId = userId; addingChildToParentId = null; resettingUserId = null; setTab('parents'); }
 function bulkStudentCardHtml() {
   const head = `<h2>Create all student logins <button class="help-btn" onclick="openHelp('bulk-students',event)">?</button></h2>
       <div class="hint">One login for every active student who has none yet. Login ID and password are the student code; students are asked to change the password after they log in.</div>`;
@@ -16413,6 +16420,7 @@ function renderStudents() {
       <button class="btn-small" onclick="startCreateStudentLogin('${student.id}')">+ Login ID</button>
     </div>
     ${logins.filter(u => student.code && (u.username || '').toLowerCase() === String(student.code).toLowerCase()).map(u => `<div class="row-form" style="margin:6px 0 0"><span class="hint">Send login details:</span> ${studentLoginWaHtml(student, u)}</div>`).join('')}
+    ${studentParentLoginHtml(student)}
     ${isCreatingLogin ? `
       ${loginCreateMsg ? `<div class="hint" style="color:var(--brick)">${esc(loginCreateMsg)}</div>` : ''}
       <div class="row-form" style="margin-top:8px">
