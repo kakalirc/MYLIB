@@ -854,7 +854,7 @@ const APP_VERSION = '2026.11.1';
 const APP_LINK_LINES = ['Stable Release: https://app.libeducation.com', 'Latest Release: https://app.kakali.workers.dev/', 'LIB Education Website: https://www.libeducation.com/'];
 // Demo messages go to families who have no app login yet, so they carry only the website link.
 const WEBSITE_LINK_LINE = APP_LINK_LINES.find(l => /Website/.test(l)) || 'LIB Education Website: https://www.libeducation.com/';
-const BUILD_TIMESTAMP = '2026-12-02 11:30 IST'; // Review fixes: Ignore-left reprice, Admin past balance, pool follows subject, auto moves (SQL 82)
+const BUILD_TIMESTAMP = '2026-12-02 11:45 IST'; // New version prompt (Reload bar for every login)
 const SUPABASE_URL = 'https://kqkojscbaycolaioyarh.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_q0TO3XyUaWHqrKSwpcm4Pw_q_sj-Hmq';
 const EMAIL_DOMAIN = 'lib-education.local';
@@ -8794,6 +8794,93 @@ if ('serviceWorker' in navigator) {
 window.addEventListener('focus', () => {
   if (isLoggedIn && !hasUnsavedEditInProgress()) refreshAllData(true);
 });
+// ---------- New version prompt ----------
+// When a new build is deployed, every login (and the login screen) sees a small bar
+// asking them to reload. Nothing reloads by itself (Rishin, 2026-12-02). The check reads
+// this same page from the server and stops reading as soon as it finds BUILD_TIMESTAMP
+// (about the first 70 KB), so it stays light even where index.html is never cached.
+const UPDATE_CHECK_EVERY_MS = 10 * 60 * 1000;   // while the app is open and on screen
+const UPDATE_CHECK_MIN_GAP_MS = 2 * 60 * 1000;  // on return to the tab/app
+const UPDATE_LATER_MS = 30 * 60 * 1000;         // 'Later' hides the bar this long
+let updateLastCheck = 0;
+let updateCheckBusy = false;
+let updateAvailableBuild = '';
+let updateHiddenUntil = 0;
+async function fetchServerBuildStamp() {
+  const url = location.pathname + (location.pathname.includes('?') ? '&' : '?') + 'build-check=' + Date.now();
+  const res = await fetch(url, { cache: 'no-store', credentials: 'same-origin' });
+  if (!res.ok) return '';
+  const re = /const BUILD_TIMESTAMP\s*=\s*'([^']+)'/;
+  if (!res.body || !res.body.getReader || typeof TextDecoder === 'undefined') {
+    const m = (await res.text()).match(re); return m ? m[1] : '';
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  try {
+    while (text.length < 600000) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+      const m = text.match(re);
+      if (m) return m[1];
+    }
+  } finally { try { reader.cancel(); } catch(e) {} }
+  const m = text.match(re); return m ? m[1] : '';
+}
+async function checkForNewVersion(force) {
+  if (updateCheckBusy || !navigator.onLine) return;
+  if (!force && Date.now() - updateLastCheck < UPDATE_CHECK_MIN_GAP_MS) return;
+  if (!/^https?:$/.test(location.protocol)) return;
+  updateCheckBusy = true;
+  updateLastCheck = Date.now();
+  try {
+    const serverBuild = await fetchServerBuildStamp();
+    if (serverBuild && serverBuild !== BUILD_TIMESTAMP) {
+      if (serverBuild !== updateAvailableBuild) updateHiddenUntil = 0; // a newer build shows again even after 'Later'
+      updateAvailableBuild = serverBuild;
+      showUpdateBar();
+    }
+  } catch(e) { /* offline or host hiccup: try again next time */ }
+  finally { updateCheckBusy = false; }
+}
+function showUpdateBar() {
+  if (!updateAvailableBuild || Date.now() < updateHiddenUntil) return;
+  let bar = document.getElementById('libUpdateBar');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'libUpdateBar';
+    bar.setAttribute('role', 'status');
+    bar.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:100000;max-width:calc(100% - 32px);width:440px;box-sizing:border-box;background:#1f3b57;color:#fff;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.25);padding:12px 14px;font-family:inherit;font-size:14px;line-height:1.4;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;';
+    bar.innerHTML = '<div style="flex:1 1 220px;"><strong>A new version of My LIB is ready.</strong><div id="libUpdateBarNote" style="font-size:12.5px;opacity:.85;margin-top:2px;"></div></div>'
+      + '<div style="display:flex;gap:8px;"><button type="button" id="libUpdateReload" style="background:#f2b632;color:#1f3b57;border:0;border-radius:6px;padding:8px 14px;font-weight:700;cursor:pointer;font-size:14px;">Reload</button>'
+      + '<button type="button" id="libUpdateLater" style="background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:6px;padding:8px 12px;cursor:pointer;font-size:14px;">Later</button></div>';
+    document.body.appendChild(bar);
+    bar.querySelector('#libUpdateReload').addEventListener('click', () => {
+      if (hasUnsavedEditInProgress() && !confirm('You have something typed that is not saved yet. Reload anyway?')) return;
+      location.reload();
+    });
+    bar.querySelector('#libUpdateLater').addEventListener('click', () => {
+      updateHiddenUntil = Date.now() + UPDATE_LATER_MS;
+      bar.style.display = 'none';
+    });
+  }
+  const note = bar.querySelector('#libUpdateBarNote');
+  if (note) note.textContent = hasUnsavedEditInProgress()
+    ? 'Save what you are typing first, then tap Reload.'
+    : 'Tap Reload to get the latest changes. It only takes a moment.';
+  bar.style.display = 'flex';
+}
+setInterval(() => {
+  if (document.visibilityState !== 'visible') return;
+  if (updateAvailableBuild) showUpdateBar(); // brings it back after 'Later' runs out
+  checkForNewVersion(true);
+}, UPDATE_CHECK_EVERY_MS);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForNewVersion(false); });
+window.addEventListener('focus', () => checkForNewVersion(false));
+window.addEventListener('online', () => checkForNewVersion(true));
+window.addEventListener('load', () => setTimeout(() => checkForNewVersion(true), 60 * 1000));
+
 // No timed auto-refresh (the old 75-second timer was removed at Rishin's request,
 // 2026-11-19). Data still refreshes on the ↻ Refresh button, when the app/tab is
 // opened again (focus/visibility), and chat messages arrive live via Supabase Realtime.
