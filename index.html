@@ -854,7 +854,7 @@ const APP_VERSION = '2026.11.1';
 const APP_LINK_LINES = ['Stable Release: https://app.libeducation.com', 'Latest Release: https://app.kakali.workers.dev/', 'LIB Education Website: https://www.libeducation.com/'];
 // Demo messages go to families who have no app login yet, so they carry only the website link.
 const WEBSITE_LINK_LINE = APP_LINK_LINES.find(l => /Website/.test(l)) || 'LIB Education Website: https://www.libeducation.com/';
-const BUILD_TIMESTAMP = '2026-12-02 11:45 IST'; // New version prompt (Reload bar for every login)
+const BUILD_TIMESTAMP = '2026-12-02 21:05 IST'; // Teacher column in Subscription balances
 const SUPABASE_URL = 'https://kqkojscbaycolaioyarh.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_q0TO3XyUaWHqrKSwpcm4Pw_q_sj-Hmq';
 const EMAIL_DOMAIN = 'lib-education.local';
@@ -16322,7 +16322,7 @@ function renderStudents() {
       const subjectExpired = Math.abs(data.subscriptions.filter(x => x.kind === 'Expiry' && x.studentId === student.id && x.subjectId === subj.id && x.type === group.type).reduce((sum,x) => sum + Number(x.classes || 0), 0));
       const subjectRemaining = subjectPurchased - subjectUsed - subjectExpired;
       if (subjectPurchased === 0 && subjectUsed === 0 && subjectExpired === 0) return '';
-      return `<tr><td>${esc(subj.name)}${isSharedGroup ? ' <span class="hint">(subject attribution)</span>' : ''}</td><td>${group.type}</td><td>${fmtN(subjectPurchased)}</td><td>${fmtN(subjectUsed)}</td><td>${subjectExpired > 0 ? `<span style="color:var(--brick)">${fmtN(subjectExpired)}</span>` : '—'}</td><td class="${subjectRemaining <= 2 ? 'low' : 'ok'}">${fmtN(subjectRemaining)}</td><td>${isSharedGroup ? 'Attributed to shared pool' : 'Individual subject balance'}</td></tr>`;
+      return `<tr><td>${esc(subj.name)}${isSharedGroup ? ' <span class="hint">(subject attribution)</span>' : ''}</td><td>${subj.teacherId ? esc(teacherName(subj.teacherId)) : '—'}</td><td>${group.type}</td><td>${fmtN(subjectPurchased)}</td><td>${fmtN(subjectUsed)}</td><td>${subjectExpired > 0 ? `<span style="color:var(--brick)">${fmtN(subjectExpired)}</span>` : '—'}</td><td class="${subjectRemaining <= 2 ? 'low' : 'ok'}">${fmtN(subjectRemaining)}</td><td>${isSharedGroup ? 'Attributed to shared pool' : 'Individual subject balance'}</td></tr>`;
     }).filter(Boolean).join('');
     if (!isSharedGroup) return subjectBalanceRows;
     const purchased = data.subscriptions.filter(x => x.studentId === student.id && subjectIds.has(x.subjectId) && x.type === group.type && realKinds.has(x.kind)).reduce((sum,x) => sum + Number(x.classes || 0), 0);
@@ -16337,9 +16337,9 @@ function renderStudents() {
       return sub !== 0 || attended !== 0 || expiredForSubject;
     }).length;
     if (contributingSubjectCount <= 1) return subjectBalanceRows.replace('Attributed to shared pool', 'Group balance');
-    const poolRow = `<tr style="background:rgba(60,94,66,.08);font-weight:700"><td>Shared Group pool · ${esc(teacherName(group.teacherId))}</td><td>${group.type}</td><td>${fmtN(purchased)}</td><td>${fmtN(used)}</td><td>${expired > 0 ? `<span style="color:var(--brick)">${fmtN(expired)}</span>` : '—'}</td><td class="${remaining <= 2 ? 'low' : 'ok'}">${fmtN(remaining)}</td><td>Combined spendable balance</td></tr>`;
+    const poolRow = `<tr style="background:rgba(60,94,66,.08);font-weight:700"><td>Shared Group pool</td><td>${esc(teacherName(group.teacherId))}</td><td>${group.type}</td><td>${fmtN(purchased)}</td><td>${fmtN(used)}</td><td>${expired > 0 ? `<span style="color:var(--brick)">${fmtN(expired)}</span>` : '—'}</td><td class="${remaining <= 2 ? 'low' : 'ok'}">${fmtN(remaining)}</td><td>Combined spendable balance</td></tr>`;
     return subjectBalanceRows + poolRow;
-  }).filter(Boolean).join('') : '<tr><td colspan="7" class="hint">Enroll this student in a subject (Subjects &amp; Classes tab) to record a subscription.</td></tr>';
+  }).filter(Boolean).join('') : '<tr><td colspan="8" class="hint">Enroll this student in a subject (Subjects &amp; Classes tab) to record a subscription.</td></tr>';
 
 
   // ---- payment form (student is fixed; now needs a subject too) — restricted to currently
@@ -16608,7 +16608,7 @@ function renderStudents() {
     smInCard = `
       <div class="student-section" style="background:#e8f8ee">
       <h3>Subscription balances <button class="help-btn" onclick="openHelp('sub-balances',event)">?</button></h3>
-      <div class="hint">Individual balances are shown separately for each subject. Group classes are combined into one shared pool per teacher and shown once, with all contributing subjects listed.</div><div class="table-scroll"><table><tr><th>Subject / Group pool</th><th>Type</th><th>Credits purchased</th><th>Classes used</th><th>Expired</th><th>Balance available</th><th>Balance source</th></tr>${balRows}</table></div>
+      <div class="hint">Individual balances are shown separately for each subject. Group classes are combined into one shared pool per teacher and shown once, with all contributing subjects listed.</div><div class="table-scroll"><table><tr><th>Subject / Group pool</th><th>Teacher</th><th>Type</th><th>Credits purchased</th><th>Classes used</th><th>Expired</th><th>Balance available</th><th>Balance source</th></tr>${balRows}</table></div>
 
       </div>
       <div class="student-section" style="background:#e8f8ee">
