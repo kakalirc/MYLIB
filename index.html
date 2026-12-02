@@ -854,7 +854,7 @@ const APP_VERSION = '2026.11.1';
 const APP_LINK_LINES = ['Stable Release: https://app.libeducation.com', 'Latest Release: https://app.kakali.workers.dev/', 'LIB Education Website: https://www.libeducation.com/'];
 // Demo messages go to families who have no app login yet, so they carry only the website link.
 const WEBSITE_LINK_LINE = APP_LINK_LINES.find(l => /Website/.test(l)) || 'LIB Education Website: https://www.libeducation.com/';
-const BUILD_TIMESTAMP = '2026-11-26 12:29 IST'; // Fee calculator: student's fee requests + Message under the card after Save
+const BUILD_TIMESTAMP = '2026-12-02 11:30 IST'; // Review fixes: Ignore-left reprice, Admin past balance, pool follows subject, auto moves (SQL 82)
 const SUPABASE_URL = 'https://kqkojscbaycolaioyarh.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_q0TO3XyUaWHqrKSwpcm4Pw_q_sj-Hmq';
 const EMAIL_DOMAIN = 'lib-education.local';
@@ -6191,7 +6191,7 @@ async function loadStudentsAndSubscriptions() {
       reminderSentAt: r.reminder_sent_at || '', reminderCount: Number(r.reminder_count) || 0,
       baseAmount: r.base_amount == null ? null : Number(r.base_amount), discountPercent: Number(r.discount_percent) || 0,
       discountBasis: r.discount_basis || '', discountClasses: Number(r.discount_classes) || 0, discountGroup: r.discount_group || '',
-      transferGroupId: r.transfer_group_id || '', teacherId: r.teacher_id || '',
+      transferGroupId: r.transfer_group_id || '', teacherId: r.teacher_id || '', sourceSessionId: r.source_session_id || '',
       expiresOn: r.expires_on || '', expiredBatchId: r.expired_batch_id || '',
       createdAt: r.created_at || ''   // teachers' list (teacher_my_subscriptions) has no saved time
     }));
@@ -7940,14 +7940,15 @@ function studentUsed(id, subjectId, type) { return data.sessions.filter(s=>s.stu
 function studentRemaining(id, subjectId, type) { return studentSubscribed(id,subjectId,type) - studentUsed(id,subjectId,type); }
 // Option B: subjects enrolled with the same teacher share one credit pool per student and class type.
 // Financial subscription rows remain subject-specific; only class-credit consumption is pooled.
+// The pool follows each subject's CURRENT teacher (Rishin, 2 Dec 2026): when a subject moves to another
+// teacher, its paid and used classes move with it, whoever taught the earlier classes.
+function subjectTeacherIdOf(subjectId) { return (subject(subjectId) || {}).teacherId || ''; }
 function studentPoolSubscribed(studentId, teacherId, type) {
-  return data.subscriptions.filter(s => {
-    const mappedTeacherId = s.teacherId || ((subject(s.subjectId) || {}).teacherId);
-    return s.studentId === studentId && mappedTeacherId === teacherId && s.type === type && s.kind !== 'Request';
-  }).reduce((sum, s) => sum + Number(s.classes || 0), 0);
+  return data.subscriptions.filter(s => s.studentId === studentId && subjectTeacherIdOf(s.subjectId) === teacherId && s.type === type && s.kind !== 'Request')
+    .reduce((sum, s) => sum + Number(s.classes || 0), 0);
 }
 function studentPoolUsed(studentId, teacherId, type) {
-  return data.sessions.filter(s => s.studentId === studentId && s.teacherId === teacherId && s.classType === type).reduce((sum, s) => sum + Number(s.count || 0), 0);
+  return data.sessions.filter(s => s.studentId === studentId && subjectTeacherIdOf(s.subjectId) === teacherId && s.classType === type).reduce((sum, s) => sum + Number(s.count || 0), 0);
 }
 function studentPoolRemaining(studentId, teacherId, type) {
   return studentPoolSubscribed(studentId, teacherId, type) - studentPoolUsed(studentId, teacherId, type);
@@ -7965,7 +7966,7 @@ function sharedPoolDetailHtml(studentId, teacherId, type) {
     if (!purchased && !used) return '';
     return '<tr><td>' + esc(subj.name) + '</td><td>' + purchased + '</td><td>' + used + '</td><td><b style="color:' + (subjectRemaining < 0 ? 'var(--brick)' : 'var(--text)') + '">' + subjectRemaining + '</b></td></tr>';
   }).filter(Boolean).join('');
-  const purchased = subjects.reduce((sum, subj) => sum + studentSubscribed(studentId, subj.id, type), 0);
+  const purchased = studentPoolSubscribed(studentId, teacherId, type);
   const used = studentPoolUsed(studentId, teacherId, type);
   const remaining = studentPoolRemaining(studentId, teacherId, type);
   const singleSubject = contributingSubjects.length <= 1;
@@ -7980,7 +7981,8 @@ function sharedPoolDetailHtml(studentId, teacherId, type) {
 }
 function studentPoolRemainingForSubject(studentId, subjectId, type, teacherIdOverride) {
   const subj = subject(subjectId);
-  const teacherId = teacherIdOverride || (subj && subj.teacherId);
+  // The subject's current teacher owns the pool (a substitute teacher's class still uses the subject's credits).
+  const teacherId = (subj && subj.teacherId) || teacherIdOverride;
   return teacherId ? studentPoolRemaining(studentId, teacherId, type) : studentRemaining(studentId, subjectId, type);
 }
 
@@ -11006,46 +11008,6 @@ function applyDiscountToLocal(s, row) {
   s.discountClasses = Number(row.discount_classes) || 0; s.discountGroup = row.discount_group || '';
   if (row.amount_paid != null) s.amountPaid = Number(row.amount_paid);
 }
-// Work the family's pending requests out again and save any that changed. Returns an error text or ''.
-// Recalculate the saved pricing for all pending requests in a family using current fee rates and bulk-discount rules.
-async function recalculatePendingFamilyFees(studentId, quiet = false) {
-  // Reprice every pending request in the family, including newly recalculated requests
-  // that do not yet have a saved base_amount. Filtering those out leaves the family total stale.
-  const reqs = familyPendingRequests(studentId);
-  if (!reqs.length) { if (!quiet) alert('No recalculable pending requests found for this family.'); return false; }
-  const priced = [];
-  for (const r of reqs) {
-    const mode = studentUsualMode(r.studentId, r.subjectId, r.type);
-    const base = feeBaseFor(r.subjectId, r.type, mode, r.classes, r.studentId);
-    if (base > 0) priced.push({ ...r, baseAmount: base, _recalcMode: mode });
-  }
-  if (!priced.length) { if (!quiet) alert('No current fee rates are available for these pending requests.'); return false; }
-  const items = priced.map(r => ({
-    key: r.id, studentId: r.studentId, classes: r.classes, base: r.baseAmount,
-    fixed: r.discountBasis === 'off' ? 'off' : r.discountBasis === 'manual' ? 'manual' : null
-  }));
-  const discounts = bulkDiscountFor(items);
-  for (const r of priced) {
-    const d = discounts.get(r.id);
-    if (!d) continue;
-    const manual = r.discountBasis === 'manual';
-    const patch = {
-      base_amount: r.baseAmount,
-      discount_percent: manual ? 0 : d.percent,
-      discount_basis: manual ? 'manual' : d.basis,
-      discount_classes: d.classes,
-      discount_group: d.group
-    };
-    if (!manual) patch.amount_paid = d.amount;
-    const { error } = await sb.from('subscriptions').update(patch).eq('id', r.id).eq('kind', 'Request');
-    if (error) { if (!quiet) alert(isDiscountColError(error) ? DISCOUNT_COLS_MSG : 'Fee recalculation failed: ' + error.message); render(); return false; }
-    const local = data.subscriptions.find(x => x.id === r.id);
-    if (local) applyDiscountToLocal(local, patch);
-  }
-  render();
-  if (!quiet) alert(`Recalculated ${priced.length} pending request(s) using current fee rates and family discounts. Paid records were not changed.`);
-  return true;
-}
 function isMonthlyAutoRequest(r) {
   return !!(r && r.kind === 'Request' && ((r.paymentReference || '').startsWith('AUTO-') || (r.requestMonth && (r.calcNote || '').startsWith(demandRunLabel(r.requestMonth.slice(0, 7))))));
 }
@@ -11093,13 +11055,13 @@ async function applyIgnoreLeftToRequests(requests, checked, studentId) {
   if (frequencyLoadError) throw new Error('Could not load saved Class Frequency: ' + frequencyLoadError + '. Calculation stopped to avoid using stale data.');
   showPendingFeeProgress('Calculating fee requests','Using refreshed frequency, class balance, teacher-leave adjustments and fee rates…');
   const eligible = requests.filter(r => isMonthlyAutoRequest(r));
-  const blocked = eligible.filter(r => /classes changed by admin|amount set by admin/i.test(r.calcNote || ''));
+  const blocked = eligible.filter(r => /classes changed by admin|amount set by admin/i.test(r.calcNote || '') || paymentInitiated(r));
   const progressRows = [];
   const issues = [];
   let savedCount = 0;
   for (const r of eligible) {
     if (blocked.includes(r)) {
-      issues.push(r.studentId + ' · ' + subjectName(r.subjectId) + ': manual class/amount override; left unchanged');
+      issues.push(r.studentId + ' · ' + subjectName(r.subjectId) + (paymentInitiated(r) ? ': payment already started; left unchanged' : ': manual class/amount override; left unchanged'));
       continue;
     }
     showPendingFeeProgress('Calculating family requests','Processing ' + r.studentId + ' · ' + r.subjectId + '…',progressRows);
@@ -11122,13 +11084,18 @@ async function applyIgnoreLeftToRequests(requests, checked, studentId) {
     let calcNote = demandRowNote({ ...fresh, manual: false, classesEdited: false, amountEdited: false, discount: null, base, amount: fresh.amount, quoteAmount: fresh.amount });
     // Persist the checkbox choice even when there are currently zero remaining classes to ignore.
     if (ignoreLeft) calcNote += `; ${IGNORED_LEFT_PREFIX}${Number(fresh.ignoredLeft) || 0} left)`;
-    const { error } = await sb.from('subscriptions').update({ classes: fresh.classes, calc_note: calcNote }).eq('id', r.id).eq('kind', 'Request');
+    // Save the new base with the new class count (request's own mode), so the family discount step only
+    // re-prices this row; other requests keep their amounts unless the family discount tier changes.
+    const savePatch = { classes: fresh.classes, calc_note: calcNote };
+    if (base > 0) Object.assign(savePatch, { base_amount: base, discount_basis: r.discountBasis === 'off' ? 'off' : 'none', discount_percent: 0, amount_paid: base });
+    const { error } = await sb.from('subscriptions').update(savePatch).eq('id', r.id).eq('kind', 'Request');
     if (error) {
       issues.push(r.studentId + ' · ' + subj.name + ': save failed — ' + error.message);
       continue;
     }
     r.classes = Number(fresh.classes);
     r.calcNote = calcNote;
+    if (base > 0) applyDiscountToLocal(r, { base_amount: base, discount_basis: savePatch.discount_basis, discount_percent: 0, discount_classes: r.discountClasses, discount_group: r.discountGroup, amount_paid: base });
     savedCount++;
     progressRows.push(r.studentId + ' · ' + subj.name + ': ' + oldClasses + ' → ' + Number(fresh.classes) + ' classes; ₹' + oldAmount.toFixed(2) + ' → ₹' + Number(fresh.amount).toFixed(2) + ' before discount');
   }
@@ -11138,8 +11105,8 @@ async function applyIgnoreLeftToRequests(requests, checked, studentId) {
   // Use a real student ID from a successfully updated request as the family anchor.
   const familyAnchorStudentId = studentId;
   showPendingFeeProgress('Repricing family fees','Applying current rates and family discounts…',progressRows);
-  const repriced = await recalculatePendingFamilyFees(familyAnchorStudentId, true);
-  if (!repriced) throw new Error('Class count and checkbox choice were saved, but family fee repricing failed. Check the request before retrying.');
+  const repriceErr = await repriceFamilyRequests(familyAnchorStudentId);
+  if (repriceErr) throw new Error('Class count and checkbox choice were saved, but the family discount could not be updated: ' + repriceErr);
   if (issues.length) {
     showPendingFeeProgress('Family update completed with exceptions', savedCount + ' request(s) saved and repriced; ' + issues.length + ' request(s) were not changed.', [...progressRows, ...issues]);
   } else {
@@ -11170,12 +11137,14 @@ async function setFamilyIgnoreLeft(studentId, checked) {
   catch(e){showPendingFeeProgress('Family update failed',e&&e.message?e.message:'Unexpected error');}
   finally{pendingFeeRecalcBusy=false;render();}
 }
+// Work the family's bulk discount out again and save any requests that changed. Returns an error text or ''.
 async function repriceFamilyRequests(studentId) {
   const reqs = familyDiscountRequests(studentId);
   if (!reqs.length) return '';
   const res = bulkDiscountFor(reqs.map(requestDiscountItem));
   for (const r of reqs) {
     const d = res.get(r.id); if (!d) continue;
+    if (paymentInitiated(r)) continue;   // the parent was already sent / started paying this amount
     const manual = r.discountBasis === 'manual';
     const patch = { discount_percent: manual ? 0 : d.percent, discount_basis: manual ? 'manual' : d.basis, discount_classes: d.classes, discount_group: d.group };
     if (!manual) patch.amount_paid = d.amount;
@@ -12071,39 +12040,13 @@ function demandIsLanguageGrade(student) {
   return /language|spoken|french|sanskrit|hindi|kannada|english/.test(name);
 }
 // ignoreLeft (Raise fee requests tick): bill the month as if no classes were left. Owed classes are never ignored.
-function demandPoolLeftForSubject(student, subj, ty, month, poolPays) {
-  const poolSubjects = uniqueSubjectsForStudentAndTeacher(student.id, subj.teacherId);
-  if (poolSubjects.length <= 1) return { left: studentRemaining(student.id, subj.id, ty) };
-  let totalExpected = 0, targetExpected = 0;
-  for (const poolSubject of poolSubjects) {
-    const saved = frequencyRows.find(r => r.student_id === student.id && r.subject_id === poolSubject.id);
-    const savedCounts = saved ? FREQUENCY_DAYS.map(([key]) => Number(saved[key])) : [];
-    const hasSaved = savedCounts.length === FREQUENCY_DAYS.length && savedCounts.every(n => Number.isInteger(n) && n >= 0) && savedCounts.reduce((a,n)=>a+n,0) > 0;
-    let expected = 0;
-    if (demandIsLanguageGrade(student) && !hasSaved) {
-      const subjectPayments = data.subscriptions.filter(s => s.studentId===student.id && s.subjectId===poolSubject.id && s.type===ty && ['Payment','TransferIn'].includes(s.kind) && Number(s.classes)>0).sort((a,b)=>(a.date||'').localeCompare(b.date||''));
-      const packageSource = subjectPayments[subjectPayments.length-1] || poolPays[poolPays.length-1];
-      expected = Number(packageSource && packageSource.classes) || 0;
-    } else {
-      const f = demandFrequencyFor(student, poolSubject, ty, month);
-      if (f.review) {
-        if (poolSubject.id === subj.id) return { review: `Shared teacher subscription cannot be recalculated: ${poolSubject.name} needs a valid saved class frequency or reliable attendance pattern. ${f.review}` };
-        continue; // an unrelated subject with no usable frequency must not block this subject's recalculation
-      }
-      const leave = demandTeacherLeaveAdjustment(student, poolSubject, ty, month);
-      expected = Math.max(0, Number(f.expected) - Number(leave.count || 0));
-    }
-    totalExpected += expected;
-    if (poolSubject.id === subj.id) targetExpected = expected;
-  }
-  if (totalExpected <= 0 || targetExpected <= 0) return { review: 'Shared teacher subscription has no reliable expected class allocation for this month. Check each subject frequency.' };
-  const teacherPoolBalance = studentPoolRemaining(student.id, subj.teacherId, ty);
-  return { left: teacherPoolBalance * targetExpected / totalExpected };
-}
+// Credits the app moved between subjects of one teacher when attendance was given (shared pool). They are not
+// payments, so they never count as the "last payment" for package size or the language-grade rule.
+function isAutoReallocation(s) { return /^Automatic reallocation/i.test((s && s.paymentRemarks) || ''); }
 function demandCalcFor(student, subj, ty, month, ignoreLeft) {
   // Fee requests are calculated independently for this subject. Shared Group attendance pools
   // are an attendance-credit mechanism only and must never offset another subject's fee request.
-  const pays = data.subscriptions.filter(s => s.studentId===student.id && s.subjectId===subj.id && s.type===ty && ['Payment','TransferIn'].includes(s.kind) && Number(s.classes)>0)
+  const pays = data.subscriptions.filter(s => s.studentId===student.id && s.subjectId===subj.id && s.type===ty && ['Payment','TransferIn'].includes(s.kind) && Number(s.classes)>0 && !isAutoReallocation(s))
     .sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.createdAt||'').localeCompare(b.createdAt||''));
   if (!pays.length) return { neverPaid: true };
   const lastPay = pays[pays.length-1], left = studentRemaining(student.id, subj.id, ty);
@@ -14740,6 +14683,8 @@ async function actuallyAddSession(count) {
   }
 
   trackUse('attendance.give');
+  // The database may have moved credits between this teacher's subjects for this class: load those rows too.
+  if (/Credit reallocated/.test(row.remarks || '')) loadStudentsAndSubscriptions().then(() => render()).catch(() => {});
   data.sessions.push({
     id: row.id, date: row.date, studentId: row.student_id, teacherId: row.teacher_id, subjectId: row.subject_id,
     classType: row.class_type, mode: row.mode, status: row.status, count: Number(row.count), remarks: row.remarks || ''
@@ -14788,6 +14733,8 @@ async function deleteSession(id) {
   const { error } = await sb.from('sessions').delete().eq('id', id);
   if (error) { logMsg = 'Could not delete: ' + error.message; render(); return; }
   data.sessions = data.sessions.filter(s=>s.id!==id);
+  // Deleting the class also gives back any credits the database moved for it (SQL 82): drop them here too.
+  data.subscriptions = data.subscriptions.filter(s => s.sourceSessionId !== id);
   await loadScheduledClasses();
   render();
 }
