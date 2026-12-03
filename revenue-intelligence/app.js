@@ -37,32 +37,32 @@
     }
     return rows;
   }
-  function ratesSnapshot(events,currentRates,date) {
-    const day=dateOf(date);
-    const usable=(events||[]).filter(e=>(e.new_data&&e.new_data.rates)||(e.old_data&&e.old_data.rates));
+  function ratesSnapshotInfo(events,currentRates,date) {
+    const day=dateOf(date),usable=(events||[]).filter(e=>(e.new_data&&e.new_data.rates)||(e.old_data&&e.old_data.rates));
     const past=usable.filter(e=>dateOf(e.created_at)<=day);
-    if(past.length){const rates=past[past.length-1].new_data&&past[past.length-1].new_data.rates;if(rates)return rates;}
+    if(past.length){const rates=past[past.length-1].new_data&&past[past.length-1].new_data.rates;if(rates)return{rates,source:'Historical audit snapshot'};}
     const future=usable.find(e=>dateOf(e.created_at)>day);
-    if(future&&future.old_data&&future.old_data.rates)return future.old_data.rates;
-    return currentRates||{};
+    if(future&&future.old_data&&future.old_data.rates)return{rates:future.old_data.rates,source:'Historical prior snapshot'};
+    return{rates:currentRates||{},source:'Current rate fallback; historical snapshot unavailable'};
   }
+  function ratesSnapshot(events,currentRates,date){return ratesSnapshotInfo(events,currentRates,date).rates;}
   function rateValue(v){if(v===undefined||v===null||v==='')return null;const n=Number(v);return Number.isFinite(n)?n:null;}
   function feeFor(s,subject){
     const overrides=data.studentRates.filter(r=>String(r.student_id)===String(s.student_id)&&String(r.subject_id)===String(s.subject_id)&&r.class_type===s.class_type&&dateOf(r.from_date)<=dateOf(s.date)&&(!r.to_date||dateOf(r.to_date)>=dateOf(s.date))).sort((a,b)=>dateOf(b.from_date).localeCompare(dateOf(a.from_date)));
     if(overrides.length){const r=overrides[0],v=rateValue(s.mode==='Offline'?r.offline_rate:r.rate);if(v!==null)return{value:v,source:'Individual fee'};}
     if(!subject||!subject.category)return{value:null,source:'Missing subject category'};
-    const rates=ratesSnapshot(data.feeRateHistory,data.feeSettings&&data.feeSettings.rates,s.date);
-    const v=rateValue(rates[subject.category+'_'+s.class_type+'_'+s.mode]);
-    return{value:v,source:v===null?'Missing app fee':'App-level fee'};
+    const snapshot=ratesSnapshotInfo(data.feeRateHistory,data.feeSettings&&data.feeSettings.rates,s.date);
+    const v=rateValue(snapshot.rates[subject.category+'_'+s.class_type+'_'+s.mode]);
+    return{value:v,source:v===null?'Missing app fee':snapshot.source};
   }
   function teacherRateFor(s,subject){
     const teacher=data.teacherById.get(String(s.teacher_id));
     if(!teacher)return{value:null,source:'Missing teacher'};
     if(!subject||!subject.category)return{value:null,source:'Missing subject category'};
     const events=data.teacherRateEvents.get(String(s.teacher_id))||[];
-    const rates=ratesSnapshot(events,teacher.rates,s.date);
-    const v=rateValue(rates[subject.category+'_'+s.class_type+'_'+s.mode]);
-    return{value:v,source:v===null?'Missing teacher rate':'Teacher maintenance'};
+    const snapshot=ratesSnapshotInfo(events,teacher.rates,s.date);
+    const v=rateValue(snapshot.rates[subject.category+'_'+s.class_type+'_'+s.mode]);
+    return{value:v,source:v===null?'Missing teacher rate':snapshot.source};
   }
   function buildRows(){
     const rows=[],issues=[];
@@ -218,8 +218,8 @@
     const migratedFee=s=>{
       const pref=(data.studentById.get(String(s.student_id))||{}).mode_preference;
       if(pref==='Online'||pref==='Offline')return feeMode(s,pref);
-      const next=data.subscriptions.filter(x=>x.kind==='Payment'&&x.id!==s.id&&String(x.student_id)===String(s.student_id)&&String(x.subject_id)===String(s.subject_id)&&String(x.type)===String(s.type)&&dateOf(x.date)>dateOf(s.date)).map(x=>dateOf(x.date)).sort()[0]||'9999-12-31';
-      const uses=data.sessions.filter(x=>String(x.student_id)===String(s.student_id)&&String(x.subject_id)===String(s.subject_id)&&String(x.class_type)===String(s.type)&&dateOf(x.date)>=dateOf(s.date)&&dateOf(x.date)<next&&(x.status==='Present'||x.status==='Absent')&&Number(x.count)>0);
+      const next=data.subscriptions.filter(x=>x.kind==='Payment'&&x.id!==s.id&&String(x.student_id)===String(s.student_id)&&String(x.teacher_id)===String(s.teacher_id)&&String(x.type)===String(s.type)&&dateOf(x.date)>dateOf(s.date)).map(x=>dateOf(x.date)).sort()[0]||'9999-12-31';
+      const uses=data.sessions.filter(x=>String(x.student_id)===String(s.student_id)&&String(x.teacher_id)===String(s.teacher_id)&&String(x.class_type)===String(s.type)&&dateOf(x.date)>=dateOf(s.date)&&dateOf(x.date)<next&&(x.status==='Present'||x.status==='Absent')&&Number(x.count)>0);
       let units=0,value=0;
       uses.forEach(x=>{const n=Number(x.count)||0,r=feeMode(s,x.mode);if(r.value!==null){units+=n;value+=n*r.value;}});
       if(units)return{value:value/units,source:'Observed Online/Offline delivery mix'};
@@ -232,7 +232,7 @@
       const q=Number(s.classes)||0,k=s.kind||'',p=pool(s.student_id,s.teacher_id,s.type);
       if(k==='Payment'&&q>0){
         let amount=Math.max(0,Number(s.amount_paid)||0),reconstructed=false,source='Actual net package consideration';
-        if(amount===0){const r=migratedFee(s);if(r.value!==null){amount=round(r.value*q);reconstructed=true;source=r.source;}}
+        if(amount===0){const r=migratedFee(s);if(r.value!==null){amount=round(r.value*q);reconstructed=true;source=r.source;if(String(r.source).includes('fallback'))exceptions.push({date:dateOf(s.date),kind:'Migrated credit uses current-rate fallback',id:s.id,units:q});}}
         add({date:dateOf(s.date),ord:0,kind:k,pool:p,id:s.id,qty:q,amount,reconstructed,source});
       }else if(k==='TransferOut'&&q<0)add({date:dateOf(s.date),ord:1,kind:k,pool:p,id:s.id,group:s.transfer_group_id,qty:-q});
       else if(k==='TransferIn'&&q>0)add({date:dateOf(s.date),ord:2,kind:k,pool:p,id:s.id,group:s.transfer_group_id,qty:q});
