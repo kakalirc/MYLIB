@@ -57,6 +57,18 @@ writeFileSync(
   "utf8"
 );
 
+// Stamp the HTML served to browsers with this deployment's unique build ID.
+// The in-app update checker reads BUILD_TIMESTAMP from the live HTML response.
+const productionHtml = path.join(output, "index.html");
+let html = (await import("node:fs")).readFileSync(productionHtml, "utf8");
+const buildStampPattern = /const BUILD_TIMESTAMP = '[^']*'/g;
+const stampMatches = html.match(buildStampPattern) || [];
+if (stampMatches.length !== 1) {
+  throw new Error(`Expected exactly one BUILD_TIMESTAMP in index.html; found ${stampMatches.length}`);
+}
+html = html.replace(buildStampPattern, `const BUILD_TIMESTAMP = '${releaseInfo.released_at}'`);
+writeFileSync(productionHtml, html, "utf8");
+
 const required = [
   "index.html",
   "register.html",
