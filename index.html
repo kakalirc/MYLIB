@@ -13866,8 +13866,29 @@ async function applySettlePlan(plan, { date, reference, remarks }) {
     if (plan.part && l.rest > 0) rem = [rem, `Part payment: ${l.classes} of ${r.classes} classes paid`].filter(Boolean).join(' · ');
     const patch = { kind: 'Payment', date, payment_reference: reference || r.paymentReference || null, payment_remarks: rem || null };
     if (plan.part) Object.assign(patch, { classes: l.classes, amount_paid: l.amount }, l.cols || {});
-    const { error } = await sb.from('subscriptions').update(patch).eq('id', r.id).eq('kind', 'Request');
+    // PostgREST UPDATE without SELECT can succeed with zero affected rows (for example,
+    // when the row no longer matches kind='Request' or RLS hides it). Treat only a
+    // returned Payment row as success; otherwise never hide the request or create a
+    // remainder request as though the payment had been recorded.
+    const { data: updated, error } = await sb.from('subscriptions')
+      .update(patch)
+      .eq('id', r.id)
+      .eq('kind', 'Request')
+      .select('id,kind')
+      .maybeSingle();
     if (error) { failed.push(error.message); continue; }
+    if (!updated || updated.id !== r.id || updated.kind !== 'Payment') {
+      failed.push(`Payment was not saved for ${studentName(r.studentId)} · ${subjectName(r.subjectId)}. The fee request is still pending; refresh and try again.`);
+      continue;
+    }
+    // Keep the current screen consistent with the confirmed database write even if
+    // the subsequent full refresh encounters a temporary read error.
+    const localPayment = data.subscriptions.find(s => s.id === r.id);
+    if (localPayment) Object.assign(localPayment, {
+      kind: 'Payment', date,
+      paymentReference: reference || r.paymentReference || '',
+      paymentRemarks: rem || ''
+    });
     if (l.rest > 0) {
       const perClass = (Number(r.baseAmount) || 0) / (Number(r.classes) || 1);
       const restRow = { student_id: r.studentId, subject_id: r.subjectId, type: r.type, classes: l.rest, amount_paid: Math.round(perClass * l.rest * 100) / 100, date: r.date, kind: 'Request',
