@@ -30078,6 +30078,33 @@ function render() {
   if (!loaded) { app.innerHTML = '<div class="loading">Opening My LIB…</div>'; return; }
   if (!isLoggedIn) { renderLogin(); return; }
 
+  // Revenue Intelligence runs inside an iframe with its own working state.
+  // Keep the existing iframe mounted when unrelated parent-app events call render().
+  // Navigation away changes currentTab first, so the normal full render still occurs.
+  if (currentRole === 'Admin' && currentTab === 'revenueintelligence' &&
+      app.querySelector('.sidebar-content iframe[title="Revenue Intelligence"]')) {
+    const refreshButton = app.querySelector('.topbar button[onclick="refreshAllData()"]');
+    if (refreshButton) {
+      refreshButton.disabled = isRefreshing;
+      refreshButton.textContent = isRefreshing ? 'Refreshing…' : '↻ Refresh';
+    }
+    let refreshStatus = app.querySelector('[data-refresh-message]');
+    if (refreshMsg) {
+      if (!refreshStatus && refreshButton) {
+        refreshStatus = document.createElement('span');
+        refreshStatus.setAttribute('data-refresh-message', '');
+        refreshButton.insertAdjacentElement('afterend', refreshStatus);
+      }
+      if (refreshStatus) {
+        refreshStatus.textContent = refreshMsg;
+        refreshStatus.style.cssText = 'font-size:12px;color:' + (refreshMsg.startsWith('Could not') ? '#ff9d89' : 'var(--gold)');
+      }
+    } else if (refreshStatus) {
+      refreshStatus.remove();
+    }
+    return;
+  }
+
   if (currentRole === 'Student') { renderPortalShell(renderStudentPortal()); return; }
   if (currentRole === 'Teacher') { renderPortalShell(renderTeacherPortal()); starAfterRender(); return; }
   if (currentRole === 'Parent') { renderPortalShell(renderParentPortal()); return; }
