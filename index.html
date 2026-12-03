@@ -8884,7 +8884,7 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForNewVersion(false); });
 window.addEventListener('focus', () => checkForNewVersion(false));
 window.addEventListener('online', () => checkForNewVersion(true));
-window.addEventListener('load', () => setTimeout(() => checkForNewVersion(true), 60 * 1000));
+window.addEventListener('load', () => setTimeout(() => checkForNewVersion(true), 5 * 1000));
 
 // No timed auto-refresh (the old 75-second timer was removed at Rishin's request,
 // 2026-11-19). Data still refreshes on the ↻ Refresh button, when the app/tab is
