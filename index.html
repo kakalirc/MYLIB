@@ -6187,7 +6187,7 @@ async function loadStudentsAndSubscriptions() {
     data.subscriptions = subRows.map(r => ({
       id: r.id, studentId: r.student_id, subjectId: r.subject_id, type: r.type,
       classes: Number(r.classes), amountPaid: Number(r.amount_paid) || 0, date: r.date, kind: r.kind,
-      paymentReference: r.payment_reference || '', paymentRemarks: r.payment_remarks || '', calcNote: r.calc_note || '', requestMonth: r.request_month || '',
+      paymentReference: r.payment_reference || '', paymentRemarks: r.payment_remarks || '', paidAt: r.paid_at || '', calcNote: r.calc_note || '', requestMonth: r.request_month || '',
       reminderSentAt: r.reminder_sent_at || '', reminderCount: Number(r.reminder_count) || 0,
       baseAmount: r.base_amount == null ? null : Number(r.base_amount), discountPercent: Number(r.discount_percent) || 0,
       discountBasis: r.discount_basis || '', discountClasses: Number(r.discount_classes) || 0, discountGroup: r.discount_group || '',
@@ -11880,7 +11880,8 @@ async function confirmMarkAllPaid() {
   if (plan.part && !plan.lines.some(l => l.classes > 0)) { alert(`${rupees(received)} does not cover even one class at the full price. Nothing was saved.`); return; }
   if (!settleConfirm(plan, `Mark ${familyParentName(markAllPaidStudentId)}'s family paid?`)) return;
   const failed = await applySettlePlan(plan, { date, reference, remarks });
-  if (failed.length) alert('Some changes were not saved: ' + failed[0]);
+  feeSettlementErrors = failed.slice();
+  if (failed.length) alert('Some changes need attention: ' + failed[0]);
   markAllPaidStudentId = null;
   render();
 }
@@ -11925,9 +11926,55 @@ async function deleteSelectedPendingRequests() {
   if (failed.length) msg += ` ${failed.length} failed: ` + failed.map(x => x.message).join('; ');
   alert(msg);
 }
+const FEE_PAYMENT_VERIFY_MS = 5 * 60 * 1000;
+function recentlyPaidFeeRequests() {
+  const now = Date.now();
+  return data.subscriptions.filter(s => {
+    if (s.kind !== 'Payment' || !s.paidAt) return false;
+    const paidAt = Date.parse(s.paidAt);
+    return Number.isFinite(paidAt) && paidAt <= now && now - paidAt < FEE_PAYMENT_VERIFY_MS;
+  }).sort((a, b) => Date.parse(b.paidAt) - Date.parse(a.paidAt));
+}
+function feeSettlementErrorsHtml() {
+  if (!feeSettlementErrors.length) return '';
+  return `<div style="margin:10px 0;padding:12px;border:1px solid #b84a36;border-radius:8px;background:#fff1ed;color:#7d2d20">
+    <b>Payment settlement needs attention</b>
+    <ul style="margin:6px 0 8px 18px;padding:0">${feeSettlementErrors.map(message => `<li>${esc(message)}</li>`).join('')}</ul>
+    <button class="btn-small" onclick="dismissFeeSettlementErrors()">Dismiss message</button>
+  </div>`;
+}
+function dismissFeeSettlementErrors() { feeSettlementErrors = []; render(); }
+function recentlyPaidFeeRequestsHtml() {
+  const rows = recentlyPaidFeeRequests();
+  if (!rows.length) return '';
+  return `<div style="margin:10px 0 16px;padding:12px;border:1px solid var(--forest);border-radius:8px;background:rgba(60,94,66,0.05)">
+    <div style="font-weight:700;margin-bottom:4px">Recently marked Paid — verification window</div>
+    <div class="hint" style="margin-bottom:8px">Check these records now. They remain here for 5 minutes after the database confirms payment, then disappear automatically. Paid history is not deleted.</div>
+    <div class="table-scroll"><table class="pending-fee-requests-table no-stack">
+      <tr><th>Student</th><th>Subject</th><th>Type</th><th>Classes paid</th><th>Amount</th><th>Paid at</th><th>Visible for</th></tr>
+      ${rows.map(r => {
+        const until = Date.parse(r.paidAt) + FEE_PAYMENT_VERIFY_MS;
+        return `<tr><td>${esc(studentNameWithCode(r.studentId))}</td><td>${esc(subjectName(r.subjectId))}</td><td>${esc(r.type)}</td><td>${r.classes}</td><td>${rupees(r.amountPaid)}</td><td>${esc(new Date(r.paidAt).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'}))}</td><td><b class="fee-verification-countdown" data-paid-until="${until}">${Math.max(0,Math.ceil((until-Date.now())/1000))}s</b></td></tr>`;
+      }).join('')}
+    </table></div>
+  </div>`;
+}
+setInterval(function updateFeeVerificationWindow() {
+  if (!isLoggedIn || currentRole !== 'Admin' || currentTab !== 'fees') return;
+  const nodes = document.querySelectorAll('.fee-verification-countdown[data-paid-until]');
+  if (!nodes.length) return;
+  let expired = false;
+  nodes.forEach(node => {
+    const seconds = Math.ceil((Number(node.getAttribute('data-paid-until')) - Date.now()) / 1000);
+    if (seconds <= 0) expired = true;
+    else node.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+  });
+  if (expired) render();
+}, 1000);
 function pendingFeeRequestsByFamilyHtml() {
   const reqs = data.subscriptions.filter(s => s.kind === 'Request');
-  if (!reqs.length) { selectedPendingRequestIds.clear(); return '<div class="empty">No pending fee requests.</div>'; }
+  const verificationHtml = feeSettlementErrorsHtml() + recentlyPaidFeeRequestsHtml();
+  if (!reqs.length) { selectedPendingRequestIds.clear(); return verificationHtml + '<div class="empty">No pending fee requests.</div>'; }
   // Drop stale selections for records that are no longer pending.
   const pendingIds = new Set(reqs.map(r => r.id));
   selectedPendingRequestIds = new Set([...selectedPendingRequestIds].filter(id => pendingIds.has(id)));
@@ -11939,7 +11986,7 @@ function pendingFeeRequestsByFamilyHtml() {
     .sort((a, b) => studentNameWithCode(a.reqs[0].studentId).localeCompare(studentNameWithCode(b.reqs[0].studentId)));
   const grand = reqs.reduce((a, r) => a + (r.amountPaid || 0), 0);
   const calcFam = feeReqFormHost === 'calc' ? calcSavedFamilyKey() : null;   // its boxes are open under the Fee calculator
-  return familySkippedHtml() + (feeReminderMsg ? `<div class="hint" style="color:var(--brick)">${esc(feeReminderMsg)}</div>` : '') + `<div class="hint" style="margin-bottom:6px">${reqs.length} request${reqs.length === 1 ? '' : 's'} from ${list.length} famil${list.length === 1 ? 'y' : 'ies'} · ₹${grand.toFixed(2)} in total. Brothers and sisters (same parent login or parent mobile) are shown together with one message.</div>
+  return verificationHtml + familySkippedHtml() + (feeReminderMsg ? `<div class="hint" style="color:var(--brick)">${esc(feeReminderMsg)}</div>` : '') + `<div class="hint" style="margin-bottom:6px">${reqs.length} request${reqs.length === 1 ? '' : 's'} from ${list.length} famil${list.length === 1 ? 'y' : 'ies'} · ₹${grand.toFixed(2)} in total. Brothers and sisters (same parent login or parent mobile) are shown together with one message.</div>
     <div class="row-form" style="margin:8px 0;align-items:center">
       <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" ${allSelected ? 'checked' : ''} onchange="selectAllPendingRequests(this.checked)"> Select all pending requests</label>
       <button class="btn-small" onclick="selectAllPendingRequests(false)" ${selectedCount ? '' : 'disabled'}>Clear selection</button>
@@ -13874,10 +13921,10 @@ async function applySettlePlan(plan, { date, reference, remarks }) {
       .update(patch)
       .eq('id', r.id)
       .eq('kind', 'Request')
-      .select('id,kind')
+      .select('id,kind,paid_at')
       .maybeSingle();
-    if (error) { failed.push(error.message); continue; }
-    if (!updated || updated.id !== r.id || updated.kind !== 'Payment') {
+    if (error) { failed.push(`${studentName(r.studentId)} · ${subjectName(r.subjectId)}: ${error.message}`); continue; }
+    if (!updated || updated.id !== r.id || updated.kind !== 'Payment' || !updated.paid_at) {
       failed.push(`Payment was not saved for ${studentName(r.studentId)} · ${subjectName(r.subjectId)}. The fee request is still pending; refresh and try again.`);
       continue;
     }
@@ -13887,7 +13934,7 @@ async function applySettlePlan(plan, { date, reference, remarks }) {
     if (localPayment) Object.assign(localPayment, {
       kind: 'Payment', date,
       paymentReference: reference || r.paymentReference || '',
-      paymentRemarks: rem || ''
+      paymentRemarks: rem || '', paidAt: updated.paid_at
     });
     if (l.rest > 0) {
       const perClass = (Number(r.baseAmount) || 0) / (Number(r.classes) || 1);
@@ -13896,7 +13943,26 @@ async function applySettlePlan(plan, { date, reference, remarks }) {
       const cols = { base_amount: restRow.amount_paid, discount_percent: 0, discount_basis: r.discountBasis === 'manual' ? 'manual' : 'none', discount_classes: l.rest, discount_group: familyKeyOf(r.studentId) };
       if (r.discountBasis === 'manual') restRow.amount_paid = Math.round(r.amountPaid / r.classes * l.rest * 100) / 100;
       const res = await insertWithDiscount(restRow, cols);
-      if (res.error) failed.push('New pending request for the rest: ' + res.error.message);
+      if (res.error) {
+        // A part-payment is not complete unless its unpaid remainder is safely
+        // recreated. Roll the original row back to Request if that insert fails.
+        const restore = {
+          kind: 'Request', date: r.date, classes: r.classes, amount_paid: r.amountPaid,
+          payment_reference: r.paymentReference || null, payment_remarks: r.paymentRemarks || null,
+          expires_on: r.expiresOn || null, expired_batch_id: r.expiredBatchId || null,
+          base_amount: r.baseAmount, discount_percent: r.discountPercent,
+          discount_basis: r.discountBasis || null, discount_classes: r.discountClasses,
+          discount_group: r.discountGroup || null
+        };
+        const { data: restored, error: rollbackError } = await sb.from('subscriptions')
+          .update(restore).eq('id', r.id).eq('kind', 'Payment')
+          .select('id,kind').maybeSingle();
+        if (rollbackError || !restored || restored.id !== r.id || restored.kind !== 'Request') {
+          failed.push(`${studentName(r.studentId)} · ${subjectName(r.subjectId)}: the payment row was saved, but its unpaid remainder could not be created and automatic rollback was not confirmed. Do not retry; an admin must review this record. Remainder error: ${res.error.message}`);
+        } else {
+          failed.push(`${studentName(r.studentId)} · ${subjectName(r.subjectId)}: settlement was rolled back and the request remains Pending because the unpaid remainder could not be created. ${res.error.message}`);
+        }
+      }
     }
   }
   await loadStudentsAndSubscriptions();   // the database sets each payment's expiry date; fetch it
@@ -13944,7 +14010,8 @@ async function confirmMarkPaid(id) {
   if (plan.part && !plan.lines.some(l => l.classes > 0)) { alert(`${rupees(received)} does not cover even one class at the full price. Nothing was saved.`); return; }
   if (!settleConfirm(plan, `Mark ${studentName(s.studentId)} · ${subjectName(s.subjectId)} paid?`)) return;
   const failed = await applySettlePlan(plan, { date, reference: paymentReference, remarks: paymentRemarks });
-  if (failed.length) alert('Some changes were not saved: ' + failed[0]);
+  feeSettlementErrors = failed.slice();
+  if (failed.length) alert('Some changes need attention: ' + failed[0]);
   markingPaidId = null;
   render();
 }
@@ -14591,6 +14658,7 @@ function undoPaymentConfirmModalHtml() {
     </div>`;
 }
 let rejectPaymentMsg = {};
+let feeSettlementErrors = [];
 async function rejectPayment(id) {
   const rejectMsg = 'Payment Rejected';
   const { error } = await sb.rpc('stamp_payment_reference', { request_id: id, reference: null, remarks: rejectMsg });
