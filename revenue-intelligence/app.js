@@ -208,6 +208,121 @@
       '<section class="ri-panel"><h2>Teacher payroll payments</h2><p>Only payments whose actual paid date falls within the selected period. Not assigned to individual students or subjects.</p>'+table(['Delivery month','Teacher','Status','Paid amount','Adjustment','Paid date'],payroll.map(r=>[r.month,(data.teacherById.get(String(r.teacher_id))||{}).name||'Unknown teacher','Paid',money(r.paid_amount),money(r.adjustment),dateOf(r.paid_date)]),'No teacher payroll payments in this period.')+'</section>'+
       '<section class="ri-panel"><h2>Recorded expenses · organisation-wide</h2><p>Shown for context only. This dashboard reports gross contribution, not full net profit.</p>'+table(['Date','Category','Amount','Notes'],expenses.map(r=>[dateOf(r.expense_date),r.category,money(r.amount),r.notes||'—']),'No recorded expenses.')+'</section>';
   }
+
+  // Accrual preview: FIFO allocation of the actual net subscription amount to class credits.
+  // Legacy migrated zero-value Payment batches are reconstructed at the effective student fee rate.
+  // The reconstructed value is non-cash and is reported separately from collections.
+  function buildAccrualLedger(){
+    const poolKey=(studentId,subjectId,type)=>{
+      const subject=data.subjectById.get(String(subjectId));
+      return String(studentId)+'|'+String(subject&&subject.teacher_id||'unassigned')+'|'+String(type||'Unknown');
+    };
+    const pools=new Map(), events=[];
+    const ensurePool=key=>{if(!pools.has(key))pools.set(key,[]);return pools.get(key);};
+    const addEvent=e=>events.push(e);
+    data.subscriptions.forEach(s=>{
+      const qty=Number(s.classes)||0,kind=s.kind||'';
+      if(kind==='Payment'&&qty>0){
+        let amount=Math.max(0,Number(s.amount_paid)||0),reconstructed=false,rate=null,rateSource='';
+        if(amount===0){
+          const student=data.studentById.get(String(s.student_id))||{};
+          const mode=student.mode_preference==='Offline'?'Offline':'Online';
+          const pseudo={student_id:s.student_id,subject_id:s.subject_id,class_type:s.type||'Unknown',mode,date:s.date};
+          const fee=feeFor(pseudo,data.subjectById.get(String(s.subject_id)));
+          rate=fee.value;rateSource=fee.source;
+          if(rate!==null){amount=rate*qty;reconstructed=true;}
+        }
+        addEvent({date:dateOf(s.date),ord:0,kind:'Payment',pool:poolKey(s.student_id,s.subject_id,s.type),id:s.id,qty,amount,unit:qty?amount/qty:0,reconstructed,rateSource,studentId:s.student_id,subjectId:s.subject_id,type:s.type});
+      }else if(kind==='TransferOut'&&qty<0){
+        addEvent({date:dateOf(s.date),ord:1,kind:'TransferOut',pool:poolKey(s.student_id,s.subject_id,s.type),id:s.id,group:s.transfer_group_id,qty:Math.abs(qty),studentId:s.student_id,subjectId:s.subject_id,type:s.type});
+      }else if(kind==='TransferIn'&&qty>0){
+        addEvent({date:dateOf(s.date),ord:2,kind:'TransferIn',pool:poolKey(s.student_id,s.subject_id,s.type),id:s.id,group:s.transfer_group_id,qty,studentId:s.student_id,subjectId:s.subject_id,type:s.type});
+      }else if(kind==='Expiry'&&s.expired_batch_id){
+        addEvent({date:dateOf(s.date),ord:3,kind:'Expiry',pool:poolKey(s.student_id,s.subject_id,s.type),batchId:s.expired_batch_id,qty:Math.abs(qty)});
+      }
+    });
+    data.sessions.forEach(s=>{
+      if(s.status!=='Present'&&s.status!=='Absent')return;
+      const count=Number(s.count)||0;if(count<=0)return;
+      addEvent({date:dateOf(s.date),ord:4,kind:'Consume',pool:poolKey(s.student_id,s.subject_id,s.class_type),sessionId:s.id,qty:count,studentId:s.student_id,subjectId:s.subject_id,type:s.class_type});
+    });
+    events.sort((a,b)=>a.date.localeCompare(b.date)||a.ord-b.ord||String(a.id||a.sessionId||'').localeCompare(String(b.id||b.sessionId||'')));
+    const transferValues=new Map(),sessionValue=new Map(),sessionUnpriced=new Map(),monthly=new Map();
+    const round=v=>Math.round((v+Number.EPSILON)*100)/100;
+    const totals=()=>{let units=0,value=0; pools.forEach(batches=>batches.forEach(b=>{units+=b.remaining;value+=b.remainingValue;}));return{units,value:round(value)};};
+    const snapshotByMonth=new Map();
+    const take=(batches,qty)=>{
+      let need=qty,value=0,taken=0,unpriced=0;
+      for(const b of batches){
+        if(need<=0)break;
+        if(b.remaining<=0)continue;
+        const n=Math.min(need,b.remaining),v=b.remaining>0?b.remainingValue*n/b.remaining:0;
+        b.remaining=round(b.remaining-n);b.remainingValue=round(b.remainingValue-v);
+        need=round(need-n);taken=round(taken+n);value=round(value+v);
+        if(b.unpriced)unpriced=round(unpriced+n);
+      }
+      return{taken,value,unpriced,short:need};
+    };
+    events.forEach(e=>{
+      const batches=ensurePool(e.pool);
+      if(e.kind==='Payment'){
+        batches.push({id:e.id,remaining:e.qty,remainingValue:e.amount,unit:e.unit,unpriced:e.amount<=0,reconstructed:e.reconstructed,kind:'Payment'});
+      }else if(e.kind==='TransferOut'){
+        const moved=take(batches,e.qty);
+        transferValues.set(String(e.group||e.id),{value:moved.value,units:moved.taken,unpriced:moved.unpriced,short:moved.short});
+      }else if(e.kind==='TransferIn'){
+        const moved=transferValues.get(String(e.group||e.id));
+        const value=moved&&moved.units?moved.value*(e.qty/moved.units):0;
+        batches.push({id:e.id,remaining:e.qty,remainingValue:value,unit:e.qty?value/e.qty:0,unpriced:!moved||moved.unpriced>0,kind:'TransferIn'});
+      }else if(e.kind==='Expiry'){
+        const b=batches.find(x=>x.id===e.batchId);
+        if(b){const n=Math.min(b.remaining,e.qty),v=b.remaining?b.remainingValue*n/b.remaining:0;b.remaining=round(b.remaining-n);b.remainingValue=round(b.remainingValue-v);}
+      }else if(e.kind==='Consume'){
+        const result=take(batches,e.qty);
+        sessionValue.set(String(e.sessionId),result.value);
+        sessionUnpriced.set(String(e.sessionId),result.unpriced+result.short);
+        const m=monthOf(e.date),x=monthly.get(m)||{revenue:0,unpriced:0,units:0,teacherCost:0,teacherCostMissing:0};
+        x.revenue=round(x.revenue+result.value);x.unpriced=round(x.unpriced+result.unpriced+result.short);x.units=round(x.units+e.qty);monthly.set(m,x);
+      }
+      snapshotByMonth.set(monthOf(e.date),totals());
+    });
+    const sessionRows=data.attendanceRows.map(r=>Object.assign({},r,{
+      accrualRevenue:sessionValue.has(String(r.id))?sessionValue.get(String(r.id)):0,
+      unpricedUnits:sessionUnpriced.get(String(r.id))||0
+    }));
+    const teacherCostByMonth=new Map();
+    sessionRows.forEach(r=>{
+      const m=monthOf(r.date),x=teacherCostByMonth.get(m)||{cost:0,missing:0};
+      if(r.cost===null)x.missing+=r.count;else x.cost=round(x.cost+r.cost);
+      teacherCostByMonth.set(m,x);
+    });
+    const months=[];
+    for(let y=Number(state.from.slice(0,4)),mo=Number(state.from.slice(5,7));y<Number(state.to.slice(0,4))||(y===Number(state.to.slice(0,4))&&mo<=Number(state.to.slice(5,7)));){
+      const m=String(y).padStart(4,'0')+'-'+String(mo).padStart(2,'0');
+      const keys=Array.from(snapshotByMonth.keys()).filter(k=>k<=m).sort();
+      const closing=keys.length?snapshotByMonth.get(keys[keys.length-1]):{units:0,value:0};
+      const prior=keys.filter(k=>k<m),opening=prior.length?snapshotByMonth.get(prior[prior.length-1]):{units:0,value:0};
+      const x=monthly.get(m)||{revenue:0,unpriced:0,units:0},c=teacherCostByMonth.get(m)||{cost:0,missing:0};
+      months.push({month:m,opening:opening.value,closing:closing.value,revenue:x.revenue,unpriced:x.unpriced,units:x.units,cost:c.cost,missingCost:c.missing,contribution:x.revenue-c.cost});
+      mo++;if(mo>12){mo=1;y++;}
+    }
+    return{months,sessionRows,transfers:transferValues};
+  }
+  function renderAccrual(){
+    const ledger=buildAccrualLedger();
+    const selected=ledger.sessionRows.filter(r=>monthInRange(r.date)&&(state.teacher==='all'||String(r.teacherId)===state.teacher)&&(state.student==='all'||String(r.studentId)===state.student)&&(state.subject==='all'||String(r.subjectId)===state.subject)&&(state.type==='all'||r.classType===state.type)&&(state.mode==='all'||r.mode===state.mode));
+    const months=ledger.months.map(m=>[m.month,money(m.opening),money(m.revenue),money(m.cost),money(m.contribution),money(m.closing),number.format(m.unpriced),number.format(m.missingCost)]);
+    const unpriced=selected.reduce((a,r)=>a+r.unpricedUnits,0);
+    const reconstructed=data.subscriptions.filter(s=>s.kind==='Payment'&&(Number(s.amount_paid)||0)===0&&Number(s.classes)>0).length;
+    const revenue=selected.reduce((a,r)=>a+(r.accrualRevenue||0),0);
+    const cost=selected.reduce((a,r)=>a+(r.cost||0),0);
+    return '<section class="ri-metrics">'+metric('Tuition revenue recognised',money(revenue),'FIFO allocation of actual net package values; migrated credits reconstructed separately')+metric('Teacher delivery expense',money(cost),'Per student-class units delivered; rate × each student class')+metric('Gross contribution',money(revenue-cost),'Accrual revenue less teacher delivery expense')+metric('Closing unearned fees',money(ledger.months.length?ledger.months[ledger.months.length-1].closing:0),'Remaining prepaid credit carrying value')+'</section>'+
+      '<section class="ri-panel"><h2>Monthly accrual P&L and deferred fees</h2><p>Tuition is recognised as prepaid class credits are consumed, not when cash is collected. Teacher delivery expense is recognised in the delivery month, regardless of the later payroll payment date.</p>'+table(['Delivery month','Opening unearned fees','Tuition earned','Teacher delivery expense','Gross contribution','Closing unearned fees','Unpriced units','Missing teacher-rate units'],months,'No accrual activity in this period.')+'</section>'+
+      '<section class="ri-panel"><h2>Legacy migrated credit valuation</h2><p>'+reconstructed+' zero-cash migrated Payment batches are reconstructed using the effective student fee rate on the batch date. Student mode preference is used (Both defaults to Online for this reconstruction). This is a non-cash opening valuation, not a new collection.</p><p>Unpriced class units in the current filter: <b>'+number.format(unpriced)+'</b>. These remain excluded from recognised tuition until a rate can be established.</p></section>'+
+      '<section class="ri-panel"><h2>Accounting treatment</h2><p>Paid subscriptions carry their actual net amount after discounts. FIFO assigns each class the carrying value of the oldest available batch. Cross-teacher and family transfers move carrying value with the credits; they do not create collections or revenue. Present and Absent class records consume credits, consistent with LIB’s current balance logic.</p><p><b>Important:</b> this is a read-only preview. Expiry, refund reversals, historical opening balances before available subscription history, demo bonuses, payroll adjustments and full bank reconciliation require separate reconciliation before this can be treated as a final statutory or management P&amp;L.</p></section>'+
+      '<section class="ri-panel"><h2>Selected class consumption detail</h2>'+table(['Date','Student','Teacher','Subject','Class units','Tuition earned','Teacher cost','Unpriced units'],selected.map(r=>[r.date,r.student,r.teacher,r.subject,number.format(r.count),money(r.accrualRevenue),money(r.cost),number.format(r.unpricedUnits)]),'No class consumption for the selected filters.')+'</section>';
+  }
+
   function renderQuality(rows){
     const issues=data.issues.filter(i=>monthInRange(i.row.date)&&(state.teacher==='all'||String(i.row.teacherId)===state.teacher)&&(state.student==='all'||String(i.row.studentId)===state.student)&&(state.subject==='all'||String(i.row.subjectId)===state.subject)&&(state.type==='all'||i.row.classType===state.type)&&(state.mode==='all'||i.row.mode===state.mode));
     const missingFee=issues.filter(i=>i.issue==='Missing app fee'||i.issue==='Missing subject category').length,missingTeacher=issues.filter(i=>i.issue==='Missing teacher rate'||i.issue==='Missing teacher').length,zero=issues.filter(i=>i.issue==='Zero teacher rate configured').length,invalid=issues.filter(i=>i.issue==='Invalid class count').length;
@@ -216,8 +331,8 @@
       '<section class="ri-note"><b>Rate mapping</b><p>Student fee overrides are effective-dated and subject-specific. App fees and teacher payment rates are keyed by subject category, class type and delivery mode. Historical snapshots are taken from Audit Log where available.'+(data.auditWarning?' Audit Log history could not be read; current maintenance rates are used.':'')+'</p></section>';
   }
   function render(){
-    const rows=filteredRows(),totals=metrics(rows),tabs=[['overview','Overview'],['daily','Daily Income'],['students','Student Profitability'],['teachers','Teacher Profitability'],['subjects','Subject Profitability'],['cash','Collections & Costs'],['payroll-recon','Payroll Reconciliation'],['quality','Data Quality']];
-    const body=state.tab==='daily'?renderDailyIncome(rows):state.tab==='students'?renderStudents(rows):state.tab==='teachers'?renderTeachers(rows):state.tab==='subjects'?renderSubjects(rows):state.tab==='cash'?renderCash():state.tab==='payroll-recon'?renderPayrollReconciliation():state.tab==='quality'?renderQuality(rows):renderOverview(rows,totals);
+    const rows=filteredRows(),totals=metrics(rows),tabs=[['overview','Overview'],['daily','Daily Income'],['students','Student Profitability'],['teachers','Teacher Profitability'],['subjects','Subject Profitability'],['cash','Collections & Costs'],['accrual','Accrual Preview'],['payroll-recon','Payroll Reconciliation'],['quality','Data Quality']];
+    const body=state.tab==='daily'?renderDailyIncome(rows):state.tab==='students'?renderStudents(rows):state.tab==='teachers'?renderTeachers(rows):state.tab==='subjects'?renderSubjects(rows):state.tab==='cash'?renderCash():state.tab==='accrual'?renderAccrual():state.tab==='payroll-recon'?renderPayrollReconciliation():state.tab==='quality'?renderQuality(rows):renderOverview(rows,totals);
     const teachers=data.teachers.filter(x=>!x.archived).sort((a,b)=>a.name.localeCompare(b.name)),students=data.students.filter(x=>!x.archived).sort((a,b)=>a.name.localeCompare(b.name)),subjects=Array.from(new Map(data.subjects.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(x=>[String(x.name||'').trim().toLocaleLowerCase(),x])).values());
     root.innerHTML='<main class="ri-shell"><header class="ri-header"><div><div class="ri-eyebrow">LIB EDUCATION · ADMIN ANALYTICS</div><h1>Revenue Intelligence</h1><p>Class-level fee value, teacher delivery cost and gross contribution.</p></div><button type="button" id="ri-refresh">Refresh</button></header>'+
       '<section class="ri-filters"><label>From month<input id="ri-from" type="month" value="'+esc(state.from)+'"></label><label>To month<input id="ri-to" type="month" value="'+esc(state.to)+'"></label>'+
@@ -243,14 +358,14 @@
     root.innerHTML='<main class="ri-shell"><div class="ri-loading">Loading attendance, fee rates and payroll records…</div></main>';
     const r=await Promise.all([
       readAll('sessions','id,date,student_id,teacher_id,subject_id,class_type,mode,status,count,created_at','date'),
-      readAll('students','id,name,archived','name'),
+      readAll('students','id,name,archived,mode_preference','name'),
       readAll('teachers','id,name,archived,rates','name'),
       readAll('subjects','id,name,category','name'),
       readAll('categories','id,name,archived','name'),
       readAll('student_fee_rates','id,student_id,subject_id,class_type,rate,offline_rate,from_date,to_date','from_date'),
       readAll('fee_settings','id,rates,updated_at','updated_at'),
-      readAll('subscriptions','id,student_id,teacher_id,subject_id,classes,amount_paid,date,kind,payment_reference,payment_remarks,transfer_group_id,expires_on','date'),
-      readAll('teacher_payroll_records','id,teacher_id,month,adjustment,paid,paid_date,paid_reference,paid_amount','month'),
+      readAll('subscriptions','id,student_id,teacher_id,subject_id,type,classes,amount_paid,date,kind,payment_reference,payment_remarks,transfer_group_id,expires_on,expired_batch_id,base_amount,discount_percent,discount_basis,discount_classes,discount_group','date'),
+      readAll('teacher_payroll_records','id,teacher_id,month,adjustment,paid,paid_date,paid_reference,paid_amount,adjustment_note','month'),
       readAll('expenses','id,expense_date,category,amount,notes','expense_date'),
       readAudit('teachers'),readAudit('fee_settings')
     ]);
