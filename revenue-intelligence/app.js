@@ -238,7 +238,7 @@
       }else if(kind==='TransferIn'&&qty>0){
         addEvent({date:dateOf(s.date),ord:2,kind:'TransferIn',pool:poolKey(s.student_id,s.subject_id,s.type),id:s.id,group:s.transfer_group_id,qty,studentId:s.student_id,subjectId:s.subject_id,type:s.type});
       }else if(kind==='Expiry'&&s.expired_batch_id){
-        addEvent({date:dateOf(s.date),ord:3,kind:'Expiry',pool:poolKey(s.student_id,s.subject_id,s.type),batchId:s.expired_batch_id,qty:Math.abs(qty)});
+        addEvent({date:dateOf(s.date),ord:5,kind:'Expiry',pool:poolKey(s.student_id,s.subject_id,s.type),batchId:s.expired_batch_id,qty:Math.abs(qty)});
       }
     });
     data.sessions.forEach(s=>{
