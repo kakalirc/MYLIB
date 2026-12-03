@@ -11938,7 +11938,7 @@ function recentlyPaidFeeRequests() {
 function feeSettlementErrorsHtml() {
   if (!feeSettlementErrors.length) return '';
   return `<div style="margin:10px 0;padding:12px;border:1px solid #b84a36;border-radius:8px;background:#fff1ed;color:#7d2d20">
-    <b>Payment settlement needs attention</b>
+    <b>Payment processing needs attention</b>
     <ul style="margin:6px 0 8px 18px;padding:0">${feeSettlementErrors.map(message => `<li>${esc(message)}</li>`).join('')}</ul>
     <button class="btn-small" onclick="dismissFeeSettlementErrors()">Dismiss message</button>
   </div>`;
@@ -13740,7 +13740,7 @@ function copyProspectQuoteLog(id) {
 function studentFeeRequestsListHtml(student, enrolledSubjects, inlineMessage, showForms = true) {
   const pending = pendingFeeRequests(student.id);
   const famPending = familyPendingRequests(student.id);
-  const sepHtml = billSeparatelyHtml(student);
+  const sepHtml = feeSettlementErrorsHtml() + billSeparatelyHtml(student);
   const others = famPending.filter(r => r.studentId !== student.id);
   const otherNames = [...new Set(others.map(r => (data.students.find(x => x.id === r.studentId) || {}).name).filter(Boolean))];
   if (!famPending.length) return sepHtml + '<div class="empty">No pending fee requests.</div>';
@@ -13939,7 +13939,7 @@ async function applySettlePlan(plan, { date, reference, remarks }) {
       p_request_id: r.id, p_payment: patch, p_remainder: remainder
     });
     const updated = Array.isArray(savedRows) ? savedRows[0] : savedRows;
-    if (error) { failed.push(`${studentName(r.studentId)} · ${subjectName(r.subjectId)}: ${error.message}`); continue; }
+    if (error) { failed.push(`${studentName(r.studentId)} · ${subjectName(r.subjectId)}: settlement failed; the request remains Pending. ${error.message}`); continue; }
     if (!updated || updated.id !== r.id || updated.kind !== 'Payment' || !updated.paid_at) {
       failed.push(`Payment was not saved for ${studentName(r.studentId)} · ${subjectName(r.subjectId)}. The fee request is still pending; refresh and try again.`);
       continue;
@@ -13955,7 +13955,7 @@ async function applySettlePlan(plan, { date, reference, remarks }) {
   await loadStudentsAndSubscriptions();   // the database sets each payment's expiry date; fetch it
   if (plan.part || plan.lines.some(l => l.r.baseAmount != null)) {
     const e = await repriceFamilyRequests(plan.lines[0].r.studentId);
-    if (e) failed.push(e);
+    if (e) failed.push(`Payment saved, but family discount recalculation failed: ${e}`);
   }
   return failed;
 }
