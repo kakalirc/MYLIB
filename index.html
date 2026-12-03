@@ -11927,13 +11927,19 @@ async function deleteSelectedPendingRequests() {
   alert(msg);
 }
 const FEE_PAYMENT_VERIFY_MS = 5 * 60 * 1000;
+const dismissedFeeVerificationIds = new Set();
 function recentlyPaidFeeRequests() {
   const now = Date.now();
   return data.subscriptions.filter(s => {
-    if (s.kind !== 'Payment' || !s.paidAt) return false;
+    if (s.kind !== 'Payment' || !s.paidAt || dismissedFeeVerificationIds.has(s.id)) return false;
     const paidAt = Date.parse(s.paidAt);
     return Number.isFinite(paidAt) && paidAt <= now && now - paidAt < FEE_PAYMENT_VERIFY_MS;
-  }).sort((a, b) => Date.parse(b.paidAt) - Date.parse(a.paidAt));
+  }).sort((a, b) => (a.date || '').localeCompare(b.date || '') || Date.parse(a.paidAt) - Date.parse(b.paidAt));
+}
+function dismissRecentlyPaidFeeRequest(id) {
+  if (!id) return;
+  dismissedFeeVerificationIds.add(id);
+  render();
 }
 function feeSettlementErrorsHtml() {
   if (!feeSettlementErrors.length) return '';
@@ -11944,21 +11950,7 @@ function feeSettlementErrorsHtml() {
   </div>`;
 }
 function dismissFeeSettlementErrors() { feeSettlementErrors = []; render(); }
-function recentlyPaidFeeRequestsHtml() {
-  const rows = recentlyPaidFeeRequests();
-  if (!rows.length) return '';
-  return `<div style="margin:10px 0 16px;padding:12px;border:1px solid var(--forest);border-radius:8px;background:rgba(60,94,66,0.05)">
-    <div style="font-weight:700;margin-bottom:4px">Recently marked Paid — verification window</div>
-    <div class="hint" style="margin-bottom:8px">Check these records now. They remain here for 5 minutes after the database confirms payment, then disappear automatically. Paid history is not deleted.</div>
-    <div class="table-scroll"><table class="pending-fee-requests-table no-stack">
-      <tr><th>Student</th><th>Subject</th><th>Type</th><th>Classes paid</th><th>Amount</th><th>Paid at</th><th>Visible for</th></tr>
-      ${rows.map(r => {
-        const until = Date.parse(r.paidAt) + FEE_PAYMENT_VERIFY_MS;
-        return `<tr><td>${esc(studentNameWithCode(r.studentId))}</td><td>${esc(subjectName(r.subjectId))}</td><td>${esc(r.type)}</td><td>${r.classes}</td><td>${rupees(r.amountPaid)}</td><td>${esc(new Date(r.paidAt).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'}))}</td><td><b class="fee-verification-countdown" data-paid-until="${until}">${Math.max(0,Math.ceil((until-Date.now())/1000))}s</b></td></tr>`;
-      }).join('')}
-    </table></div>
-  </div>`;
-}
+function recentlyPaidFeeRequestsHtml() { return ''; }
 setInterval(function updateFeeVerificationWindow() {
   if (!isLoggedIn || currentRole !== 'Admin' || currentTab !== 'fees') return;
   const nodes = document.querySelectorAll('.fee-verification-countdown[data-paid-until]');
@@ -11973,17 +11965,18 @@ setInterval(function updateFeeVerificationWindow() {
 }, 1000);
 function pendingFeeRequestsByFamilyHtml() {
   const reqs = data.subscriptions.filter(s => s.kind === 'Request');
-  const verificationHtml = feeSettlementErrorsHtml() + recentlyPaidFeeRequestsHtml();
-  if (!reqs.length) { selectedPendingRequestIds.clear(); return verificationHtml + '<div class="empty">No pending fee requests.</div>'; }
+  const recentlyPaid = recentlyPaidFeeRequests();
+  const verificationHtml = feeSettlementErrorsHtml();
+  if (!reqs.length && !recentlyPaid.length) { selectedPendingRequestIds.clear(); return verificationHtml + '<div class="empty">No pending fee requests.</div>'; }
   // Drop stale selections for records that are no longer pending.
   const pendingIds = new Set(reqs.map(r => r.id));
   selectedPendingRequestIds = new Set([...selectedPendingRequestIds].filter(id => pendingIds.has(id)));
   const selectedCount = reqs.filter(r => selectedPendingRequestIds.has(r.id)).length;
   const allSelected = reqs.length > 0 && selectedCount === reqs.length;
   const fams = new Map();
-  reqs.forEach(r => { const k = familyKeyOf(r.studentId); if (!fams.has(k)) fams.set(k, r.studentId); });
+  [...reqs, ...recentlyPaid].forEach(r => { const k = familyKeyOf(r.studentId); if (!fams.has(k)) fams.set(k, r.studentId); });
   const list = [...fams.values()].map(sid => ({ sid, reqs: familyPendingRequests(sid) }))
-    .sort((a, b) => studentNameWithCode(a.reqs[0].studentId).localeCompare(studentNameWithCode(b.reqs[0].studentId)));
+    .sort((a, b) => studentNameWithCode((a.reqs[0] || familyMembers(a.sid)[0] || {}).studentId || (a.reqs[0] || familyMembers(a.sid)[0] || {}).id).localeCompare(studentNameWithCode((b.reqs[0] || familyMembers(b.sid)[0] || {}).studentId || (b.reqs[0] || familyMembers(b.sid)[0] || {}).id)));
   const grand = reqs.reduce((a, r) => a + (r.amountPaid || 0), 0);
   const calcFam = feeReqFormHost === 'calc' ? calcSavedFamilyKey() : null;   // its boxes are open under the Fee calculator
   return verificationHtml + familySkippedHtml() + (feeReminderMsg ? `<div class="hint" style="color:var(--brick)">${esc(feeReminderMsg)}</div>` : '') + `<div class="hint" style="margin-bottom:6px">${reqs.length} request${reqs.length === 1 ? '' : 's'} from ${list.length} famil${list.length === 1 ? 'y' : 'ies'} · ₹${grand.toFixed(2)} in total. Brothers and sisters (same parent login or parent mobile) are shown together with one message.</div>
@@ -11997,15 +11990,22 @@ function pendingFeeRequestsByFamilyHtml() {
       ${list.map(f => {
         const formsHere = !calcFam || familyKeyOf(f.sid) !== calcFam;
         const total = f.reqs.reduce((a, r) => a + (r.amountPaid || 0), 0);
-        const kids = [...new Set(f.reqs.map(r => r.studentId))];
+        const familyPaid = recentlyPaid.filter(r => familyKeyOf(r.studentId) === familyKeyOf(f.sid));
+        const kids = [...new Set([...f.reqs, ...familyPaid].map(r => r.studentId))];
         const phones = familyPhones(f.sid);
         const head = `<tr class="pending-fee-family-row" style="background:var(--soft)"><td colspan="9" style="white-space:normal">
           <b>${esc(familyParentName(f.sid))}</b> · ${esc(phones.join(', ') || '—')}${copyBtnHtml(phones[0])} · ${f.reqs.length} request${f.reqs.length === 1 ? '' : 's'} · <b>Family total ₹${total.toFixed(2)}</b>
           <span style="margin-left:6px">${f.reqs.some(r => isMonthlyAutoRequest(r) && !/classes changed by admin|amount set by admin/i.test(r.calcNote || '')) ? '<label style="display:inline-flex;align-items:center;gap:5px;margin-right:6px"><input type="checkbox" ' + (f.reqs.filter(r => isMonthlyAutoRequest(r) && !/classes changed by admin|amount set by admin/i.test(r.calcNote || '')).every(pendingIgnoreLeftValue) ? 'checked' : '') + ' onchange="stageFamilyIgnoreLeft(\'' + f.sid + '\',this.checked)">Ignore classes left</label>' : ''}<button class="btn-small" onclick="generateFeeMessageForRequest('${f.reqs[0].id}')">Message</button>${familyWaChips(f.sid, familyFeeMessage(f.sid))}${f.reqs.length > 1 ? `<button class="btn-small btn-primary" onclick="startMarkAllPaid('${f.sid}')">Mark all paid</button>` : ''}</span> ${familyReminderHtml(f.sid)}
         </td></tr>`;
         const rows = kids.map(kid => {
-          const mine = f.reqs.filter(r => r.studentId === kid);
+          const mine = [...f.reqs.filter(r => r.studentId === kid), ...familyPaid.filter(r => r.studentId === kid)]
+            .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.kind === 'Payment' ? Date.parse(a.paidAt || 0) : 0) - (b.kind === 'Payment' ? Date.parse(b.paidAt || 0) : 0));
           return mine.map(r => {
+            if (r.kind === 'Payment') {
+              const until = Date.parse(r.paidAt) + FEE_PAYMENT_VERIFY_MS;
+              const markedAt = new Date(r.paidAt).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+              return `<tr class="pending-fee-request-row fee-recently-paid-row" style="background:rgba(60,94,66,0.07)"><td data-label="Select"><span class="hint">—</span></td><td data-label="Student">${esc(studentNameWithCode(r.studentId))}</td><td data-label="Subject">${esc(subjectName(r.subjectId))}</td><td data-label="Type">${esc(r.type)}</td><td data-label="Classes paid">${r.classes}</td><td data-label="Classes remaining"><span class="hint">—</span></td><td data-label="Amount">${rupees(r.amountPaid)}</td><td data-label="Marked paid at"><b>${esc(markedAt)}</b></td><td data-label="Verification"><span style="color:var(--forest);font-weight:700">Recently Paid</span> · <b class="fee-verification-countdown" data-paid-until="${until}">${Math.max(0,Math.ceil((until-Date.now())/1000))}s</b><button class="icon-btn" title="Close verification row" aria-label="Close verification row" onclick="dismissRecentlyPaidFeeRequest('${r.id}')">✕</button></td></tr>`;
+            }
             const isEditing = editingRequestId === r.id;
             const subjectOptions = subjectsForStudent(r.studentId).map(s => `<option value="${s.id}" ${editRequestDraft.subjectId===s.id?'selected':''}>${esc(studentLabel(s))}</option>`).join('');
             const editPanel = isEditing && formsHere ? `<tr class="pending-fee-edit-row"><td colspan="9"><div style="margin:8px 0;padding:12px;border:1px solid var(--forest);border-radius:8px;background:rgba(60,94,66,0.06)"><div class="hint" style="margin-bottom:8px"><b>Edit pending fee request</b> — ${esc(studentNameWithCode(r.studentId))}</div>${editRequestMsg ? `<div class="hint" style="color:var(--brick)">${esc(editRequestMsg)}</div>` : ''}<div class="row-form" style="margin-bottom:0"><select onchange="editRequestDraftSet('subjectId', this.value)">${subjectOptions}</select><select onchange="editRequestDraftSet('type', this.value)">${TYPES.map(ty=>`<option value="${ty}" ${editRequestDraft.type===ty?'selected':''}>${ty}</option>`).join('')}</select><label>Classes <input type="number" id="editReqClasses_${r.id}" value="${editRequestDraft.classes}" min="0.5" step="0.5" style="width:80px" oninput="requestQuoteInput('edit','classes',this.value)"></label><label>Amount ₹ <input type="number" id="editReqAmount_${r.id}" value="${editRequestDraft.amountPaid}" min="0" step="any" style="width:100px" oninput="requestQuoteInput('edit','amount',this.value)"></label><label>Requested date <input type="date" id="editReqDate_${r.id}" value="${editRequestDraft.date}" onchange="editRequestDraft.date=this.value"></label><button class="btn-small btn-primary" onclick="saveRequestEdit('${r.id}')">Save</button><button class="btn-small" onclick="cancelEditRequest()">Cancel</button></div><div class="hint" id="editReqQuoteHint">${feeQuoteHintHtml(editRequestDraft, 'edit')}</div></div></td></tr>` : '';
