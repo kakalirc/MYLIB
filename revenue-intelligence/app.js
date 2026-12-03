@@ -258,18 +258,21 @@
       snapshots.set(m,totals());
     });
     const sessionRows=data.attendanceRows.map(r=>Object.assign({},r,{accrualRevenue:sessionValue.get(String(r.id))||0,unpricedUnits:sessionUnpriced.get(String(r.id))||0}));
-    const delivery=new Map();sessionRows.forEach(r=>{const m=monthOf(r.date),x=delivery.get(m)||{cost:0,missing:0};if(r.cost==null)x.missing+=r.count;else x.cost=round(x.cost+r.cost);delivery.set(m,x);});
-    const bonuses=new Map();(data.demoLogs||[]).filter(d=>d.status==='Converted').forEach(d=>{const m=monthOf(d.converted_at||d.date);if(m){const x=bonuses.get(m)||{amount:0,count:0};x.amount=round(x.amount+(Number(d.bonus_amount)||0));x.count++;bonuses.set(m,x);}});
-    const payroll=new Map();data.payroll.forEach(p=>{const m=monthOf(p.month),x=payroll.get(m)||{adjustment:0,paid:0,paidRows:0,missingPaid:0};x.adjustment=round(x.adjustment+(Number(p.adjustment)||0));if(p.paid&&p.paid_date&&p.paid_amount!=null){x.paid=round(x.paid+Number(p.paid_amount));x.paidRows++;}else if(p.paid)x.missingPaid++;payroll.set(m,x);});
-    const all=new Set([...snapshots.keys(),...monthly.keys(),...delivery.keys(),...bonuses.keys(),...payroll.keys()]);
+    const delivery=new Map();sessionRows.filter(r=>state.teacher==='all'||String(r.teacherId)===state.teacher).forEach(r=>{const m=monthOf(r.date),x=delivery.get(m)||{cost:0,missing:0};if(r.cost==null)x.missing+=r.count;else x.cost=round(x.cost+r.cost);delivery.set(m,x);});
+    const bonuses=new Map();(data.demoLogs||[]).filter(d=>d.status==='Converted'&&(state.teacher==='all'||String(d.teacher_id)===state.teacher)).forEach(d=>{const m=monthOf(d.converted_at||d.date);if(m){const x=bonuses.get(m)||{amount:0,count:0};x.amount=round(x.amount+(Number(d.bonus_amount)||0));x.count++;bonuses.set(m,x);}});
+    const payroll=new Map(),payments=new Map();data.payroll.filter(p=>state.teacher==='all'||String(p.teacher_id)===state.teacher).forEach(p=>{
+      const m=monthOf(p.month),x=payroll.get(m)||{adjustment:0};x.adjustment=round(x.adjustment+(Number(p.adjustment)||0));payroll.set(m,x);
+      if(p.paid&&p.paid_date){const pm=monthOf(p.paid_date),z=payments.get(pm)||{paid:0,paidRows:0,missingPaid:0};if(p.paid_amount!=null){z.paid=round(z.paid+Number(p.paid_amount));z.paidRows++;}else z.missingPaid++;payments.set(pm,z);}
+    });
+    const all=new Set([...snapshots.keys(),...monthly.keys(),...delivery.keys(),...bonuses.keys(),...payroll.keys(),...payments.keys()]);
     const months=[];let deferred=0,expiredPending=0,payable=0;
     Array.from(all).sort().forEach(m=>{
-      const opening=deferred,payableOpening=payable,x=monthly.get(m)||{},d=delivery.get(m)||{cost:0,missing:0},b=bonuses.get(m)||{amount:0,count:0},p=payroll.get(m)||{adjustment:0,paid:0,paidRows:0,missingPaid:0};
+      const opening=deferred,payableOpening=payable,x=monthly.get(m)||{},d=delivery.get(m)||{cost:0,missing:0},b=bonuses.get(m)||{amount:0,count:0},p=payroll.get(m)||{adjustment:0},paid=payments.get(m)||{paid:0,paidRows:0,missingPaid:0};
       const snap=snapshots.get(m);if(snap)deferred=snap.value;
       expiredPending=round(expiredPending+(x.expiredValue||0));
       const expense=round(d.cost+b.amount+p.adjustment);
-      payable=round(payable+expense-p.paid);
-      months.push({month:m,opening,earned:x.revenue||0,delivery:d.cost,missingTeacherRate:d.missing,demoBonus:b.amount,demoCount:b.count,adjustment:p.adjustment,teacherExpense:expense,contribution:round((x.revenue||0)-expense),closing:deferred,expiredPending,expiredAdded:x.expiredValue||0,expiredUnits:x.expiredUnits||0,payableOpening,payrollPaid:p.paid,paidRows:p.paidRows,missingPaid:p.missingPaid,closingPayable:payable,refundCash:x.refundCash||0,refundUnits:x.refundUnits||0,refundAdjustment:x.refundAdjustment||0,unpriced:x.unpriced||0,consumed:x.consumed||0,transferShort:x.transferShort||0,reconstructedValue:x.reconstructedValue||0,reconstructedUnits:x.reconstructedUnits||0});
+      payable=round(payable+expense-paid.paid);
+      months.push({month:m,opening,earned:x.revenue||0,delivery:d.cost,missingTeacherRate:d.missing,demoBonus:b.amount,demoCount:b.count,adjustment:p.adjustment,teacherExpense:expense,contribution:round((x.revenue||0)-expense),closing:deferred,expiredPending,expiredAdded:x.expiredValue||0,expiredUnits:x.expiredUnits||0,payableOpening,payrollPaid:paid.paid,paidRows:paid.paidRows,missingPaid:paid.missingPaid,closingPayable:payable,refundCash:x.refundCash||0,refundUnits:x.refundUnits||0,refundAdjustment:x.refundAdjustment||0,unpriced:x.unpriced||0,consumed:x.consumed||0,transferShort:x.transferShort||0,reconstructedValue:x.reconstructedValue||0,reconstructedUnits:x.reconstructedUnits||0});
     });
     for(let y=Number(state.from.slice(0,4)),mo=Number(state.from.slice(5,7));y<Number(state.to.slice(0,4))||(y===Number(state.to.slice(0,4))&&mo<=Number(state.to.slice(5,7)));){const m=String(y).padStart(4,'0')+'-'+String(mo).padStart(2,'0');if(!months.some(x=>x.month===m)){const p=months.filter(x=>x.month<m).slice(-1)[0];months.push({month:m,opening:p?p.closing:0,earned:0,delivery:0,missingTeacherRate:0,demoBonus:0,demoCount:0,adjustment:0,teacherExpense:0,contribution:0,closing:p?p.closing:0,expiredPending:p?p.expiredPending:0,payableOpening:p?p.closingPayable:0,payrollPaid:0,paidRows:0,missingPaid:0,closingPayable:p?p.closingPayable:0,refundCash:0,refundUnits:0,refundAdjustment:0,expiredAdded:0,expiredUnits:0,unpriced:0,consumed:0,transferShort:0,reconstructedValue:0,reconstructedUnits:0});}mo++;if(mo>12){mo=1;y++;}}
     months.sort((a,b)=>a.month.localeCompare(b.month));
