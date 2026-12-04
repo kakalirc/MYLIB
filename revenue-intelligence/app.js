@@ -386,7 +386,7 @@
   }
   function prepaidAttendanceByStudent(weeks){
     if(data.scheduleLoadError)return null;
-    const start=attendanceWindowStart(weeks),end=istToday(),byId=new Map(),byKey=new Map(),usedSessions=new Set();
+    const start=attendanceWindowStart(weeks),end=istToday(),byId=new Map(),byKey=new Map(),byStudent=new Map(),usedSessions=new Set();
     const key=(r)=>[r.student_id,r.teacher_id,r.subject_id,r.class_type,dateOf(r.date)].map(v=>String(v||'')).join('|');
     data.sessions.forEach(s=>{
       const id=String(s.id);byId.set(id,s);
