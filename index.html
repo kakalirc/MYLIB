@@ -827,6 +827,17 @@ if (location.hostname !== 'app.libeducation.com') {
   min-width:0; max-width:none; padding:10px 9px; vertical-align:top;
   white-space:normal; overflow-wrap:anywhere; word-break:normal; hyphens:none;
 }
+.pending-fee-requests-table th {
+  overflow-wrap:normal; word-break:normal; hyphens:none;
+}
+.pending-fee-requests-table th:first-child {
+  white-space:nowrap; overflow-wrap:normal;
+}
+.pending-fee-requests-table td:nth-child(9) .pending-request-calc-note,
+.pending-fee-requests-table td:nth-child(9) .pending-request-date {
+  display:block; width:100%; min-width:0; max-width:none;
+  white-space:normal; overflow-wrap:anywhere;
+}
 .pending-fee-family-summary-main,
 .pending-fee-family-summary-actions {
   min-width:0; overflow-wrap:anywhere;
@@ -837,15 +848,15 @@ if (location.hostname !== 'app.libeducation.com') {
   text-transform:uppercase; text-align:left; border-bottom:1px solid var(--line);
 }
 .pending-fee-requests-table td { border-bottom:1px solid var(--line); line-height:1.45; }
-.pending-fee-requests-table th:nth-child(1), .pending-fee-requests-table td:nth-child(1) { width:4%; }
-.pending-fee-requests-table th:nth-child(2), .pending-fee-requests-table td:nth-child(2) { width:15%; }
-.pending-fee-requests-table th:nth-child(3), .pending-fee-requests-table td:nth-child(3) { width:12%; }
-.pending-fee-requests-table th:nth-child(4), .pending-fee-requests-table td:nth-child(4) { width:8%; }
-.pending-fee-requests-table th:nth-child(5), .pending-fee-requests-table td:nth-child(5) { width:13%; }
-.pending-fee-requests-table th:nth-child(6), .pending-fee-requests-table td:nth-child(6) { width:10%; }
+.pending-fee-requests-table th:nth-child(1), .pending-fee-requests-table td:nth-child(1) { width:6%; }
+.pending-fee-requests-table th:nth-child(2), .pending-fee-requests-table td:nth-child(2) { width:13%; }
+.pending-fee-requests-table th:nth-child(3), .pending-fee-requests-table td:nth-child(3) { width:10%; }
+.pending-fee-requests-table th:nth-child(4), .pending-fee-requests-table td:nth-child(4) { width:7%; }
+.pending-fee-requests-table th:nth-child(5), .pending-fee-requests-table td:nth-child(5) { width:9%; }
+.pending-fee-requests-table th:nth-child(6), .pending-fee-requests-table td:nth-child(6) { width:8%; }
 .pending-fee-requests-table th:nth-child(7), .pending-fee-requests-table td:nth-child(7) { width:8%; }
-.pending-fee-requests-table th:nth-child(8), .pending-fee-requests-table td:nth-child(8) { width:11%; }
-.pending-fee-requests-table th:nth-child(9), .pending-fee-requests-table td:nth-child(9) { width:19%; }
+.pending-fee-requests-table th:nth-child(8), .pending-fee-requests-table td:nth-child(8) { width:10%; }
+.pending-fee-requests-table th:nth-child(9), .pending-fee-requests-table td:nth-child(9) { width:29%; }
 .pending-fee-requests-table th:first-child, .pending-fee-requests-table td:first-child { text-align:center; }
 .pending-fee-requests-table td:nth-child(7) { white-space:nowrap; font-variant-numeric:tabular-nums; }
 .pending-fee-requests-table td:nth-child(8) { font-variant-numeric:tabular-nums; }
@@ -8554,7 +8565,7 @@ function savedAtHtml(ts, onDate) {
   const day = d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   const time = d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true });
   const label = day === onDate ? time : d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }) + ', ' + time;
-  return `<div class="hint" style="white-space:nowrap" title="Saved ${day} ${esc(time)} (India time)">saved ${esc(label)}</div>`;
+  return `<div class="hint pending-request-date" style="white-space:normal;overflow-wrap:anywhere;min-width:0" title="Saved ${day} ${esc(time)} (India time)">saved ${esc(label)}</div>`;
 }
 function teacherRegisterEntries(teacherId, month) {
   return data.sessions
@@ -11542,7 +11553,7 @@ function feeQuoteHintHtml(d, which) {
   return differs ? `${sum} — you've entered your own amount. <button type="button" class="btn-small" onclick="useQuoteAmount('${which}')">Use ₹${q.amount.toFixed(2)}</button>` : sum;
 }
 // The saved working of an auto-raised fee request (SQL 59); stays on the row after it is marked paid.
-function calcNoteHtml(r) { return r && r.calcNote ? `<div class="hint" style="font-size:11px;white-space:normal;min-width:220px;max-width:360px">🧮 ${esc(r.calcNote).replace(/\n/g, '<br>')}</div>` : ''; }
+function calcNoteHtml(r) { return r && r.calcNote ? `<div class="hint pending-request-calc-note" style="font-size:11px;line-height:1.45;white-space:normal;overflow-wrap:anywhere;min-width:0;width:100%;max-width:none">🧮 ${esc(r.calcNote).replace(/\n/g, '<br>')}</div>` : ''; }
 function requestFormDraft(which) { return which === 'edit' ? editRequestDraft : which === 'pay' ? subDraft : requestDraft; }
 // Typing in Classes/Amount updates the draft and the hint in place (no full
 // render, so the cursor stays in the box).
