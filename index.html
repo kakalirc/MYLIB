@@ -4761,8 +4761,9 @@ function payrollBaseFigures(teacherId, month) {
   return { net: figures.netPayable };
 }
 
-// Positive historical differences remain owed. A later paid month settles them only to the extent
-// its recorded payment exceeds that month's own recalculated base + manual adjustment. Allocation is FIFO.
+// Reconcile historical payroll variances in FIFO order. Positive balances are owed to
+// the teacher; negative balances are overpayments to recover. Opposite balances offset
+// each other, and remaining recoveries are deducted from the next payroll.
 function payrollCarryForward(teacherId, targetMonth) {
   const records = data.teacherPayrollRecords.filter(r => r.teacherId === teacherId && r.paid && r.month < targetMonth)
     .slice().sort((a,b) => a.month.localeCompare(b.month));
@@ -4771,20 +4772,29 @@ function payrollCarryForward(teacherId, targetMonth) {
     if (record.paidAmount == null) return;
     const base = payrollBaseFigures(teacherId, record.month);
     if (!base) return;
-    const delta = Math.round((base.net - Number(record.paidAmount)) * 100) / 100;
-    if (delta > 0.005) pending.push({ month: record.month, remaining: delta });
-    else if (delta < -0.005) {
-      let surplus = -delta;
-      for (const item of pending) {
-        if (surplus <= 0.005) break;
-        const used = Math.min(item.remaining, surplus);
+    let delta = Math.round((base.net - Number(record.paidAmount)) * 100) / 100;
+    if (Math.abs(delta) <= 0.005) return;
+    // Later underpayments offset the oldest overpayments; later overpayments offset
+    // the oldest unpaid entitlements. Any residual remains as a signed balance.
+    for (const item of pending) {
+      if (Math.abs(delta) <= 0.005) break;
+      if (delta > 0.005 && item.remaining < -0.005) {
+        const used = Math.min(delta, -item.remaining);
+        item.remaining = Math.round((item.remaining + used) * 100) / 100;
+        delta = Math.round((delta - used) * 100) / 100;
+      } else if (delta < -0.005 && item.remaining > 0.005) {
+        const used = Math.min(-delta, item.remaining);
         item.remaining = Math.round((item.remaining - used) * 100) / 100;
-        surplus = Math.round((surplus - used) * 100) / 100;
+        delta = Math.round((delta + used) * 100) / 100;
       }
     }
+    if (Math.abs(delta) > 0.005) pending.push({ month: record.month, remaining: delta });
   });
-  return { amount: Math.round(pending.reduce((sum,x)=>sum+x.remaining,0)*100)/100,
-    items: pending.filter(x=>x.remaining>0.005).map(x=>({month:x.month,amount:x.remaining})) };
+  const items = pending.filter(x => Math.abs(x.remaining) > 0.005).map(x => ({
+    month: x.month, amount: Math.abs(x.remaining),
+    type: x.remaining > 0 ? 'additional_payable' : 'overpayment_recovery'
+  }));
+  return { amount: Math.round(pending.reduce((sum,x)=>sum+x.remaining,0)*100)/100, items };
 }
 
 function salarySlipFigures(teacherId, month, includeCarryForward = true) {
@@ -4811,11 +4821,19 @@ function salarySlipFigures(teacherId, month, includeCarryForward = true) {
   const grossPay = basePay + demoBonus;
   const adjustment = pr ? pr.adjustment : 0;
   const carry = includeCarryForward ? payrollCarryForward(teacherId, month) : { amount: 0, items: [] };
+  const preCarryPayable = grossPay + adjustment;
+  // Do not recover more than the current month's positive earnings. Any excess
+  // recovery remains outstanding and is recalculated for the following payroll.
+  const appliedCarry = carry.amount < 0
+    ? Math.max(carry.amount, -Math.max(0, preCarryPayable))
+    : carry.amount;
+  const carryRemainder = Math.round((carry.amount - appliedCarry) * 100) / 100;
   return {
     teacher, month, lines, unrated, demoLines, demoBonus, basePay, grossPay, adjustment,
     adjNote: pr ? (pr.adjustmentNote || '') : '',
-    carryForward: carry.amount, carryForwardItems: carry.items,
-    netPayable: grossPay + adjustment + carry.amount,
+    carryForward: appliedCarry, carryForwardOutstanding: carry.amount, carryForwardRemainder: carryRemainder,
+    carryForwardItems: carry.items,
+    netPayable: Math.max(0, preCarryPayable + appliedCarry),
     paid: pr ? pr.paid : false, paidDate: pr ? pr.paidDate : '', paidRef: pr ? pr.paidReference : '',
     paidAmount: pr && pr.paid && pr.paidAmount != null ? pr.paidAmount : null
   };
@@ -4895,7 +4913,8 @@ function salarySlipSheetHtml(f) {
         ${!f.lines.length && !f.demoLines.length ? `<tr><td colspan="3" style="color:#999">No paid classes this month.</td></tr>` : ''}
         ${(f.lines.length > 1 || f.demoBonus > 0) ? `<tr class="sep"><td colspan="3"></td></tr><tr><th colspan="2">Gross earnings</th><td class="r">${money(f.grossPay)}</td></tr>` : ''}
         ${f.adjustment !== 0 ? `<tr><th colspan="2" class="${f.adjustment > 0 ? 'pos' : 'neg'}">${f.adjustment > 0 ? 'Bonus / addition' : 'Deduction'}${f.adjNote ? ' — ' + e(f.adjNote) : ''}</th><td class="r ${f.adjustment > 0 ? 'pos' : 'neg'}">${f.adjustment > 0 ? '+' : '−'}${money(Math.abs(f.adjustment))}</td></tr>` : ''}
-        ${f.carryForward > 0.005 ? `<tr><th colspan="2" class="pos">Prior-month attendance adjustment${f.carryForwardItems.length ? ' — ' + f.carryForwardItems.map(x => e(x.month)).join(', ') : ''}</th><td class="r pos">+${money(f.carryForward)}</td></tr>` : ''}
+        ${Math.abs(f.carryForward) > 0.005 ? `<tr><th colspan="2" class="${f.carryForward > 0 ? 'pos' : 'neg'}">${f.carryForward > 0 ? 'Prior-month attendance adjustment — additional payable' : 'Prior-month attendance adjustment — overpayment recovery'}${f.carryForwardItems.length ? ' · ' + f.carryForwardItems.map(x => e(x.month)).join(', ') : ''}</th><td class="r ${f.carryForward > 0 ? 'pos' : 'neg'}">${f.carryForward > 0 ? '+' : '−'}${money(Math.abs(f.carryForward))}</td></tr>` : ''}
+        ${f.carryForwardItems.length ? `<tr><td colspan="3" style="font-size:11px;color:#666;padding-top:4px">Remarks: ${f.carryForwardItems.map(x => e(x.month)).join(', ')} attendance correction — ${f.carryForwardOutstanding < 0 ? 'overpayment identified ' + money(Math.abs(f.carryForwardOutstanding)) + '; recovered in this payroll ' + money(Math.abs(f.carryForward)) + (f.carryForwardRemainder < -0.005 ? '; remaining ' + money(Math.abs(f.carryForwardRemainder)) + ' will be carried into the next payroll' : '') : 'additional salary payable ' + money(f.carryForwardOutstanding) + ' included in this payroll'}</td></tr>` : ''}
         <tr class="sep"><td colspan="3"></td></tr>
         <tr class="total-row"><th colspan="2">Net Payable</th><td class="r">${money(f.netPayable)}</td></tr>
       </table>

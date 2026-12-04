@@ -255,8 +255,13 @@ function renderReports(only) {
       r.paidReference = pr ? pr.paidReference : '';
       r.paidAmount = pr && pr.paid && pr.paidAmount != null ? pr.paidAmount : null;
       const carry = payrollCarryForward(r.t.id, payrollMonth);
-      r.carryForward = carry.amount; r.carryForwardItems = carry.items;
-      r.net = r.pay + r.adjustment + r.carryForward;
+      const preCarryPayable = r.pay + r.adjustment;
+      // Recover no more than this month's positive earnings; carry any balance forward.
+      r.carryForward = carry.amount < 0 ? Math.max(carry.amount, -Math.max(0, preCarryPayable)) : carry.amount;
+      r.carryForwardOutstanding = carry.amount;
+      r.carryForwardRemainder = Math.round((carry.amount - r.carryForward) * 100) / 100;
+      r.carryForwardItems = carry.items;
+      r.net = Math.max(0, preCarryPayable + r.carryForward);
     } else {
       r.demoLines = []; r.bonus = 0; r.adjustment = 0; r.adjustmentNote = ''; r.paid = false; r.paidDate = ''; r.paidReference = ''; r.net = r.pay;
     }
@@ -352,7 +357,8 @@ function renderReports(only) {
             oninput="(function(el){if(!payrollAdjDraft['${tid}'])payrollAdjDraft['${tid}']={};payrollAdjDraft['${tid}'].note=el.value;})(this)"
             onblur="savePayrollAdjustment('${tid}')">
           ${r.adjustment !== 0 ? `<span style="font-size:11px;color:${r.adjustment<0?'var(--brick)':'var(--forest)'}">${r.adjustment>0?'+':''}₹${r.adjustment.toFixed(2)}${r.adjustmentNote?' — '+esc(r.adjustmentNote):''}</span>` : ''}
-          ${r.carryForward > 0.005 ? `<span style="font-size:11px;color:var(--forest)">Prior-month attendance adjustment: +₹${r.carryForward.toFixed(2)}${r.carryForwardItems.length ? ' ('+r.carryForwardItems.map(x=>x.month).join(', ')+')' : ''}</span>` : ''}
+          ${Math.abs(r.carryForward) > 0.005 ? `<span style="font-size:11px;color:${r.carryForward > 0 ? 'var(--forest)' : 'var(--brick)'}">${r.carryForward > 0 ? 'Prior-month attendance adjustment — additional payable: +₹' : 'Prior-month attendance adjustment — overpayment recovery: −₹'}${Math.abs(r.carryForward).toFixed(2)}${r.carryForwardItems.length ? ' ('+r.carryForwardItems.map(x=>x.month).join(', ')+')' : ''}</span>` : ''}
+          ${r.carryForwardItems.length ? `<span style="font-size:11px;color:var(--hint)">Remarks: ${r.carryForwardItems.map(x=>x.month).join(', ')} attendance correction — ${r.carryForwardOutstanding < 0 ? 'overpayment identified ₹'+Math.abs(r.carryForwardOutstanding).toFixed(2)+'; recovered this payroll ₹'+Math.abs(r.carryForward).toFixed(2)+(r.carryForwardRemainder < -0.005 ? '; remaining ₹'+Math.abs(r.carryForwardRemainder).toFixed(2)+' carried forward' : '') : 'additional salary ₹'+r.carryForwardOutstanding.toFixed(2)+' included in this payroll'}</span>` : ''}
         </div>`;
         const statusHtml = r.paid
           ? `<div style="display:flex;flex-direction:column;gap:3px">
