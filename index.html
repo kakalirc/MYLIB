@@ -687,7 +687,9 @@ if (location.hostname !== 'app.libeducation.com') {
   .pending-request-actions { gap: 4px; flex-wrap: wrap; }
   .pending-request-actions .btn-small { padding: 4px 7px; font-size: 11.5px; }
 }
-@media (max-width: 600px) {
+@media (max-width: 1024px) {
+  /* At laptop/tablet widths, switch to the labelled two-column card layout.
+     Nine compressed table columns are not readable without horizontal scrolling. */
   .pending-fee-requests-scroll { overflow: visible; }
   .pending-fee-requests-table,
   .pending-fee-requests-table tbody {
