@@ -4373,8 +4373,8 @@ async function loadExpenses() {
 async function loadDemoLogs() {
   if (currentRole !== 'Admin' && currentRole !== 'Teacher') { data.demoLogs = []; return; }
   const cols = currentRole === 'Admin'
-    ? 'id,teacher_id,date,demo_time,converted_at,subject_id,board,student_name,parent_mobile,notes,linked_student_id,status,bonus_amount,bonus_paid,created_at'
-    : 'id,teacher_id,date,demo_time,converted_at,subject_id,board,student_name,status,bonus_amount,bonus_paid,created_at';
+    ? 'id,teacher_id,date,demo_time,converted_at,subject_id,board,student_name,parent_mobile,notes,linked_student_id,status,bonus_amount,created_at'
+    : 'id,teacher_id,date,demo_time,converted_at,subject_id,board,student_name,status,bonus_amount,created_at';
   // SQL 64 adds the Done/Lost columns; without it, load the old columns and hide the Done/Lost buttons.
   const outcomeCols = currentRole === 'Admin' ? ',done_at,done_note,lost_at,lost_reason,lost_note' : ',done_at,done_note';
   let { data: rows, error } = await sb.from('demo_logs').select(cols + outcomeCols).order('date', { ascending: false }).order('created_at', { ascending: false });
@@ -4386,7 +4386,7 @@ async function loadDemoLogs() {
       board: r.board || '', studentName: r.student_name || '',
       parentMobile: r.parent_mobile || '', notes: r.notes || '',
       linkedStudentId: r.linked_student_id || '', status: r.status || 'Pending',
-      demoTime: r.demo_time || '', convertedAt: r.converted_at || '', bonusAmount: r.bonus_amount == null ? 100 : Number(r.bonus_amount), bonusPaid: !!r.bonus_paid,
+      demoTime: r.demo_time || '', convertedAt: r.converted_at || '', bonusAmount: r.bonus_amount == null ? 100 : Number(r.bonus_amount),
       doneAt: r.done_at || '', doneNote: r.done_note || '', lostAt: r.lost_at || '', lostReason: r.lost_reason || '', lostNote: r.lost_note || '',
       createdAt: r.created_at || ''
     }));
@@ -5273,7 +5273,6 @@ async function addDemoLog() {
     demo_time: demoLogDraft.demoTime.trim() || null,
     status: 'Pending',
     bonus_amount: 100,
-    bonus_paid: false
   };
   const { data: inserted, error } = await sb.from('demo_logs').insert(row).select().single();
   if (error) { demoLogMsg = 'Error: ' + error.message; render(); return; }
@@ -5282,7 +5281,7 @@ async function addDemoLog() {
     subjectId: inserted.subject_id || '', board: inserted.board || '',
     studentName: inserted.student_name || '', parentMobile: inserted.parent_mobile || '',
     notes: inserted.notes || '', demoTime: inserted.demo_time || '', linkedStudentId: '', status: 'Pending',
-    bonusAmount: 100, bonusPaid: false, createdAt: inserted.created_at || ''
+    bonusAmount: 100, createdAt: inserted.created_at || ''
   });
   // If this demo log was triggered from a Wix booking, mark the booking Scheduled
   if (wixBookingFromId) {
@@ -5622,13 +5621,6 @@ async function teacherMarkDemoDone(id) {
   demoMsgTeacher = 'Marked done. Thank you!';
   trackUse('demo_done');
   render();
-}
-async function markDemoBonusPaid(id) {
-  const { error } = await sb.from('demo_logs').update({ bonus_paid: true }).eq('id', id);
-  if (error) { demoLogMsg = 'Error: ' + error.message; render(); return; }
-  const dl = data.demoLogs.find(d => d.id === id);
-  if (dl) dl.bonusPaid = true;
-  demoLogMsg = 'Bonus marked paid.'; render();
 }
 
 // ---- Wix Booking Actions ----
@@ -18866,7 +18858,7 @@ function renderWixBookings() {
               : d.status==='Lost'
                 ? [editBtn, btn('↩ Reopen', 'reopenDemoLost'), btn('Delete', 'deleteDemoLog', 'color:var(--brick)')]
               : d.status==='Converted'
-                ? [editBtn, !d.bonusPaid && oc ? btn('↩ Undo convert', 'undoDemoConvert') : '']
+                ? [editBtn, oc ? btn('↩ Undo convert', 'undoDemoConvert') : '']
                 : [editBtn, btn('Delete', 'deleteDemoLog', 'color:var(--brick)')]).filter(Boolean).join(' ')
               + msgBtns;
             if (editingDemoId === d.id) {
