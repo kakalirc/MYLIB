@@ -11,34 +11,53 @@ function demoBonusReportRows() {
       || teacherName(a.teacherId).localeCompare(teacherName(b.teacherId))
       || (a.studentName || '').localeCompare(b.studentName || ''));
 }
+function demoBonusReportPayroll(demo) {
+  const month = (demo.convertedAt || demo.date || '').slice(0, 7);
+  const record = payrollRecord(demo.teacherId, month);
+  return { month, record, paid: !!(record && record.paid) };
+}
 function demoBonusReportHtml() {
   const rows = demoBonusReportRows();
   const total = rows.reduce((sum,d) => sum + (Number(d.bonusAmount)||0), 0);
-  const paid = rows.filter(demoBonusIsPaid).reduce((sum,d) => sum + (Number(d.bonusAmount)||0), 0);
-  const pending = total - paid;
-  const body = rows.map(d => `<tr>
-    <td>${esc(d.convertedAt || d.date || '—')}</td><td>${esc(d.date || '—')}</td>
-    <td>${esc(teacherName(d.teacherId))}</td><td>${esc(d.studentName || '—')}</td>
-    <td>${esc(subjectName(d.subjectId) || '—')}</td><td style="text-align:right">₹${(Number(d.bonusAmount)||0).toLocaleString('en-IN')}</td>
-    <td><span class="tag" style="background:${demoBonusIsPaid(d)?'var(--forest)':'var(--brick)'};color:#fff">${demoBonusIsPaid(d)?'Paid':'Pending'}</span></td>
-  </tr>`).join('');
+  // Every Converted demo bonus is automatically included in the teacher's payroll
+  // calculation (same rule used by salarySlipFigures and the Teacher Payroll report).
+  const included = total;
+  const paid = rows.filter(d => demoBonusReportPayroll(d).paid).reduce((sum,d) => sum + (Number(d.bonusAmount)||0), 0);
+  const awaitingPayment = total - paid;
+  const body = rows.map(d => {
+    const payroll = demoBonusReportPayroll(d);
+    return `<tr>
+      <td>${esc(d.convertedAt || d.date || '—')}</td><td>${esc(payroll.month || '—')}</td><td>${esc(d.date || '—')}</td>
+      <td>${esc(teacherName(d.teacherId))}</td><td>${esc(d.studentName || '—')}</td>
+      <td>${esc(subjectName(d.subjectId) || '—')}</td><td style="text-align:right">₹${(Number(d.bonusAmount)||0).toLocaleString('en-IN')}</td>
+      <td><span class="tag" style="background:var(--forest);color:#fff">Included</span></td>
+      <td><span class="tag" style="background:${payroll.paid?'var(--forest)':'var(--brick)'};color:#fff">${payroll.paid?'Payroll paid':'Payroll not marked paid'}</span></td>
+    </tr>`;
+  }).join('');
   return `<div class="row-form" style="gap:14px;margin:10px 0">
     <b>Conversions: ${rows.length}</b><b>Total bonus: ₹${total.toLocaleString('en-IN')}</b>
-    <b>Paid: ₹${paid.toLocaleString('en-IN')}</b><b>Pending: ₹${pending.toLocaleString('en-IN')}</b>
+    <b>Included in payroll: ₹${included.toLocaleString('en-IN')}</b>
+    <b>Covered by paid payroll: ₹${paid.toLocaleString('en-IN')}</b>
+    <b>Payroll not yet marked paid: ₹${awaitingPayment.toLocaleString('en-IN')}</b>
   </div>
-  <div class="table-scroll"><table><tr><th>Conversion date</th><th>Demo date</th><th>Teacher</th><th>Student</th><th>Subject</th><th>Bonus</th><th>Payroll status</th></tr>
-  ${body || '<tr><td colspan="7" class="empty">No converted demos for this selection.</td></tr>'}
-  <tr class="total"><td colspan="5">TOTAL</td><td style="text-align:right">₹${total.toLocaleString('en-IN')}</td><td>${paid.toLocaleString('en-IN')} paid · ${pending.toLocaleString('en-IN')} pending</td></tr></table></div>`;
+  <div class="table-scroll"><table><tr><th>Conversion date</th><th>Payroll month</th><th>Demo date</th><th>Teacher</th><th>Student</th><th>Subject</th><th>Bonus</th><th>Payroll inclusion</th><th>Salary payment status</th></tr>
+  ${body || '<tr><td colspan="9" class="empty">No converted demos for this selection.</td></tr>'}
+  <tr class="total"><td colspan="6">TOTAL</td><td style="text-align:right">₹${total.toLocaleString('en-IN')}</td><td>₹${included.toLocaleString('en-IN')} included</td><td>₹${paid.toLocaleString('en-IN')} paid · ₹${awaitingPayment.toLocaleString('en-IN')} not yet paid</td></tr></table></div>`;
 }
 function exportDemoBonusReport() {
-  const rows = demoBonusReportRows().map(d => ({
-    Conversion_Date: d.convertedAt || d.date || '', Demo_Date: d.date || '',
-    Teacher: teacherName(d.teacherId), Student: d.studentName || '',
-    Subject: subjectName(d.subjectId) || '', Board: d.board || '',
-    Bonus_Amount: Number(d.bonusAmount)||0, Payroll_Status: demoBonusIsPaid(d) ? 'Paid' : 'Pending'
-  }));
+  const rows = demoBonusReportRows().map(d => {
+    const payroll = demoBonusReportPayroll(d);
+    return {
+      Conversion_Date: d.convertedAt || d.date || '', Payroll_Month: payroll.month, Demo_Date: d.date || '',
+      Teacher: teacherName(d.teacherId), Student: d.studentName || '',
+      Subject: subjectName(d.subjectId) || '', Board: d.board || '',
+      Bonus_Amount: Number(d.bonusAmount)||0, Payroll_Inclusion: 'Included',
+      Salary_Payment_Status: payroll.paid ? 'Payroll paid' : 'Payroll not marked paid'
+    };
+  });
   const total = rows.reduce((a,r)=>a+r.Bonus_Amount,0);
-  rows.push({Conversion_Date:'',Demo_Date:'',Teacher:'TOTAL',Student:'',Subject:'',Board:'',Bonus_Amount:total,Payroll_Status:''});
+  const paid = rows.filter(r=>r.Salary_Payment_Status==='Payroll paid').reduce((a,r)=>a+r.Bonus_Amount,0);
+  rows.push({Conversion_Date:'',Payroll_Month:'',Demo_Date:'',Teacher:'TOTAL',Student:'',Subject:'',Board:'',Bonus_Amount:total,Payroll_Inclusion:'Included: '+total,Salary_Payment_Status:'Paid: '+paid+'; Not yet paid: '+(total-paid)});
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length ? rows : [{Teacher:'No converted demos'}]), 'Demo Bonuses');
   XLSX.writeFile(wb, 'demo-bonus-report-' + demoBonusReportMonth + '.xlsx');
