@@ -5242,13 +5242,13 @@ function printCertificate(studentId) {
   loadStudentPhotoOnDemand(studentId).then(() => { _open(); });
 }
 
-// Payroll is marked paid per teacher/month. Treat converted demos in that paid payroll month as paid,
-// even when the legacy per-demo bonus_paid flag was never updated.
+// Demo bonuses are paid through the teacher's monthly payroll.
+// The teacher/month payroll record is the sole source of truth for payment status;
+// the legacy per-demo bonus_paid column is intentionally ignored.
 function demoBonusIsPaid(demo) {
   if (!demo) return false;
-  if (demo.bonusPaid) return true;
   const month = (demo.convertedAt || demo.date || '').slice(0, 7);
-  if (!demo.teacherId || !/^\d{4}-\d{2}$/.test(month)) return false;
+  if (!demo.teacherId || !/^\\d{4}-\\d{2}$/.test(month)) return false;
   const payroll = payrollRecord(demo.teacherId, month);
   return !!(payroll && payroll.paid);
 }
