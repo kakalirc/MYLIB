@@ -7892,8 +7892,9 @@ function studentMaintenanceLink(id, label) {
   // Student Maintenance is an Admin-only destination. Keep names plain in Teacher, Student and Parent logins.
   if (currentRole !== 'Admin') return esc(label || studentNameWithCode(id) || '—');
   const student = data.students.find(s => String(s.id) === String(id));
-  if (!student) return esc(label || '—');
-  return '<button type="button" data-student-id="'+escAttr(student.id)+'" style="border:0;background:none;padding:0;color:var(--forest);text-decoration:underline;text-underline-offset:2px;cursor:pointer;font:inherit" onclick="openStudentFromReport(this.dataset.studentId, \'Student list\')">'+esc(label || studentLabel(student))+'</button>';
+  // Keep the link active even when the parent cache is missing; openStudentFromReport fetches the authoritative row.
+  const displayLabel = label || (student ? studentLabel(student) : 'Student');
+  return '<button type="button" data-student-id="'+escAttr(id)+'" style="border:0;background:none;padding:0;color:var(--forest);text-decoration:underline;text-underline-offset:2px;cursor:pointer;font:inherit" onclick="openStudentFromReport(this.dataset.studentId, \'Student list\')">'+esc(displayLabel)+'</button>';
 }
 
 // ---------- dropdown search (name, ID, parent name, or mobile number) ----------
@@ -12445,7 +12446,7 @@ function trialRunDemandHtml() {
     <tr><th>Student</th><th>Subject</th><th>Type</th><th>Existing monthly record</th><th>Classes left / owed</th><th>Expected</th><th>Calculated classes / package</th><th>Simulated amount</th><th>Review flag</th></tr>
     ${rows.map(r => `<tr><td>${studentMaintenanceLink(r.student.id)}</td><td>${esc(r.subj.name)}${demandPreviewFrequencyWarning(r)?'<div style="display:inline-block;margin-top:3px;padding:2px 5px;border-radius:4px;background:#ffe08a;color:#5b4300;font-size:10px;font-weight:700">⚠ SAVED FREQUENCY NOT USED</div>':''}</td><td>${r.ty}</td><td>${esc(statusText(r))}</td><td>${r.left < 0 ? `${-r.left} owed` : r.left}</td><td>${r.expectedDisplay === null ? 'Review' : r.expectedDisplay}</td><td>${r.classes}</td><td>${rupees(r.amount)}</td><td>${r.trialReview ? `<span style="color:var(--brick)">${esc(r.trialReview)}</span>` : '—'}</td></tr>`).join('')}
   </table></div>` : '<div class="empty">No fee requests were calculated for eligible student/subject/type combinations.</div>';
-  const skippedHtml = skipped.length ? `<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">Not calculated / review required (${skipped.length})</summary><div class="table-scroll" style="margin-top:8px"><table><tr><th>Student</th><th>Subject</th><th>Type</th><th>Existing monthly record</th><th>Reason</th></tr>${skipped.map(r => `<tr><td>${esc(studentLabel(r.student))}</td><td>${esc(r.subj.name)}</td><td>${r.ty}</td><td>${r.existingPaid ? `Payment (${r.existingPaid})` : r.existingPending ? `Pending (${r.existingPending})` : '—'}</td><td>${esc(r.reason)}</td></tr>`).join('')}</table></div></details>` : '';
+  const skippedHtml = skipped.length ? `<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">Not calculated / review required (${skipped.length})</summary><div class="table-scroll" style="margin-top:8px"><table><tr><th>Student</th><th>Subject</th><th>Type</th><th>Existing monthly record</th><th>Reason</th></tr>${skipped.map(r => `<tr><td>${studentMaintenanceLink(r.student.id, studentLabel(r.student))}</td><td>${esc(r.subj.name)}</td><td>${r.ty}</td><td>${r.existingPaid ? `Payment (${r.existingPaid})` : r.existingPending ? `Pending (${r.existingPending})` : '—'}</td><td>${esc(r.reason)}</td></tr>`).join('')}</table></div></details>` : '';
   return `<div class="card" style="margin-top:12px;border:1px solid var(--gold)">
     <h3 style="margin:0 0 6px">Trial Run — Simulation Results</h3>
     <div class="hint">${esc(demandTrialMsg)} ${demandTrialRunAt ? `Run at ${esc(demandTrialRunAt)}.` : ''}</div>
@@ -15700,7 +15701,7 @@ function centreStudents() {
 }
 function centreStudentRow(s) {
   const g = (grades || []).find(x => x.id === s.gradeId);
-  return { student: studentLabel(s), grade: g ? g.name : '', parent: s.parentName || '', mobile: s.mobileNumber || '',
+  return { studentId: s.id, student: studentLabel(s), grade: g ? g.name : '', parent: s.parentName || '', mobile: s.mobileNumber || '' ,
     subjects: subjectsForStudent(s.id).map(x => x.name).join(', ') };
 }
 function centreStudentsCardHtml() {
@@ -15709,7 +15710,7 @@ function centreStudentsCardHtml() {
     <input type="text" placeholder="Search by name, ID, parent, mobile or subject…" oninput="filterCentreStudents(this.value)" style="width:260px;margin-bottom:8px">
     <div class="table-scroll"><table id="centreStudentsTable">
       <tr><th>Student</th><th>Grade</th><th>Parent</th><th>Mobile</th><th>Subjects</th></tr>
-      ${rows.map(r => `<tr data-search="${esc([r.student, r.grade, r.parent, r.mobile, r.subjects].join(' ').toLowerCase())}"><td>${esc(r.student)}</td><td>${esc(r.grade) || '—'}</td><td>${esc(r.parent) || '—'}</td><td>${esc(r.mobile) || '—'}</td><td>${esc(r.subjects) || '—'}</td></tr>`).join('')}
+      ${rows.map(r => `<tr data-search="${esc([r.student, r.grade, r.parent, r.mobile, r.subjects].join(' ').toLowerCase())}"><td>${studentMaintenanceLink(r.studentId, r.student)}</td><td>${esc(r.grade) || '—'}</td><td>${esc(r.parent) || '—'}</td><td>${esc(r.mobile) || '—'}</td><td>${esc(r.subjects) || '—'}</td></tr>`).join('')}
     </table></div>
     <div class="row-form" style="margin-top:12px"><button class="btn-gold" onclick="exportCentreStudents()">Export to Excel</button></div>`
     : '<div class="empty">No active students have Mode set to Offline.</div>';
@@ -17315,7 +17316,7 @@ function renderLog() {
           const ed = editSessionDraft;
           return `<tr>
             ${dateCell(s)}
-            <td>${esc(studentName(s.studentId))}</td>
+            <td>${studentMaintenanceLink(s.studentId, studentName(s.studentId))}</td>
             <td>${esc(subjectName(s.subjectId))}</td>
             <td colspan="6">
               ${editSessionMsg ? `<div class="hint" style="color:var(--brick)">${esc(editSessionMsg)}</div>` : ''}
@@ -17341,7 +17342,7 @@ function renderLog() {
         return `
         <tr>
           ${dateCell(s)}
-          <td>${esc(studentName(s.studentId))}</td>
+          <td>${studentMaintenanceLink(s.studentId, studentName(s.studentId))}</td>
           <td>${esc(subjectName(s.subjectId))}</td>
           <td>${s.classType}</td>
           <td>${s.mode}</td>
@@ -17809,7 +17810,7 @@ function renderFees() {
     <div class="table-scroll"><table>
       <tr><th>Student</th><th>Subject</th><th>Type</th><th>Classes</th><th>Amount</th><th>Date</th><th>Status</th><th>Used</th><th>Expired</th><th>Remaining</th><th>Reference &amp; Remarks</th></tr>
       ${allPaymentsFiltered.map(r=>`
-        <tr${r.status==='Refund'?' style="color:var(--brick)"':''}><td>${esc(r.studentName)}</td><td>${esc(r.subjectName)}</td><td>${r.type}</td><td>${r.classes}</td><td>${(r.amountPaid||0).toFixed(2)}</td>
+        <tr${r.status==='Refund'?' style="color:var(--brick)"':''}><td>${studentMaintenanceLink(r.studentId, r.studentName)}</td><td>${esc(r.subjectName)}</td><td>${r.type}</td><td>${r.classes}</td><td>${(r.amountPaid||0).toFixed(2)}</td>
           <td>${r.date||'—'}${savedAtHtml(r.createdAt, r.date)}</td><td>${subscriptionStatusCellHtml(r)}</td><td>${r.status==='Refund'?'—':r.usedHere}</td><td>${r.status==='Refund'||!r.expiredClasses?'—':`<span style="color:var(--brick)">${r.expiredClasses}</span>`}</td><td>${r.status==='Refund'?'—':studentPoolRemainingForSubject(r.studentId, r.subjectId, r.type)}</td><td>${r.paymentReference?esc(r.paymentReference):'<span class="hint">—</span>'}${r.paymentRemarks?`<div class="hint">${esc(r.paymentRemarks)}</div>`:''}${calcNoteHtml(r)}</td></tr>`).join('')}
     </table></div>` : (allPaymentsStudentFilter==='' ? '<div class="empty">Pick a student above to see their subscription payments.</div>' : `<div class="empty">No matching subscription payments.</div>`);
   const allPaymentsStudentOptions = `
@@ -17915,7 +17916,7 @@ function renderFees() {
                 <div class="hint" style="margin-top:10px;cursor:pointer;user-select:none" onclick="demandShowSkipped=!demandShowSkipped;render()">${demandShowSkipped?'▼':'▶'} Not raised: ${demandSkippedRows.length}${demandNeverPaid?` · plus ${demandNeverPaid} subject/type${demandNeverPaid===1?'':'s'} never paid (see Students needing renewal)`:''}</div>
                 ${demandShowSkipped&&demandSkippedRows.length?`<div class="table-scroll"><table>
                   <tr><th>Student</th><th>Subject</th><th>Type</th><th>Reason</th><th>Ignore classes left</th></tr>
-                  ${demandSkippedRows.map(r=>`<tr><td>${esc(studentLabel(r.student))}</td><td>${esc(r.subj.name)}</td><td>${r.ty}</td><td><span class="hint">${esc(r.reason)}</span></td><td>${r.canIgnoreLeft?demandIgnoreTickHtml([demandKey(r)],'Raise anyway'):''}</td></tr>`).join('')}
+                  ${demandSkippedRows.map(r=>`<tr><td>${studentMaintenanceLink(r.student.id, studentLabel(r.student))}</td><td>${esc(r.subj.name)}</td><td>${r.ty}</td><td><span class="hint">${esc(r.reason)}</span></td><td>${r.canIgnoreLeft?demandIgnoreTickHtml([demandKey(r)],'Raise anyway'):''}</td></tr>`).join('')}
                 </table></div>`:''}`:'';
               if(!demandPreviewRows.length) return `<div class="empty">No fee requests needed this month.</div>${skippedHtml}`;
               return familySkippedHtml() + `<div class="table-scroll"><table>
@@ -17924,7 +17925,7 @@ function renderFees() {
                   const fk=familyKeyOf(r.student.id), famRows=demandPreviewRows.filter(x=>familyKeyOf(x.student.id)===fk), famKids=[...new Set(famRows.map(x=>x.student.name))], multi=famKids.length>1;
                   const famHead=multi&&(!prev||familyKeyOf(prev.student.id)!==fk)?`<tr style="background:var(--soft)"><td colspan="10"><b>Family: ${esc(familyParentName(r.student.id))}</b> · ${esc(famKids.join(', '))}${(()=>{ const ks=demandIgnorableKeys(data.students.filter(st=>familyKeyOf(st.id)===fk).map(st=>st.id)); return ks.length>1?' &nbsp; '+demandIgnoreTickHtml(ks,'Ignore classes left (whole family)'):''; })()} &nbsp; ${demandNoDiscountTickHtml(famRows.map(demandKey),'No discount (whole family)')}</td></tr>`:'';
                   const famFoot=multi&&(!next||familyKeyOf(next.student.id)!==fk)?`<tr><td colspan="8" style="text-align:right"><b>Family total</b></td><td><b>${famRows.filter(x=>x.include).reduce((a,x)=>a+x.amount,0).toFixed(2)}</b></td><td></td></tr>`:'';
-                  return famHead+`<tr${demandPreviewFrequencyWarning(r)?' style="background:#fff1b8"':r.include?'':' style="opacity:0.5"'}><td><input type="checkbox" ${r.include?'checked':''} onchange="demandRowSet(${i},'include',this.checked)"></td><td>${esc(studentLabel(r.student))}</td><td>${esc(r.subj.name)}${demandPreviewFrequencyWarning(r)?'<div style="display:inline-block;margin-top:3px;padding:2px 5px;border-radius:4px;background:#ffe08a;color:#5b4300;font-size:10px;font-weight:700">⚠ SAVED FREQUENCY NOT USED</div>':''}</td><td>${r.ty}</td><td>${esc(r.method)}</td><td${r.left<0?' style="color:var(--brick)"':''}>${r.left<0?`${-r.left} owed`:r.left}${r.left>0?`<div>${demandIgnoreTickHtml([demandKey(r)],'Ignore classes left')}</div>`:''}</td><td>${r.expectedDisplay===null?`<span class="hint" title="${esc(r.expectedDisplayNote)}">Review frequency</span>`:r.expectedDisplay}</td><td><input type="number" min="0.5" step="0.5" style="width:70px" value="${r.classes}" onchange="demandRowSet(${i},'classes',this.value)"></td><td><input type="number" min="1" step="1" style="width:90px" value="${r.amount}" onchange="demandRowSet(${i},'amount',this.value)">${r.discount&&discountLabel(r.discount)&&!r.amountEdited?`<div class="hint" style="font-size:11px;color:var(--forest)">${esc(discountLabel(r.discount))}</div>`:''}<div>${demandNoDiscountTickHtml([demandKey(r)],'No discount')}</div></td><td><span class="hint" style="font-size:11px;display:block;min-width:280px;white-space:normal">${esc(demandRowNote(r)).replace(/\n/g,'<br>')}</span></td></tr>`+((!next||next.student.id!==r.student.id)?(()=>{ const ks=demandIgnorableKeys([r.student.id]), tick=ks.length>1?demandIgnoreTickHtml(ks,`Ignore classes left (all subjects of ${esc(r.student.name)})`):'';
+                  return famHead+`<tr${demandPreviewFrequencyWarning(r)?' style="background:#fff1b8"':r.include?'':' style="opacity:0.5"'}><td><input type="checkbox" ${r.include?'checked':''} onchange="demandRowSet(${i},'include',this.checked)"></td><td>${studentMaintenanceLink(r.student.id, studentLabel(r.student))}</td><td>${esc(r.subj.name)}${demandPreviewFrequencyWarning(r)?'<div style="display:inline-block;margin-top:3px;padding:2px 5px;border-radius:4px;background:#ffe08a;color:#5b4300;font-size:10px;font-weight:700">⚠ SAVED FREQUENCY NOT USED</div>':''}</td><td>${r.ty}</td><td>${esc(r.method)}</td><td${r.left<0?' style="color:var(--brick)"':''}>${r.left<0?`${-r.left} owed`:r.left}${r.left>0?`<div>${demandIgnoreTickHtml([demandKey(r)],'Ignore classes left')}</div>`:''}</td><td>${r.expectedDisplay===null?`<span class="hint" title="${esc(r.expectedDisplayNote)}">Review frequency</span>`:r.expectedDisplay}</td><td><input type="number" min="0.5" step="0.5" style="width:70px" value="${r.classes}" onchange="demandRowSet(${i},'classes',this.value)"></td><td><input type="number" min="1" step="1" style="width:90px" value="${r.amount}" onchange="demandRowSet(${i},'amount',this.value)">${r.discount&&discountLabel(r.discount)&&!r.amountEdited?`<div class="hint" style="font-size:11px;color:var(--forest)">${esc(discountLabel(r.discount))}</div>`:''}<div>${demandNoDiscountTickHtml([demandKey(r)],'No discount')}</div></td><td><span class="hint" style="font-size:11px;display:block;min-width:280px;white-space:normal">${esc(demandRowNote(r)).replace(/\n/g,'<br>')}</span></td></tr>`+((!next||next.student.id!==r.student.id)?(()=>{ const ks=demandIgnorableKeys([r.student.id]), tick=ks.length>1?demandIgnoreTickHtml(ks,`Ignore classes left (all subjects of ${esc(r.student.name)})`):'';
                     return mine.length>1||tick?`<tr><td colspan="5">${tick}</td><td colspan="3" class="hint" style="text-align:right">${mine.length>1?`Subtotal for ${esc(r.student.name)}`:''}</td><td>${mine.length>1?`<b>${mine.reduce((a,x)=>a+x.amount,0).toFixed(2)}</b>`:''}</td><td></td></tr>`:''; })():'')+famFoot; }).join('')}
               </table></div>
               <div class="hint" style="margin-top:8px">${inc.length} request${inc.length===1?'':'s'} will be created${demandPreviewRows.length>inc.length?' · '+(demandPreviewRows.length-inc.length)+' unticked':''} · Total ₹${inc.reduce((a,r)=>a+r.amount,0).toFixed(2)}</div>
@@ -22170,7 +22171,7 @@ function studentTransferCardHtml(teacherId) {
         <tr><th>Student</th><th>Subject</th><th>Category</th><th></th></tr>
         ${rows.map(r=>`
           <tr>
-            <td>${esc(r.student.name)}</td>
+            <td>${studentMaintenanceLink(r.student.id, studentLabel(r.student))}</td>
             <td>${esc(r.subject.name)}</td>
             <td>${esc(catLabel(r.subject.category))}</td>
             <td><button class="btn-small" onclick="startStudentTransfer('${r.student.id}','${r.subject.id}')">Transfer</button></td>
@@ -22265,7 +22266,7 @@ function renderTeacherAttendance(teacher) {
         if (editingSessionId === s.id) {
           const ed = editSessionDraft;
           return `<tr>
-            <td>${dayDate(s.date)}${savedAtHtml(s.createdAt, s.date)}</td><td>${esc(studentName(s.studentId))}</td><td>${esc(subjectName(s.subjectId))}</td>
+            <td>${dayDate(s.date)}${savedAtHtml(s.createdAt, s.date)}</td><td>${studentMaintenanceLink(s.studentId, studentName(s.studentId))}</td><td>${esc(subjectName(s.subjectId))}</td>
             <td colspan="6">
               ${editSessionMsg ? `<div class="hint" style="color:var(--brick)">${esc(editSessionMsg)}</div>` : ''}
               <div class="row-form" style="margin-bottom:0">
@@ -22288,7 +22289,7 @@ function renderTeacherAttendance(teacher) {
           </tr>`;
         }
         return `<tr>
-          <td>${dayDate(s.date)}${savedAtHtml(s.createdAt, s.date)}</td><td>${esc(studentName(s.studentId))}</td><td>${esc(subjectName(s.subjectId))}</td>
+          <td>${dayDate(s.date)}${savedAtHtml(s.createdAt, s.date)}</td><td>${studentMaintenanceLink(s.studentId, studentName(s.studentId))}</td><td>${esc(subjectName(s.subjectId))}</td>
           <td>${s.classType}</td><td>${s.mode}</td>
           <td>${s.status==='Present' ? '<span class="tag">Present</span>' : '<span class="tag absent">Absent</span>'}</td>
           <td>${s.count}</td>
@@ -24164,7 +24165,7 @@ function teacherPortalBodyHtml(teacher) {
       <tr><th>Date</th><th>Student</th><th>Subject</th><th>Type</th><th>Mode</th><th>Status</th><th>Classes</th><th>Remarks</th></tr>
       ${allMonthSessions.map(s=>`
         <tr>
-          <td>${dayDate(s.date)}${savedAtHtml(s.createdAt, s.date)}</td><td>${esc(studentName(s.studentId))}</td><td>${esc(subjectName(s.subjectId))}</td>
+          <td>${dayDate(s.date)}${savedAtHtml(s.createdAt, s.date)}</td><td>${studentMaintenanceLink(s.studentId, studentName(s.studentId))}</td><td>${esc(subjectName(s.subjectId))}</td>
           <td>${s.classType}</td><td>${s.mode}</td>
           <td>${s.status==='Present' ? '<span class="tag">Present</span>' : '<span class="tag absent">Absent</span>'}</td>
           <td>${s.count}</td>
@@ -29298,7 +29299,7 @@ function renderQuestionBankMonitoring() {
       const pendingRows = r.allAssignments.filter(a => a.status === 'submitted').map(a => {
         const p = paperById.get(a.paper_id) || {};
         const student = data.students.find(s => s.id === a.student_id);
-        return `<tr><td>${esc(p.title || 'Practice paper')}</td><td>${esc(student ? student.name : 'Student')}</td><td>${esc(formatTimestampIST(a.submitted_at))}</td><td>${a.submitted_at ? qbDaysSince(a.submitted_at) + ' days' : '—'}</td></tr>`;
+        return `<tr><td>${esc(p.title || 'Practice paper')}</td><td>${student?studentMaintenanceLink(student.id, studentLabel(student)):'Student'}</td><td>${esc(formatTimestampIST(a.submitted_at))}</td><td>${a.submitted_at ? qbDaysSince(a.submitted_at) + ' days' : '—'}</td></tr>`;
       }).join('');
       detailHtml = `<div class="card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><h3 style="margin:0">${esc(teacherLabel(r.teacher))} — details</h3><button class="btn-small" onclick="qbMonitoringTeacherId='';render()">Show all teachers</button></div>
@@ -29387,7 +29388,7 @@ function renderAdminHomework() {
     const statusColor = hwStatusColor(h);
     return `<tr>
       <td>${teacher?esc(teacher.name):'-'}</td>
-      <td>${student?esc(student.name):'-'}</td>
+      <td>${student?studentMaintenanceLink(student.id, studentLabel(student)):'-'}</td>
       <td>${subj?esc(subj.name):'-'}</td>
       <td>${esc(h.title)}</td>
       <td>${h.assignedDate?dayDate(h.assignedDate):'-'}</td>
@@ -29471,7 +29472,7 @@ function renderAdminStudyPlans() {
           </div>` : `<span class="hint">—</span>`;
           const updLabel = r.updatedAt ? new Date(r.updatedAt).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}) : '—';
           return `<tr>
-            <td>${esc(r.student.name)}</td>
+            <td>${studentMaintenanceLink(r.student.id, studentLabel(r.student))}</td>
             <td style="color:var(--muted)">${esc(r.teacher.name)}</td>
             <td>${esc(r.subj.name)}</td>
             <td>${r.total}</td>
