@@ -7891,6 +7891,7 @@ function studentNameWithCode(id) { const s = data.students.find(x=>x.id===id); r
 function studentMaintenanceLink(id, label) {
   // Student Maintenance is an Admin-only destination. Keep names plain in Teacher, Student and Parent logins.
   if (currentRole !== 'Admin') return esc(label || studentNameWithCode(id) || '—');
+  if (!id) return esc(label || '—');
   const student = data.students.find(s => String(s.id) === String(id));
   // Keep the link active even when the parent cache is missing; openStudentFromReport fetches the authoritative row.
   const displayLabel = label || (student ? studentLabel(student) : 'Student');
