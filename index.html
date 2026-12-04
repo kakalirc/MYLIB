@@ -2325,7 +2325,7 @@ let studentMaintTab = 'profile';
 let studentReturnContext = null;
 // Embedded same-origin modules can request navigation to an authoritative student record.
 window.addEventListener('message', function(event) {
-  if (event.origin !== window.location.origin || !event.data || event.data.type !== 'mylib:open-student-from-report') return;
+  if (currentRole !== 'Admin' || event.origin !== window.location.origin || !event.data || event.data.type !== 'mylib:open-student-from-report') return;
   const frames = Array.from(document.querySelectorAll('iframe'));
   if (!frames.some(frame => frame.contentWindow === event.source)) return;
   const id = String(event.data.studentId || '').trim();
@@ -7889,6 +7889,8 @@ function phoneNumbersFor(studentId, type) { return data.studentPhoneNumbers.filt
 // disambiguating same-named people (or just having the ID on hand) matters most.
 function studentNameWithCode(id) { const s = data.students.find(x=>x.id===id); return s ? studentLabel(s) : '—'; }
 function studentMaintenanceLink(id, label) {
+  // Student Maintenance is an Admin-only destination. Keep names plain in Teacher, Student and Parent logins.
+  if (currentRole !== 'Admin') return esc(label || studentNameWithCode(id) || '—');
   const student = data.students.find(s => String(s.id) === String(id));
   if (!student) return esc(label || '—');
   return '<button type="button" data-student-id="'+escAttr(student.id)+'" style="border:0;background:none;padding:0;color:var(--forest);text-decoration:underline;text-underline-offset:2px;cursor:pointer;font:inherit" onclick="openStudentFromReport(this.dataset.studentId, \'Student list\')">'+esc(label || studentLabel(student))+'</button>';
