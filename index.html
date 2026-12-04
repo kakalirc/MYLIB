@@ -4692,7 +4692,6 @@ async function confirmPayrollMarkPaid(teacherId) {
   const dateEl = document.getElementById('prPaidDate_' + teacherId);
   const refEl  = document.getElementById('prPaidRef_'  + teacherId);
   const paidDate = dateEl ? dateEl.value : todayStr;
-  const refEl  = document.getElementById('prPaidRef_'  + teacherId);
   const paidRef  = refEl  ? refEl.value.trim() : '';
   const amountEl = document.getElementById('prPaidAmount_' + teacherId);
   const figs = salarySlipFigures(teacherId, payrollMonth);
