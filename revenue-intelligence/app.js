@@ -190,17 +190,20 @@
   }
   function payrollBaseForTeacherMonth(teacherId,month){
     const delivery=data.attendanceRows.filter(r=>String(r.teacherId)===String(teacherId)&&r.month===month);
-    let base=0,missingRateRows=0,invalidCountRows=0;
+    let base=0,missingRateRows=0,invalidCountRows=0,activeDeliveryRows=0;
     delivery.forEach(r=>{
-      if(!(Number(r.count)>0)){invalidCountRows++;return;}
-      if(r.cost===null||!(Number(r.teacherRate)>0)){missingRateRows++;return;}
+      const student=data.studentById.get(String(r.studentId));
+      const archived=!!(student&&student.archived);
+      if(!(Number(r.count)>0)){if(!archived)invalidCountRows++;return;}
+      if(r.cost===null||!(Number(r.teacherRate)>0)){if(!archived)missingRateRows++;return;}
       base+=Number(r.cost);
+      if(!archived)activeDeliveryRows++;
     });
     const bonus=data.demoLogs.filter(d=>String(d.teacher_id)===String(teacherId)&&d.status==='Converted'&&monthOf(d.converted_at||d.date)===month)
       .reduce((sum,d)=>sum+(Number(d.bonus_amount)||0),0);
     const record=data.payroll.find(r=>String(r.teacher_id)===String(teacherId)&&monthOf(r.month)===month);
     const adjustment=record?Number(record.adjustment)||0:0;
-    return {base,bonus,adjustment,total:base+bonus+adjustment,complete:missingRateRows===0&&invalidCountRows===0,missingRateRows,invalidCountRows};
+    return {base,bonus,adjustment,total:base+bonus+adjustment,complete:missingRateRows===0&&invalidCountRows===0,missingRateRows,invalidCountRows,activeDeliveryRows};
   }
   // Signed FIFO reconciliation: positive balances are additional salary owed; negative
   // balances are overpayments to recover from the next payroll. Opposite balances offset.
@@ -210,7 +213,7 @@
     const pending=[];
     records.forEach(record=>{
       if(record.paid_amount==null)return;
-      const base=payrollBaseForTeacherMonth(teacherId,monthOf(record.month));if(!base||!base.complete)return;
+      const base=payrollBaseForTeacherMonth(teacherId,monthOf(record.month));if(!base||!base.complete||!base.activeDeliveryRows)return;
       let delta=Math.round((base.total-Number(record.paid_amount))*100)/100;
       if(Math.abs(delta)<=0.005)return;
       for(const item of pending){
@@ -230,7 +233,7 @@
   function renderPayrollReconciliation(){
     const paidInPeriod=teacherFilteredPayroll(data.payroll.filter(r=>r.paid&&r.paid_date&&monthInRange(r.paid_date)));
     const earlierMonths=new Map();
-    data.attendanceRows.filter(r=>r.month<state.from).forEach(r=>{
+    data.attendanceRows.filter(r=>r.month<state.from&&!(data.studentById.get(String(r.studentId))||{}).archived).forEach(r=>{
       const key=String(r.month)+'|'+String(r.teacherId);
       if(!earlierMonths.has(key))earlierMonths.set(key,{month:r.month,teacherId:r.teacherId});
     });
@@ -249,7 +252,7 @@
     carryByTeacher.forEach((items,id)=>items.forEach(x=>pendingAdjustments.push([x.month,(data.teacherById.get(id)||{}).name||'Unknown teacher',(x.type==='overpayment_recovery'?'−':'＋')+money(x.amount),x.type==='overpayment_recovery'?'Automatic overpayment recovery in next payroll':'Additional attendance payment in next payroll'])));
     const paidTotal=paidInPeriod.reduce((a,r)=>a+(Number(r.paid_amount)||0),0);
     const outstandingCount=unpaidCarry.length;
-    const incompleteHistorical=data.payroll.filter(r=>r.paid&&monthOf(r.month)<state.from&&(state.teacher==='all'||String(r.teacher_id)===state.teacher)).map(r=>({record:r,calc:payrollBaseForTeacherMonth(r.teacher_id,monthOf(r.month))})).filter(x=>x.calc&&!x.calc.complete);
+    const incompleteHistorical=data.payroll.filter(r=>r.paid&&monthOf(r.month)<state.from&&(state.teacher==='all'||String(r.teacher_id)===state.teacher)).map(r=>({record:r,calc:payrollBaseForTeacherMonth(r.teacher_id,monthOf(r.month))})).filter(x=>x.calc&&x.calc.activeDeliveryRows>0&&!x.calc.complete);
     const incompleteUnpaid=unpaidCarry.filter(r=>r.calculated===null).length;
     const months=new Map();
     const add=(r,kind)=>{const key=String(r.month||'Unknown');let x=months.get(key)||{month:key,paid:0,paidCount:0,outstanding:0,outstandingCount:0,incompleteCount:0,adjustment:0};if(kind==='paid'){x.paid+=Number(r.paid_amount)||0;x.paidCount++;}else{x.outstandingCount++;if(r.calculated==null)x.incompleteCount++;else x.outstanding+=r.calculated;}x.adjustment+=Number(r.adjustment)||0;months.set(key,x);};
