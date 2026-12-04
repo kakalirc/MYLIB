@@ -8438,7 +8438,7 @@ function teacherRegisterEntries(teacherId, month) {
   return data.sessions
     .filter(s=>s.teacherId===teacherId && s.date.startsWith(month))
     .map(s => ({
-      date: s.date, studentName: studentNameWithCode(s.studentId), subjectName: subjectName(s.subjectId),
+      date: s.date, studentId: s.studentId, studentName: studentNameWithCode(s.studentId), subjectName: subjectName(s.subjectId),
       classType: s.classType, mode: s.mode, status: s.status, count: s.count, createdAt: s.createdAt
     }))
     .sort((a,b)=> a.date.localeCompare(b.date) || a.studentName.localeCompare(b.studentName));
