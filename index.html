@@ -16937,15 +16937,15 @@ function renewalRows(teacherId) {
       let hadActivity = false;
       // Renewal must follow the student's current Class Type preference, matching fee-demand generation.
       // Group and Individual are separate balances; Both (or legacy unset) checks both types.
-      demandTypesForStudent(st).forEach(ty => {
+      const currentTypes = demandTypesForStudent(st);
+      currentTypes.forEach(ty => {
         const sub = studentSubscribed(st.id, subj.id, ty), used = studentUsed(st.id, subj.id, ty);
         if (sub === 0 && used === 0) return;
         hadActivity = true;
         if (sub - used <= 0) rows.push({ studentId: st.id, studentName: studentNameWithCode(st.id), subjectId: subj.id, subjectName: subj.name, type: ty, subscribed: sub, used, remaining: sub - used, neverSubscribed: false });
       });
       if (!hadActivity) {
-        const pref = demandTypesForStudent(st)[0] || 'Group';
-        rows.push({ studentId: st.id, studentName: studentNameWithCode(st.id), subjectId: subj.id, subjectName: subj.name, type: pref, subscribed: 0, used: 0, remaining: 0, neverSubscribed: true });
+        currentTypes.forEach(ty => rows.push({ studentId: st.id, studentName: studentNameWithCode(st.id), subjectId: subj.id, subjectName: subj.name, type: ty, subscribed: 0, used: 0, remaining: 0, neverSubscribed: true }));
       }
     });
   });
