@@ -143,7 +143,7 @@ function render(){
  const sv=document.getElementById('sei-student-view');if(sv)sv.addEventListener('change',e=>{studentView=e.target.value;render();});
  const cat=document.getElementById('sei-category');if(cat)cat.addEventListener('change',e=>{category=e.target.value;render();});
  const so=document.getElementById('sei-sort');if(so)so.addEventListener('change',e=>{sort=e.target.value;render();});
- root.querySelectorAll('[data-student]').forEach(b=>b.addEventListener('click',()=>openDrawer(b.dataset.student)));
+ root.querySelectorAll('[data-student]').forEach(b=>b.addEventListener('click',()=>window.parent.postMessage({type:'mylib:open-student-from-report',studentId:b.dataset.student,label:'Student Engagement Intelligence'},window.location.origin)));
  document.getElementById('sei-refresh').addEventListener('click',load);
  if(drawerId)openDrawer(drawerId);
 }

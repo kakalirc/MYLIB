@@ -2,6 +2,10 @@
 
 var demoBonusReportMonth = new Date().toISOString().slice(0, 7);
 var demoBonusReportTeacher = 'ALL';
+function reportStudentLink(id, name, label) {
+  if (!id || typeof openStudentFromReport !== 'function') return esc(name || '—');
+  return '<button type="button" class="btn-link" style="border:0;background:none;padding:0;color:var(--forest);text-decoration:underline;cursor:pointer" data-student-id="'+escAttr(id)+'" onclick="openStudentFromReport(this.dataset.studentId, \'Reports\')">'+esc(name || '—')+'</button>';
+}
 
 function demoBonusReportRows() {
   return data.demoLogs.filter(d => d.status === 'Converted'
@@ -29,7 +33,7 @@ function demoBonusReportHtml() {
     const payroll = demoBonusReportPayroll(d);
     return `<tr>
       <td>${esc(d.convertedAt || d.date || '—')}</td><td>${esc(payroll.month || '—')}</td><td>${esc(d.date || '—')}</td>
-      <td>${esc(teacherName(d.teacherId))}</td><td>${esc(d.studentName || '—')}</td>
+      <td>${esc(teacherName(d.teacherId))}</td><td>${reportStudentLink(d.linkedStudentId, d.studentName || '—')}</td>
       <td>${esc(subjectName(d.subjectId) || '—')}</td><td style="text-align:right">₹${(Number(d.bonusAmount)||0).toLocaleString('en-IN')}</td>
       <td><span class="tag" style="background:var(--forest);color:#fff">Included</span></td>
       <td><span class="tag" style="background:${payroll.paid?'var(--forest)':'var(--brick)'};color:#fff">${payroll.paid?'Payroll paid':'Payroll not marked paid'}</span></td>
@@ -75,7 +79,7 @@ function renderReports(only) {
   const zeroBalanceHtml = zeroBalanceRows.length ? `
     <div class="table-scroll"><table>
       <tr><th>Student</th><th>Subject</th><th>Type</th><th>Subscribed</th><th>Used</th><th>Remaining</th><th></th></tr>
-      ${zeroBalanceRows.map(r=>`<tr><td>${esc(r.studentName)}</td><td>${esc(r.subjectName)}</td><td>${r.neverSubscribed ? '<span class="hint">Never subscribed</span>' : r.type}</td><td>${r.subscribed}</td><td>${r.used}</td><td class="low">${r.remaining}</td><td><button class="btn-small btn-primary" onclick="goToFeeCalculator('${r.studentId}','${r.subjectId}','${r.type}')">Request Fees</button>${aiRenewalHtml(r.studentId)}  </td></tr>`).join('')}
+      ${zeroBalanceRows.map(r=>`<tr><td>${reportStudentLink(r.studentId, r.studentName)}</td><td>${esc(r.subjectName)}</td><td>${r.neverSubscribed ? '<span class="hint">Never subscribed</span>' : r.type}</td><td>${r.subscribed}</td><td>${r.used}</td><td class="low">${r.remaining}</td><td><button class="btn-small btn-primary" onclick="goToFeeCalculator('${r.studentId}','${r.subjectId}','${r.type}')">Request Fees</button>${aiRenewalHtml(r.studentId)}  </td></tr>`).join('')}
     </table></div>` : '<div class="empty">No active students currently need renewal.</div>';
 
   const pendingRequestRows = data.subscriptions.filter(s=>s.kind==='Request')
@@ -141,7 +145,7 @@ function renderReports(only) {
     studentPool = byName(studentPool);
     studentPool.forEach(s => studentsByTeacherRows.push({ teacher: t, student: s }));
     const listHtml = studentPool.length
-      ? `<ul class="plain">${studentPool.map(s=>`<li>${esc(studentLabel(s))}${s.archived?' <span class="hint">(archived)</span>':''}</li>`).join('')}</ul>`
+      ? `<ul class="plain">${studentPool.map(s=>`<li>${reportStudentLink(s.id, studentLabel(s))}${s.archived?' <span class="hint">(archived)</span>':''}</li>`).join('')}</ul>`
       : '<div class="empty" style="margin-bottom:10px">No matching students.</div>';
     return `<div style="margin-bottom:14px"><h3 style="margin-bottom:4px">${esc(teacherLabel(t))}</h3>${listHtml}</div>`;
   }).join('') || '<div class="empty">No teachers yet.</div>');
@@ -162,7 +166,7 @@ function renderReports(only) {
     const listHtml = teacherPool.length
       ? `<ul class="plain">${teacherPool.map(t=>`<li>${esc(teacherLabel(t))}${t.archived?' <span class="hint">(archived)</span>':''}</li>`).join('')}</ul>`
       : '<div class="empty" style="margin-bottom:10px">No matching teachers.</div>';
-    return `<div style="margin-bottom:14px"><h3 style="margin-bottom:4px">${esc(studentLabel(s))}${s.archived?' <span class="hint">(archived)</span>':''}</h3>${listHtml}</div>`;
+    return `<div style="margin-bottom:14px"><h3 style="margin-bottom:4px">${reportStudentLink(s.id, studentLabel(s))}${s.archived?' <span class="hint">(archived)</span>':''}</h3>${listHtml}</div>`;
   }).join('') || '<div class="empty">No students yet.</div>');
 
   const studentRows = studentBalanceCandidates.length ? `
@@ -178,7 +182,7 @@ function renderReports(only) {
         TYPES.forEach((ty,i) => { balTotals[ty].sub+=r.perType[i].sub; balTotals[ty].used+=r.perType[i].used; balTotals[ty].left+=r.perType[i].left; });
         balTotals.totalUsed+=r.totalUsed; balTotals.totalLeft+=r.totalLeft; balTotals.grand+=r.grand;
         const cells = r.perType.map(p=>`<td>${p.sub}</td><td>${p.used}</td><td class="cat-divider ${p.left<=2?'low':'ok'}">${p.left}</td>`).join('');
-        return `<tr><td>${esc(studentLabel(s))}${s.archived?' <span class="hint">(archived)</span>':''}</td>${cells}<td>${r.totalUsed}</td><td class="${r.totalLeft<=2?'low':'ok'}">${r.totalLeft}</td><td><b>${r.grand}</b></td></tr>`;
+        return `<tr><td>${reportStudentLink(s.id, studentLabel(s))}${s.archived?' <span class="hint">(archived)</span>':''}</td>${cells}<td>${r.totalUsed}</td><td class="${r.totalLeft<=2?'low':'ok'}">${r.totalLeft}</td><td><b>${r.grand}</b></td></tr>`;
       }).join('')}
       <tr class="total">
         <td>All shown students</td>
