@@ -1,4 +1,50 @@
 // Reports & Exports module. Loaded before the main application script.
+
+var demoBonusReportMonth = new Date().toISOString().slice(0, 7);
+var demoBonusReportTeacher = 'ALL';
+
+function demoBonusReportRows() {
+  return data.demoLogs.filter(d => d.status === 'Converted'
+    && (d.convertedAt || d.date || '').startsWith(demoBonusReportMonth)
+    && (demoBonusReportTeacher === 'ALL' || d.teacherId === demoBonusReportTeacher))
+    .slice().sort((a,b) => (a.convertedAt || a.date || '').localeCompare(b.convertedAt || b.date || '')
+      || teacherName(a.teacherId).localeCompare(teacherName(b.teacherId))
+      || (a.studentName || '').localeCompare(b.studentName || ''));
+}
+function demoBonusReportHtml() {
+  const rows = demoBonusReportRows();
+  const total = rows.reduce((sum,d) => sum + (Number(d.bonusAmount)||0), 0);
+  const paid = rows.filter(demoBonusIsPaid).reduce((sum,d) => sum + (Number(d.bonusAmount)||0), 0);
+  const pending = total - paid;
+  const body = rows.map(d => `<tr>
+    <td>${esc(d.convertedAt || d.date || '—')}</td><td>${esc(d.date || '—')}</td>
+    <td>${esc(teacherName(d.teacherId))}</td><td>${esc(d.studentName || '—')}</td>
+    <td>${esc(subjectName(d.subjectId) || '—')}</td><td style="text-align:right">₹${(Number(d.bonusAmount)||0).toLocaleString('en-IN')}</td>
+    <td><span class="tag" style="background:${demoBonusIsPaid(d)?'var(--forest)':'var(--brick)'};color:#fff">${demoBonusIsPaid(d)?'Paid':'Pending'}</span></td>
+  </tr>`).join('');
+  return `<div class="row-form" style="gap:14px;margin:10px 0">
+    <b>Conversions: ${rows.length}</b><b>Total bonus: ₹${total.toLocaleString('en-IN')}</b>
+    <b>Paid: ₹${paid.toLocaleString('en-IN')}</b><b>Pending: ₹${pending.toLocaleString('en-IN')}</b>
+  </div>
+  <div class="table-scroll"><table><tr><th>Conversion date</th><th>Demo date</th><th>Teacher</th><th>Student</th><th>Subject</th><th>Bonus</th><th>Payroll status</th></tr>
+  ${body || '<tr><td colspan="7" class="empty">No converted demos for this selection.</td></tr>'}
+  <tr class="total"><td colspan="5">TOTAL</td><td style="text-align:right">₹${total.toLocaleString('en-IN')}</td><td>${paid.toLocaleString('en-IN')} paid · ${pending.toLocaleString('en-IN')} pending</td></tr></table></div>`;
+}
+function exportDemoBonusReport() {
+  const rows = demoBonusReportRows().map(d => ({
+    Conversion_Date: d.convertedAt || d.date || '', Demo_Date: d.date || '',
+    Teacher: teacherName(d.teacherId), Student: d.studentName || '',
+    Subject: subjectName(d.subjectId) || '', Board: d.board || '',
+    Bonus_Amount: Number(d.bonusAmount)||0, Payroll_Status: demoBonusIsPaid(d) ? 'Paid' : 'Pending'
+  }));
+  const total = rows.reduce((a,r)=>a+r.Bonus_Amount,0);
+  rows.push({Conversion_Date:'',Demo_Date:'',Teacher:'TOTAL',Student:'',Subject:'',Board:'',Bonus_Amount:total,Payroll_Status:''});
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length ? rows : [{Teacher:'No converted demos'}]), 'Demo Bonuses');
+  XLSX.writeFile(wb, 'demo-bonus-report-' + demoBonusReportMonth + '.xlsx');
+}
+
+
 // Shared state and business-logic helpers intentionally remain in index.html.
 
 function renderReports(only) {
@@ -529,6 +575,19 @@ function renderReports(only) {
 
     ${aiAttendanceGapCardHtml()}
     ${aiAtRiskCardHtml()}
+    <div class="card">
+      <h2>Demo Bonus Report</h2>
+      <div class="hint">Converted demos are assigned to the month of conversion (falling back to demo date when no conversion date is recorded). Payment status follows the teacher's payroll record for that month, with the individual demo bonus flag as a fallback.</div>
+      <div class="row-form">
+        <input type="month" value="${demoBonusReportMonth}" onchange="demoBonusReportMonth=this.value;render()">
+        <select onchange="demoBonusReportTeacher=this.value;render()">
+          <option value="ALL" ${demoBonusReportTeacher==='ALL'?'selected':''}>All teachers</option>
+          ${byName(data.teachers).map(t=>`<option value="${t.id}" ${demoBonusReportTeacher===t.id?'selected':''}>${esc(teacherLabel(t))}</option>`).join('')}
+        </select>
+      </div>
+      ${demoBonusReportHtml()}
+      <div class="row-form" style="margin-top:12px"><button class="btn-gold" onclick="exportDemoBonusReport()">Export Demo Bonus report</button></div>
+    </div>
     <div class="card">
       <h2>Razorpay payments <button class="help-btn" onclick="openHelp('razorpay-report',event)">?</button></h2>
       <div class="hint">Every payment Razorpay reported to the app (from 23 Oct 2026), and what was done with it. Refunds made in Razorpay are not shown.</div>
