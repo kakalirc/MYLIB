@@ -11981,7 +11981,7 @@ function markAllPaidFormHtml(studentId) {
   return `
         <div style="margin-top:10px;padding:12px;border:1px solid var(--forest);border-radius:8px;background:rgba(60,94,66,0.06)">
           <div class="hint" style="margin-bottom:6px"><b>Mark all paid</b> — ${reqs.length} request${reqs.length === 1 ? '' : 's'}, ₹${total.toFixed(2)} in total:</div>
-          <ul class="hint" style="margin:0 0 8px 16px;padding:0">${reqs.map(r => `<li>${esc(studentNameWithCode(r.studentId))} · ${esc(subjectName(r.subjectId))} (${r.type}) · ${r.classes} class${Number(r.classes) === 1 ? '' : 'es'} · ₹${(r.amountPaid || 0).toFixed(2)}</li>`).join('')}</ul>
+          <ul class="hint" style="margin:0 0 8px 16px;padding:0">${reqs.map(r => `<li>${studentMaintenanceLink(r.studentId, studentNameWithCode(r.studentId))} · ${esc(subjectName(r.subjectId))} (${r.type}) · ${r.classes} class${Number(r.classes) === 1 ? '' : 'es'} · ₹${(r.amountPaid || 0).toFixed(2)}</li>`).join('')}</ul>
           <div class="row-form" style="margin-bottom:0">
             <label>Paid on <input type="date" id="markAllPaidDate" value="${todayStr}" style="width:140px"></label>
             <label>Amount received ₹ <input type="number" min="0" step="1" id="markAllPaidAmount" value="${total.toFixed(2)}" style="width:110px"></label>
@@ -17741,7 +17741,7 @@ async function newSubsRun(dryRun, studentId) {
   loadNewSubsLog();
 }
 function newSubsRowsTable(rows, withAdded) {
-  return `<div class="table-scroll"><table><tr><th>Student</th><th>Subject</th><th>Type</th><th>Classes left</th><th>On schedule</th><th>${withAdded ? 'Will add' : 'Not on schedule'}</th><th>From – to</th><th>Note</th></tr>${rows.map(r => `<tr><td>${esc(r.student)}</td><td>${esc(r.subject)}</td><td>${esc(r.class_type)}</td><td>${r.classes_left ?? '—'}</td><td>${r.already_scheduled ?? '—'}</td><td><b>${withAdded ? r.added : r.not_scheduled}</b></td><td>${r.first_date ? esc(dayDate(r.first_date)) + (r.last_date && r.last_date !== r.first_date ? ' – ' + esc(dayDate(r.last_date)) : '') : '—'}</td><td>${esc(r.note || '')}</td></tr>`).join('')}</table></div>`;
+  return `<div class="table-scroll"><table><tr><th>Student</th><th>Subject</th><th>Type</th><th>Classes left</th><th>On schedule</th><th>${withAdded ? 'Will add' : 'Not on schedule'}</th><th>From – to</th><th>Note</th></tr>${rows.map(r => `<tr><td>${studentMaintenanceLink(r.student_id || r.studentId, r.student)}</td><td>${esc(r.subject)}</td><td>${esc(r.class_type)}</td><td>${r.classes_left ?? '—'}</td><td>${r.already_scheduled ?? '—'}</td><td><b>${withAdded ? r.added : r.not_scheduled}</b></td><td>${r.first_date ? esc(dayDate(r.first_date)) + (r.last_date && r.last_date !== r.first_date ? ' – ' + esc(dayDate(r.last_date)) : '') : '—'}</td><td>${esc(r.note || '')}</td></tr>`).join('')}</table></div>`;
 }
 function newSubsSetupHtml(list) {
   if (!list || !list.length) return '';
@@ -17755,7 +17755,7 @@ function newSubsLogHtml() {
   return [...runs.entries()].slice(0, 15).map(([key, rows]) => {
     const [day, src] = key.split('|');
     const added = rows.reduce((a, r) => a + (Number(r.added) || 0), 0);
-    return `<details style="margin-top:8px"><summary style="cursor:pointer"><b>${esc(dayDate(day))}</b> · ${esc(srcLabel(src))} · ${added} class${added === 1 ? '' : 'es'} added for ${rows.length} line${rows.length === 1 ? '' : 's'}</summary>${newSubsRowsTable(rows.map(r => ({ student: studentName(r.student_id), subject: subjectName(r.subject_id), class_type: r.class_type, classes_left: null, already_scheduled: null, added: r.added, first_date: r.first_date, last_date: r.last_date, note: r.note })), true)}</details>`;
+    return `<details style="margin-top:8px"><summary style="cursor:pointer"><b>${esc(dayDate(day))}</b> · ${esc(srcLabel(src))} · ${added} class${added === 1 ? '' : 'es'} added for ${rows.length} line${rows.length === 1 ? '' : 's'}</summary>${newSubsRowsTable(rows.map(r => ({ student_id: r.student_id, student: studentName(r.student_id), subject: subjectName(r.subject_id), class_type: r.class_type, classes_left: null, already_scheduled: null, added: r.added, first_date: r.first_date, last_date: r.last_date, note: r.note })), true)}</details>`;
   }).join('');
 }
 function renderNewSubscriptionClasses() {
@@ -18649,7 +18649,7 @@ function studentCallsDueCardHtml() {
   return `<div class="card" id="studentCallsDueCard">
       <h2>📞 Student calls due ${helpBtn('student-calls')}</h2>
       <div class="hint">Students whose latest call note says "Call again on" today or earlier.</div>
-      <ul class="list">${due.map(s => `<li><span>${esc(studentLabel(s))} <span class="hint" style="color:var(--brick)">call again ${esc(dayDate(studentCallDueOn(s.id)))}</span></span>
+      <ul class="list">${due.map(s => `<li><span>${studentMaintenanceLink(s.id, studentLabel(s))} <span class="hint" style="color:var(--brick)">call again ${esc(dayDate(studentCallDueOn(s.id)))}</span></span>
         <button class="btn-small btn-primary" onclick="studentMaintTab='journey';selectStudent('${s.id}')">Open →</button></li>`).join('')}</ul>
     </div>`;
 }
@@ -22490,7 +22490,7 @@ function teacherScheduleSetupHtml(teacher) {
     var action = item.action==='frequency'
       ? '<button class="btn-small btn-primary" onclick="openScheduleSetupFrequency(\''+item.student.id+'\',\''+item.subject.id+'\')">Set frequency</button>'
       : '<button class="btn-small btn-primary" onclick="openScheduleSetupSchedule(\''+item.student.id+'\',\''+item.subject.id+'\',\''+item.type+'\')">Set schedule</button>';
-    html+='<tr><td>'+esc(studentLabel(item.student))+'</td><td>'+esc(item.subject.name)+'</td><td>'+esc(item.type)+'</td><td>'+esc(item.issue)+'</td><td>'+item.remaining+'</td><td>'+action+'</td></tr>';
+    html+='<tr><td>'+studentMaintenanceLink(item.student.id, studentLabel(item.student))+'</td><td>'+esc(item.subject.name)+'</td><td>'+esc(item.type)+'</td><td>'+esc(item.issue)+'</td><td>'+item.remaining+'</td><td>'+action+'</td></tr>';
   });
   html+='</table></div><button class="btn-small" style="margin-top:8px" onclick="Promise.all([loadClassFrequencyRows(),loadScheduledClasses()]).then(()=>render())">↻ Refresh list</button></div>';
   return html;
@@ -23618,7 +23618,7 @@ function renderTeacherDashboard(teacher) {
       const tRenewalRows = renewalRows(teacher.id);
       if (!tRenewalRows.length) return '';
       return '<div class="card" id="teacherRenewalSection"><h2>Students needing renewal</h2><div class="hint">Your students whose remaining classes have reached zero, or who have never subscribed to a subject you teach.</div><div class="table-scroll"><table><tr><th>Student</th><th>Subject</th><th>Type</th><th>Subscribed</th><th>Used</th><th>Remaining</th></tr>'
-        + tRenewalRows.map(r=>'<tr><td>'+esc(r.studentName)+'</td><td>'+esc(r.subjectName)+'</td><td>'+(r.neverSubscribed?'<span class="hint">Never subscribed</span>':r.type)+'</td><td>'+r.subscribed+'</td><td>'+r.used+'</td><td class="low">'+r.remaining+'</td></tr>').join('')
+         + tRenewalRows.map(r=>'<tr><td>'+studentMaintenanceLink(r.studentId, r.studentName)+'</td><td>'+esc(r.subjectName)+'</td><td>'+(r.neverSubscribed?'<span class="hint">Never subscribed</span>':r.type)+'</td><td>'+r.subscribed+'</td><td>'+r.used+'</td><td class="low">'+r.remaining+'</td></tr>').join('')
         + '</table></div></div>';
     })()}
     ${(()=>{
@@ -23659,7 +23659,7 @@ function renderTeacherDashboard(teacher) {
       h+='<div class="table-scroll"><table><tr><th>Student</th><th>Subject</th><th>Classes left</th></tr>';
       lowBalStudents.forEach(function(b){
         var color=b.remaining<=2?'var(--brick)':'#e67e22';
-        h+='<tr><td>'+esc(b.student.name+(b.student.code?' ('+b.student.code+')':''))+'</td><td>'+esc(b.subjectName)+'</td>';
+        h+='<tr><td>'+studentMaintenanceLink(b.student.id, studentLabel(b.student))+'</td><td>'+esc(b.subjectName)+'</td>';
         h+='<td style="color:'+color+';font-weight:700">'+b.remaining+(b.remaining===1?' class':' classes')+' left</td></tr>';
       });
       h+='</table></div></div>';
@@ -23672,7 +23672,7 @@ function renderTeacherDashboard(teacher) {
       h+='<div class="hint">Students you haven\'t had a class with in 10+ days. A quick check-in goes a long way!</div>';
       h+='<div class="table-scroll"><table><tr><th>Student</th><th>Last class</th><th>Days ago</th></tr>';
       notSeenList.forEach(function(n){
-        h+='<tr><td>'+esc(n.student.name+(n.student.code?' ('+n.student.code+')':''))+'</td>';
+        h+='<tr><td>'+studentMaintenanceLink(n.student.id, studentLabel(n.student))+'</td>';
         h+='<td>'+esc(n.lastDate)+'</td>';
         h+='<td style="color:var(--brick);font-weight:600">'+n.days+' days</td></tr>';
       });
