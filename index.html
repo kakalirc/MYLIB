@@ -782,7 +782,13 @@ if (location.hostname !== 'app.libeducation.com') {
   .pending-fee-requests-table .pending-request-actions .btn-small { padding: 6px 9px; }
   .pending-fee-requests-table tr.pending-fee-edit-row,
   .pending-fee-requests-table tr.pending-fee-form-row,
-  .pending-fee-requests-table tr.pending-fee-subtotal-row { display: block; margin: 0 0 10px; }
+  .pending-fee-requests-table tr.pending-fee-subtotal-row {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    margin: 0 0 10px;
+  }
   .pending-fee-requests-table tr.pending-fee-edit-row > td,
   .pending-fee-requests-table tr.pending-fee-form-row > td { display: block; width: 100%; padding: 0; border: 0; }
   .pending-fee-requests-table tr.pending-fee-subtotal-row > td {
@@ -790,11 +796,25 @@ if (location.hostname !== 'app.libeducation.com') {
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
     padding: 8px 12px;
     border: 1px solid var(--line);
     border-radius: 8px;
     background: var(--soft);
     font-size: 12px;
+  }
+  .pending-fee-requests-table tr.pending-fee-subtotal-row > td > span {
+    min-width: 0;
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: normal;
+  }
+  .pending-fee-requests-table tr.pending-fee-subtotal-row > td > b {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
 }
 
