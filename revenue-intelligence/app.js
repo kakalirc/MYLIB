@@ -352,8 +352,7 @@
   function exportCsv(rows){
     const header=['Date','Student','Teacher','Subject','Category','Class type','Mode','Attendance status','Class units','Student fee rate','Fee source','Fee value','Teacher rate','Teacher rate source','Teacher cost','Gross contribution'];
     const records=rows.map(r=>[r.date,r.student,r.teacher,r.subject,r.category,r.classType,r.mode,r.status,r.count,r.feeRate==null?'':r.feeRate,r.feeSource,r.revenue==null?'':r.revenue,r.teacherRate==null?'':r.teacherRate,r.teacherRateSource,r.cost==null?'':r.cost,r.contribution==null?'':r.contribution]);
-    const csv=[header].concat(records).map(row=>row.map(v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"').join(',')).join('\r
-');
+    const csv=[header].concat(records).map(row=>row.map(v=>'\"'+String(v==null?'':v).replace(/\"/g,'\"\"')+'\"').join(',')).join('\\r\\n');
     const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})),link=document.createElement('a');
     link.href=url;link.download='lib-revenue-intelligence-'+state.from+'-to-'+state.to+'.csv';link.click();URL.revokeObjectURL(url);
   }
