@@ -2323,6 +2323,15 @@ const STUDENT_MAINT_TABS = [['profile', 'Profile'], ['subjects', 'Subjects & Cla
 let studentMaintTab = 'profile';
 // Return destination for a student opened from a report; retained while the record is reviewed.
 let studentReturnContext = null;
+// Revenue Intelligence iframe requests student navigation through a same-origin message.
+window.addEventListener('message', function(event) {
+  if (event.origin !== window.location.origin || !event.data || event.data.type !== 'mylib:open-student-from-report') return;
+  const frame = document.querySelector('iframe[title="Revenue Intelligence"]');
+  if (!frame || event.source !== frame.contentWindow) return;
+  const id = String(event.data.studentId || '');
+  if (!id || !data.students.some(s => String(s.id) === id)) return;
+  openStudentFromReport(id, String(event.data.label || 'Revenue Intelligence'));
+});
 function openStudentFromReport(id, label) {
   studentReturnContext = { tab: currentTab, hash: location.hash, scrollY: window.scrollY, label: label || 'report' };
   studentMaintTab = 'profile';
