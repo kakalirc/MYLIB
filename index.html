@@ -580,35 +580,59 @@ if (location.hostname !== 'app.libeducation.com') {
 }
 .pending-fee-requests-table {
   width: 100%;
-  min-width: 1080px;
+  min-width: 1280px;
   table-layout: fixed;
 }
 .pending-fee-requests-table th,
 .pending-fee-requests-table td {
   white-space: normal;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
   word-break: normal;
   vertical-align: top;
   min-width: 0;
 }
 .pending-fee-requests-table th:nth-child(1),
-.pending-fee-requests-table td:nth-child(1) { width: 5%; }
+.pending-fee-requests-table td:nth-child(1) { width: 4%; }
 .pending-fee-requests-table th:nth-child(2),
-.pending-fee-requests-table td:nth-child(2) { width: 12%; }
+.pending-fee-requests-table td:nth-child(2) { width: 16%; }
 .pending-fee-requests-table th:nth-child(3),
-.pending-fee-requests-table td:nth-child(3) { width: 11%; }
+.pending-fee-requests-table td:nth-child(3) { width: 13%; }
 .pending-fee-requests-table th:nth-child(4),
-.pending-fee-requests-table td:nth-child(4) { width: 6%; }
+.pending-fee-requests-table td:nth-child(4) { width: 7%; }
 .pending-fee-requests-table th:nth-child(5),
 .pending-fee-requests-table td:nth-child(5) { width: 7%; }
 .pending-fee-requests-table th:nth-child(6),
-.pending-fee-requests-table td:nth-child(6) { width: 8%; }
+.pending-fee-requests-table td:nth-child(6) { width: 9%; }
 .pending-fee-requests-table th:nth-child(7),
 .pending-fee-requests-table td:nth-child(7) { width: 9%; }
 .pending-fee-requests-table th:nth-child(8),
-.pending-fee-requests-table td:nth-child(8) { width: 14%; }
+.pending-fee-requests-table td:nth-child(8) { width: 12%; }
 .pending-fee-requests-table th:nth-child(9),
-.pending-fee-requests-table td:nth-child(9) { width: 28%; }
+.pending-fee-requests-table td:nth-child(9) { width: 23%; }
+.pending-fee-requests-table td:nth-child(2) a,
+.pending-fee-requests-table td:nth-child(3) a {
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+}
+.pending-fee-family-row > td { white-space: normal !important; }
+.pending-fee-family-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 12px;
+  width: 100%;
+}
+.pending-fee-family-summary-main,
+.pending-fee-family-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.pending-fee-family-summary-actions { flex: 1 1 420px; }
+.pending-fee-family-summary-actions label { white-space: normal !important; }
+.pending-fee-family-summary-actions .btn-small { white-space: nowrap; }
 .pending-request-date .hint {
   white-space: normal !important;
   overflow-wrap: break-word;
@@ -12120,9 +12144,11 @@ function pendingFeeRequestsByFamilyHtml() {
         const familyPaid = recentlyPaid.filter(r => familyKeyOf(r.studentId) === familyKeyOf(f.sid));
         const kids = [...new Set([...f.reqs, ...familyPaid].map(r => r.studentId))];
         const phones = familyPhones(f.sid);
-        const head = `<tr class="pending-fee-family-row" style="background:var(--soft)"><td colspan="9" style="white-space:normal">
-          <b>${esc(familyParentName(f.sid))}</b> · ${esc(phones.join(', ') || '—')}${copyBtnHtml(phones[0])} · ${f.reqs.length} request${f.reqs.length === 1 ? '' : 's'} · <b>Family total ₹${total.toFixed(2)}</b>
-          <span style="margin-left:6px">${f.reqs.some(r => isMonthlyAutoRequest(r) && !/classes changed by admin|amount set by admin/i.test(r.calcNote || '')) ? '<label style="display:inline-flex;align-items:center;gap:5px;margin-right:6px"><input type="checkbox" ' + (f.reqs.filter(r => isMonthlyAutoRequest(r) && !/classes changed by admin|amount set by admin/i.test(r.calcNote || '')).every(pendingIgnoreLeftValue) ? 'checked' : '') + ' onchange="stageFamilyIgnoreLeft(\'' + f.sid + '\',this.checked)">Ignore classes left</label>' : ''}${f.reqs.length ? `<button class="btn-small" onclick="generateFeeMessageForRequest('${f.reqs[0].id}')">Message</button>${familyWaChips(f.sid, familyFeeMessage(f.sid))}${f.reqs.length > 1 ? `<button class="btn-small btn-primary" onclick="startMarkAllPaid('${f.sid}')">Mark all paid</button>` : ''}` : '<b>Recently paid verification</b>'}</span> ${familyReminderHtml(f.sid)}
+        const head = `<tr class="pending-fee-family-row" style="background:var(--soft)"><td colspan="9">
+          <div class="pending-fee-family-summary">
+            <div class="pending-fee-family-summary-main"><b>${esc(familyParentName(f.sid))}</b><span>· ${esc(phones.join(', ') || '—')}</span>${copyBtnHtml(phones[0])}<span>· ${f.reqs.length} request${f.reqs.length === 1 ? '' : 's'}</span><b>Family total ₹${total.toFixed(2)}</b></div>
+            <div class="pending-fee-family-summary-actions">${f.reqs.some(r => isMonthlyAutoRequest(r) && !/classes changed by admin|amount set by admin/i.test(r.calcNote || '')) ? '<label style="display:inline-flex;align-items:center;gap:5px;margin-right:6px"><input type="checkbox" ' + (f.reqs.filter(r => isMonthlyAutoRequest(r) && !/classes changed by admin|amount set by admin/i.test(r.calcNote || '')).every(pendingIgnoreLeftValue) ? 'checked' : '') + ' onchange="stageFamilyIgnoreLeft(\'' + f.sid + '\',this.checked)">Ignore classes left</label>' : ''}${f.reqs.length ? `<button class="btn-small" onclick="generateFeeMessageForRequest('${f.reqs[0].id}')">Message</button>${familyWaChips(f.sid, familyFeeMessage(f.sid))}${f.reqs.length > 1 ? `<button class="btn-small btn-primary" onclick="startMarkAllPaid('${f.sid}')">Mark all paid</button>` : ''}` : '<b>Recently paid verification</b>'}${familyReminderHtml(f.sid)}</div>
+          </div>
         </td></tr>`;
         const rows = kids.map(kid => {
           const mine = [...f.reqs.filter(r => r.studentId === kid), ...familyPaid.filter(r => r.studentId === kid)]
