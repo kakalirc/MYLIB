@@ -14,7 +14,8 @@ function demoBonusReportRows() {
 function demoBonusReportPayroll(demo) {
   const month = (demo.convertedAt || demo.date || '').slice(0, 7);
   const record = payrollRecord(demo.teacherId, month);
-  return { month, record, paid: !!(record && record.paid) };
+  // Use the same authoritative payment-status rule as Undo Conversion and Demo Bookings.
+  return { month, record, paid: demoBonusIsPaid(demo) };
 }
 function demoBonusReportHtml() {
   const rows = demoBonusReportRows();
