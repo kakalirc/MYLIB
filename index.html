@@ -2323,11 +2323,11 @@ const STUDENT_MAINT_TABS = [['profile', 'Profile'], ['subjects', 'Subjects & Cla
 let studentMaintTab = 'profile';
 // Return destination for a student opened from a report; retained while the record is reviewed.
 let studentReturnContext = null;
-// Revenue Intelligence iframe requests student navigation through a same-origin message.
+// Embedded same-origin modules can request navigation to an authoritative student record.
 window.addEventListener('message', function(event) {
   if (event.origin !== window.location.origin || !event.data || event.data.type !== 'mylib:open-student-from-report') return;
-  const frame = document.querySelector('iframe[title="Revenue Intelligence"]');
-  if (!frame || event.source !== frame.contentWindow) return;
+  const frames = Array.from(document.querySelectorAll('iframe'));
+  if (!frames.some(frame => frame.contentWindow === event.source)) return;
   const id = String(event.data.studentId || '').trim();
   // The report is backed by the same student records, but the parent app's
   // in-memory student list may not yet contain every ledger student. Do not
