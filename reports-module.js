@@ -596,7 +596,7 @@ function renderReports(only) {
     ${aiAtRiskCardHtml()}
     <div class="card">
       <h2>Demo Bonus Report</h2>
-      <div class="hint">Converted demos are assigned to the month of conversion (falling back to demo date when no conversion date is recorded). Payment status follows the teacher's payroll record for that month, with the individual demo bonus flag as a fallback.</div>
+      <div class="hint">Every converted demo bonus is automatically included in the teacher's payroll for its conversion month. The individual bonus_paid flag does not control payroll inclusion. Salary payment status is shown separately from payroll inclusion.</div>
       <div class="row-form">
         <input type="month" value="${demoBonusReportMonth}" onchange="demoBonusReportMonth=this.value;render()">
         <select onchange="demoBonusReportTeacher=this.value;render()">
