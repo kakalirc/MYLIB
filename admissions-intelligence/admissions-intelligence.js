@@ -82,7 +82,8 @@
     const log=r.log;
     const demoInfo=log?'<div class="ai-detail-line"><b>Demo:</b> '+esc(log.status||'Recorded')+(log.done_at?' · Completed '+dateText(log.done_at):'')+(log.lost_at?' · Lost '+dateText(log.lost_at):'')+'</div>':'';
     const regInfo=r.registration?'<div class="ai-detail-line"><b>Registration:</b> '+esc(r.registration.status||'—')+'</div>':'';
-    return '<tr><td>'+dateText(r.date)+'</td><td><b>'+esc(r.name||'Name not recorded')+'</b><small>'+esc(r.phone||r.email||'Contact not recorded')+'</small></td><td>'+esc(r.kind)+'</td><td>'+esc(r.interest||'—')+'</td><td>'+esc(r.source||'Unknown')+'</td><td><span class="ai-status">'+esc(r.status||'—')+'</span>'+demoInfo+regInfo+(history?'<details class="ai-history"><summary>'+r.calls.length+' follow-up record(s)</summary>'+history+'</details>':'')+'</td></tr>';
+    const prospectName=r.studentId?'<button type="button" data-student-id="'+esc(r.studentId)+'" style="border:0;background:none;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit" onclick="window.parent.postMessage({type:\'mylib:open-student-from-report\',studentId:this.dataset.studentId,label:\'Demo Analysis\'},window.location.origin)">'+esc(r.name||'Student')+'</button>':'<b>'+esc(r.name||'Name not recorded')+'</b>';
+    return '<tr><td>'+dateText(r.date)+'</td><td>'+prospectName+'<small>'+esc(r.phone||r.email||'Contact not recorded')+'</small></td><td>'+esc(r.kind)+'</td><td>'+esc(r.interest||'—')+'</td><td>'+esc(r.source||'Unknown')+'</td><td><span class="ai-status">'+esc(r.status||'—')+'</span>'+demoInfo+regInfo+(history?'<details class="ai-history"><summary>'+r.calls.length+' follow-up record(s)</summary>'+history+'</details>':'')+'</td></tr>';
   }
   function openStage(stage) {
     activeStage=stage;

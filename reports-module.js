@@ -464,7 +464,7 @@ function renderReports(only) {
         <tr><th>Date</th><th>Student</th><th>Subject</th><th>Type</th><th>Mode</th><th>Status</th><th>Classes</th></tr>
         ${entries.map(e=>`
           <tr>
-            <td>${dayDate(e.date)}${savedAtHtml(e.createdAt, e.date)}</td><td>${esc(e.studentName)}</td><td>${esc(e.subjectName)}</td>
+            <td>${dayDate(e.date)}${savedAtHtml(e.createdAt, e.date)}</td><td>${reportStudentLink(e.studentId, e.studentName)}</td><td>${esc(e.subjectName)}</td>
             <td>${e.classType}</td><td>${e.mode}</td>
             <td>${e.status==='Present' ? '<span class="tag">Present</span>' : '<span class="tag absent">Absent</span>'}</td>
             <td>${e.count}</td>
@@ -529,7 +529,7 @@ function renderReports(only) {
   const refundsHtml = refundRows.length ? `
     <div class="table-scroll"><table>
       <tr><th>Student</th><th>Subject</th><th>Type</th><th>Classes refunded</th><th>Amount refunded</th><th>Date</th></tr>
-      ${refundRows.map(r=>`<tr><td>${esc(r.studentName)}</td><td>${esc(r.subjectName)}</td><td>${r.type}</td><td>${Math.abs(r.classes)}</td><td>${Math.abs(r.amountPaid||0).toFixed(2)}</td><td>${r.date||'—'}${savedAtHtml(r.createdAt, r.date)}</td></tr>`).join('')}
+      ${refundRows.map(r=>`<tr><td>${reportStudentLink(r.studentId, r.studentName)}</td><td>${esc(r.subjectName)}</td><td>${r.type}</td><td>${Math.abs(r.classes)}</td><td>${Math.abs(r.amountPaid||0).toFixed(2)}</td><td>${r.date||'—'}${savedAtHtml(r.createdAt, r.date)}</td></tr>`).join('')}
       <tr class="total"><td colspan="3">Total</td><td>${refundTotalClasses}</td><td>${refundTotalAmount.toFixed(2)}</td><td></td></tr>
     </table></div>` : '<div class="empty">No refunds issued this month.</div>';
 
