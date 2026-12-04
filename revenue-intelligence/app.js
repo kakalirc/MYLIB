@@ -5,7 +5,10 @@
   const SUPABASE_KEY = 'sb_publishable_q0TO3XyUaWHqrKSwpcm4Pw_q_sj-Hmq';
   const root = document.getElementById('ri');
   const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
-  const state = { from: new Date().toLocaleDateString('en-CA', {timeZone:'Asia/Kolkata'}).slice(0,7), to: new Date().toLocaleDateString('en-CA', {timeZone:'Asia/Kolkata'}).slice(0,7), tab:'overview', teacher:'all', student:'all', subject:'all', type:'all', mode:'all' };
+  function savedAttendanceWeeks(){
+    try{const value=Number(window.localStorage.getItem('ri-prepaid-attendance-weeks'));return [4,8,12].includes(value)?value:8;}catch(_){return 8;}
+  }
+  const state = { from: new Date().toLocaleDateString('en-CA', {timeZone:'Asia/Kolkata'}).slice(0,7), to: new Date().toLocaleDateString('en-CA', {timeZone:'Asia/Kolkata'}).slice(0,7), tab:'overview', teacher:'all', student:'all', subject:'all', type:'all', mode:'all', attendanceWeeks:savedAttendanceWeeks() };
   let db, data = {};
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const studentLink = (id,label) => id ? ({__html:'<button type="button" class="ri-student-link" data-student-id="'+esc(id)+'" style="border:0;background:none;padding:0;color:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer;font:inherit" title="Open Student Maintenance for '+esc(label)+'" onclick="window.parent.postMessage({type:&quot;mylib:open-student-from-report&quot;,studentId:this.dataset.studentId,label:&quot;Revenue Intelligence&quot;},window.location.origin)">'+esc(label)+'</button>'}) : (label||'—');
@@ -370,9 +373,74 @@
       '<section class="ri-panel"><h2>Selected class consumption detail</h2>'+table(['Date','Student','Teacher','Subject','Class units','Tuition earned','Teacher cost','Unpriced units'],detail,'No class consumption for the selected filters.')+'</section>';
   }
 
-  function studentBalanceTable(rows){
-    const headers=['Student','Active batches','Remaining class units','Remaining value','Unpriced units','Reconstructed value'];
-    return '<div class="ri-table-wrap"><table class="ri-table"><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.map(x=>'<tr><td><button type="button" class="ri-student-link" style="border:0;background:none;padding:0;color:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer;font:inherit" title="Open Student Maintenance for '+esc(x.name)+'" aria-label="Open Student Maintenance for '+esc(x.name)+'" data-student-id="'+esc(x.id)+'" onclick="window.parent.postMessage({type:&quot;mylib:open-student-from-report&quot;,studentId:this.dataset.studentId,label:&quot;Prepaid Reconciliation&quot;},window.location.origin)">'+esc(x.name)+'</button></td><td>'+esc(x.batches)+'</td><td>'+esc(x.units)+'</td><td>'+esc(x.value)+'</td><td>'+esc(x.unpriced)+'</td><td>'+esc(x.reconstructed)+'</td></tr>').join(''):'<tr><td colspan="'+headers.length+'" class="ri-empty">No active prepaid balances.</td></tr>')+'</tbody></table></div>';
+  function attendanceWindowStart(weeks){
+    const end=new Date(istToday()+'T00:00:00Z');
+    end.setUTCDate(end.getUTCDate()-(weeks*7-1));
+    return end.toISOString().slice(0,10);
+  }
+  function istToday(){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());}
+  function attendanceDateLabel(value){
+    if(!value)return '—';
+    const p=String(value).slice(0,10).split('-').map(Number);
+    return new Date(Date.UTC(p[0],p[1]-1,p[2])).toLocaleDateString('en-IN',{day:'numeric',month:'short',timeZone:'UTC'});
+  }
+  function prepaidAttendanceByStudent(weeks){
+    if(data.scheduleLoadError)return null;
+    const start=attendanceWindowStart(weeks),end=istToday(),byId=new Map(),byKey=new Map(),usedSessions=new Set();
+    const key=(r)=>[r.student_id,r.teacher_id,r.subject_id,r.class_type,dateOf(r.date)].map(v=>String(v||'')).join('|');
+    data.sessions.forEach(s=>{
+      const id=String(s.id);byId.set(id,s);
+      const k=key(s);if(!byKey.has(k))byKey.set(k,[]);byKey.get(k).push(s);
+    });
+    const lastAttended=new Map();
+    data.sessions.forEach(s=>{
+      if(s.status!=='Present'||!s.student_id||dateOf(s.date)>end)return;
+      const id=String(s.student_id),d=dateOf(s.date);
+      if(d>=String(lastAttended.get(id)||''))lastAttended.set(id,d);
+    });
+    const rows=(data.schedules||[]).filter(sc=>{
+      const d=dateOf(sc.date),status=String(sc.status||'').toLowerCase();
+      return sc.student_id&&d>=start&&d<=end&&status!=='cancelled';
+    }).sort((a,b)=>dateOf(a.date).localeCompare(dateOf(b.date))||String(a.id).localeCompare(String(b.id)));
+    rows.forEach(sc=>{
+      const id=String(sc.student_id),stats=byId.get(String(sc.linked_session_id||''))||null;
+      let session=stats&&String(stats.student_id)===id&&!usedSessions.has(String(stats.id))?stats:null;
+      if(!session){
+        const candidates=byKey.get(key(sc))||[];
+        session=candidates.find(x=>!usedSessions.has(String(x.id)))||null;
+      }
+      const x=byStudent.get(id)||{scheduled:0,present:0,absent:0,unrecorded:0,lastAttended:lastAttended.get(id)||''};
+      x.scheduled++;
+      if(session){
+        usedSessions.add(String(session.id));
+        if(session.status==='Present')x.present++;
+        else if(session.status==='Absent')x.absent++;
+        else x.unrecorded++;
+      }else x.unrecorded++;
+      byStudent.set(id,x);
+    });
+    byStudent.forEach(x=>{x.recorded=x.present+x.absent;x.rate=x.recorded?x.present/x.recorded*100:null;});
+    return byStudent;
+  }
+  function attendanceCell(studentId,attendance){
+    if(!attendance)return '<div class="ri-attendance-cell"><span class="ri-attendance-pill neutral">Unavailable</span><small>Scheduled-class data could not be loaded</small></div>';
+    const x=attendance.get(String(studentId));
+    if(!x||!x.scheduled)return '<div class="ri-attendance-cell"><span class="ri-attendance-pill neutral">No scheduled classes</span><small>No past classes in this window</small></div>';
+    let label='Insufficient data',tone='neutral';
+    if(x.recorded===0&&x.scheduled>=4){label='Attendance not recorded';tone='warning';}
+    else if(x.recorded>=4){
+      if(x.rate>=85){label='Regular';tone='good';}
+      else if(x.rate>=60){label='Irregular';tone='warning';}
+      else{label='Poor regularity';tone='bad';}
+    }
+    const rate=x.rate===null?'':(' · '+Math.round(x.rate)+'%');
+    const detail=x.recorded+' recorded of '+x.scheduled+' scheduled'+(x.unrecorded?' · '+x.unrecorded+' unrecorded':'');
+    const last='Last attended: '+(x.lastAttended?attendanceDateLabel(x.lastAttended):'—');
+    return '<div class="ri-attendance-cell"><span class="ri-attendance-pill '+tone+'">'+label+rate+'</span><small>'+detail+'</small><small>'+last+'</small></div>';
+  }
+  function studentBalanceTable(rows,attendance){
+    const headers=['Student','Active batches','Remaining class units','Attendance regularity','Remaining value','Unpriced units','Reconstructed value'];
+    return '<div class="ri-table-wrap"><table class="ri-table ri-prepaid-student-table"><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.map(x=>'<tr><td><button type="button" class="ri-student-link" style="border:0;background:none;padding:0;color:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer;font:inherit" title="Open Student Maintenance for '+esc(x.name)+'" aria-label="Open Student Maintenance for '+esc(x.name)+'" data-student-id="'+esc(x.id)+'" onclick="window.parent.postMessage({type:&quot;mylib:open-student-from-report&quot;,studentId:this.dataset.studentId,label:&quot;Prepaid Reconciliation&quot;},window.location.origin)">'+esc(x.name)+'</button></td><td>'+esc(x.batches)+'</td><td>'+esc(x.units)+'</td><td>'+attendanceCell(x.id,attendance)+'</td><td>'+esc(x.value)+'</td><td>'+esc(x.unpriced)+'</td><td>'+esc(x.reconstructed)+'</td></tr>').join(''):'<tr><td colspan="'+headers.length+'" class="ri-empty">No active prepaid balances.</td></tr>')+'</tbody></table></div>';
   }
   function renderPrepaidReconciliation(){
     const round=v=>Math.round((Number(v||0)+Number.EPSILON)*100)/100;
@@ -384,7 +452,7 @@
     const totals=batches.reduce((a,b)=>({units:a.units+b.remainingUnits,value:a.value+b.remainingValue,unpriced:a.unpriced+(b.unpriced?b.remainingUnits:0),reconstructed:a.reconstructed+(b.reconstructedValue||0)}),{units:0,value:0,unpriced:0,reconstructed:0});
     return '<section class="ri-metrics">'+metric('Active unused prepaid fees',money(totals.value),'FIFO batch balances; all students and teachers')+metric('Remaining class credits',number.format(totals.units),'Active credits, not expired')+metric('Unpriced credits',number.format(totals.unpriced),'Units with no reliable carrying value')+metric('Reconstructed non-cash value',money(totals.reconstructed),'Migrated credits valued from fee history')+'</section>'+
       '<section class="ri-note"><b>Cut-off and interpretation</b><p>Balances are reconstructed from the full transaction history loaded by Revenue Intelligence. The selected To month is '+esc(state.to)+'. This is a ledger balance at the latest recorded transaction through that month, not a forecast through month-end. Filters do not change this company-wide liability.</p><p>Cash-backed, reconstructed and unpriced credits are shown separately. Transfers carry the source batch carrying value; they are not treated as new cash. Expired value is excluded from active prepaid fees and shown separately.</p></section>'+
-      '<section class="ri-panel"><h2>Student-level prepaid balance</h2><p>One row per student, aggregated across teacher and class-type pools. Values reconcile to the active unused prepaid fee total above.</p>'+studentBalanceTable(studentRows)+'</section>'+
+      '<section class="ri-panel"><div class="ri-prepaid-heading"><div><h2>Student-level prepaid balance</h2><p>One row per student, aggregated across teacher and class-type pools. Values reconcile to the active unused prepaid fee total above.</p></div><label class="ri-period-control">Attendance window<select id="ri-attendance-weeks"><option value="4"'+(state.attendanceWeeks===4?' selected':'')+'>Last 4 weeks</option><option value="8"'+(state.attendanceWeeks===8?' selected':'')+'>Last 8 weeks</option><option value="12"'+(state.attendanceWeeks===12?' selected':'')+'>Last 12 weeks</option></select></label></div>'+studentBalanceTable(studentRows,prepaidAttendanceByStudent(state.attendanceWeeks))+'<div class="ri-attendance-explainer">Regularity uses past, non-cancelled scheduled classes in the selected window. Only linked Present and Absent attendance records enter the percentage; past classes without a record are shown as unrecorded, never assumed absent. At least 4 recorded classes are required for a Regular / Irregular / Poor classification. Regular: 85% or more · Irregular: 60–84% · Poor regularity: below 60%.</div></section>'+
       '<section class="ri-panel"><h2>Batch-level balance detail</h2><p>Each remaining prepaid batch, including original payment or transfer origin and its valuation classification.</p>'+table(['Batch date','Student','Teacher pool','Class type','Subject' ,'Origin','Remaining units','Remaining value','Valuation','Valuation source'],batchRows,'No remaining prepaid batches.')+'</section>'+
       '<section class="ri-panel"><h2>Transaction-level FIFO audit trail</h2><p>Transactions in the selected date range. Value is the carrying value added, consumed, transferred, refunded or expired. FIFO source-batch allocations are shown where applicable.</p><div class="ri-actions"><button type="button" id="ri-export-prepaid">Export prepaid reconciliation CSV</button></div>'+table(['Date','Student','Teacher','Class type','Subject' ,'Event','Class units','Cash amount','Carrying value','Basis','FIFO source batches'],txRows,'No prepaid ledger transactions in the selected period.')+'</section>'+
       '<section class="ri-panel"><h2>Expired value excluded from active prepaid</h2>'+table(['Student','Teacher','Class type','Expired units','Expired carrying value'],Array.from(ledger.expiredByPool.entries()).map(([k,v])=>{const p=k.split('|');return[studentLink(p[0],(data.studentById.get(p[0])||{}).name||'Unknown student'),(data.teacherById.get(p[1])||{}).name||'Unassigned',p[2],number.format(v.units),money(v.value)];}),'No expiry records.')+'</section>'+
@@ -415,6 +483,7 @@
     document.getElementById('ri-refresh').addEventListener('click',load);
     document.getElementById('ri-export').addEventListener('click',()=>exportCsv(rows));
     const prepaidExport=document.getElementById('ri-export-prepaid');if(prepaidExport)prepaidExport.addEventListener('click',exportPrepaidCsv);
+    const attendanceWindow=document.getElementById('ri-attendance-weeks');if(attendanceWindow)attendanceWindow.addEventListener('change',ev=>{const weeks=Number(ev.target.value);if(![4,8,12].includes(weeks))return;state.attendanceWeeks=weeks;try{window.localStorage.setItem('ri-prepaid-attendance-weeks',String(weeks));}catch(_){}render();});
   }
   function exportCsv(rows){
     const header=['Date','Student','Teacher','Subject','Category','Class type','Mode','Attendance status','Class units','Student fee rate','Fee source','Fee value','Teacher rate','Teacher rate source','Teacher cost','Gross contribution'];
@@ -437,9 +506,11 @@
       readAll('teacher_payroll_records','id,teacher_id,month,adjustment,paid,paid_date,paid_reference,paid_amount,adjustment_note','month'),
       readAll('demo_logs','id,teacher_id,date,converted_at,status,bonus_amount','date'),
       readAll('expenses','id,expense_date,category,amount,notes','expense_date'),
-      readAudit('teachers'),readAudit('fee_settings')
+      readAudit('teachers'),readAudit('fee_settings'),
+      readAll('scheduled_classes','id,date,student_id,teacher_id,subject_id,class_type,status,linked_session_id','date').catch(error=>({__scheduleError:error}))
     ]);
     data.sessions=r[0];data.students=r[1];data.teachers=r[2];data.subjects=r[3];data.categories=r[4];data.studentRates=r[5];
+    data.schedules=Array.isArray(r[13])?r[13]:[];data.scheduleLoadError=r[13]&&r[13].__scheduleError?(r[13].__scheduleError.message||'Scheduled classes could not be loaded.'):'';
     data.feeSettings=r[6].slice().sort((a,b)=>String(a.updated_at).localeCompare(String(b.updated_at))).slice(-1)[0]||{};
     data.subscriptions=r[7];data.payroll=r[8];data.demoLogs=r[9];data.expenses=r[10];data.teacherRateHistory=r[11];data.feeRateHistory=r[12];
     data.teacherById=new Map(data.teachers.map(x=>[String(x.id),x]));data.studentById=new Map(data.students.map(x=>[String(x.id),x]));
