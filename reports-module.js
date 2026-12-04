@@ -356,7 +356,7 @@ function renderReports(only) {
         </div>`;
         const statusHtml = r.paid
           ? `<div style="display:flex;flex-direction:column;gap:3px">
-              <span class="tag" style="background:var(--forest);color:#fff;white-space:nowrap">✓ Paid${r.paidDate?' '+r.paidDate:''}</span>
+              <span class="tag" style="background:var(--forest);color:#fff;white-space:nowrap">${r.paidAmount != null && r.paidAmount + 0.005 < r.net ? '◒ Part-paid' : '✓ Paid'}${r.paidDate?' '+r.paidDate:''}</span>
               ${r.paidReference?`<span style="font-size:11px;color:var(--hint)">${esc(r.paidReference)}</span>`:''}
               ${r.paidAmount != null && Math.abs(r.paidAmount - r.net) > 0.005 ? `<span style="font-size:11px;color:var(--brick)">⚠ Actual paid ₹${r.paidAmount.toFixed(2)}; current payable ₹${r.net.toFixed(2)}; difference ₹${Math.abs(r.net-r.paidAmount).toFixed(2)} pending / review</span>` : ''}
               <button class="btn-small" style="font-size:10px" onclick="printSalarySlip('${tid}','${payrollMonth}')">📄 Salary Slip</button>
