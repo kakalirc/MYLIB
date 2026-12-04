@@ -687,7 +687,7 @@ if (location.hostname !== 'app.libeducation.com') {
   .pending-request-actions { gap: 4px; flex-wrap: wrap; }
   .pending-request-actions .btn-small { padding: 4px 7px; font-size: 11.5px; }
 }
-@media (max-width: 1024px) {
+@media (max-width: 1440px) {
   /* At laptop/tablet widths, switch to the labelled two-column card layout.
      Nine compressed table columns are not readable without horizontal scrolling. */
   .pending-fee-requests-scroll { overflow: visible; }
@@ -871,7 +871,7 @@ if (location.hostname !== 'app.libeducation.com') {
 .pending-fee-family-summary-actions label { font-size:12px; }
 .pending-fee-family-summary-actions .btn-small { white-space:nowrap; overflow-wrap:normal; }
 @media (min-width:601px) and (max-width:1024px) {
-  .pending-fee-requests-table { min-width:1280px; font-size:12px; }
+  .pending-fee-requests-table { min-width:0; font-size:12px; }
   .pending-fee-requests-table th, .pending-fee-requests-table td { padding:8px 7px; }
 }
 @media (max-width:600px) {
@@ -882,6 +882,15 @@ if (location.hostname !== 'app.libeducation.com') {
   .pending-fee-selected-count { margin-right:0; }
   .pending-fee-selection-toolbar .btn-small { flex:1 1 auto; }
   .pending-fee-family-summary-main > b:last-child { margin-left:0; }
+}
+
+/* Final cascade override: the fee-request card layout must win over legacy
+   desktop min-width rules so laptop users never need horizontal scrolling. */
+@media (max-width:1440px) {
+  .pending-fee-requests-scroll { overflow-x:hidden !important; width:100%; max-width:100%; }
+  .pending-fee-requests-table,
+  .pending-fee-requests-table tbody { display:block; width:100%; min-width:0 !important; max-width:100%; }
+  .pending-fee-requests-table { table-layout:auto; }
 }
 
 /* Parent portal: compact, collapsed student login details. */
