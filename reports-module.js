@@ -188,7 +188,8 @@ function renderReports(only) {
     </table></div>` : (studentBalanceTeacherFilter==='' ? '<div class="empty">Pick a teacher above to see student balances.</div>' : '<div class="empty">No students match this filter.</div>');
 
   const monthSessions = data.sessions.filter(s=>s.date.startsWith(payrollMonth));
-  const payrollTeacherPool = payrollTeacherFilter === '' ? [] : byName(payrollTeacherFilter === 'ALL' ? data.teachers : data.teachers.filter(t=>t.id===payrollTeacherFilter));
+  const payrollTeacherScope = data.teachers.filter(t => !!t.archived === (payrollTeacherStatusFilter === 'archived'));
+  const payrollTeacherPool = payrollTeacherFilter === '' ? [] : byName(payrollTeacherFilter === 'ALL' ? payrollTeacherScope : payrollTeacherScope.filter(t=>t.id===payrollTeacherFilter));
   const payrollRows = payrollTeacherPool.map(t=>{
     const mine = monthSessions.filter(s=>s.teacherId===t.id);
     const byCatType = {};
@@ -317,8 +318,8 @@ function renderReports(only) {
 
   const payrollTeacherOptions = `
     <option value="" ${payrollTeacherFilter===''?'selected':''}>Pick a teacher…</option>
-    <option value="ALL" ${payrollTeacherFilter==='ALL'?'selected':''}>All Teachers</option>
-    ${byName(data.teachers).map(t=>`<option value="${t.id}" ${payrollTeacherFilter===t.id?'selected':''}>${esc(teacherLabel(t))}${t.archived?' (archived)':''}</option>`).join('')}`;
+    <option value="ALL" ${payrollTeacherFilter==='ALL'?'selected':''}>${payrollTeacherStatusFilter==='archived'?'All Archived Teachers':'All Active Teachers'}</option>
+    ${byName(payrollTeacherScope).map(t=>`<option value="${t.id}" ${payrollTeacherFilter===t.id?'selected':''}>${esc(teacherLabel(t))}</option>`).join('')}`;
 
   const payrollHtml = payrollTeacherPool.length ? `
     <div class="row-form" style="margin-bottom:6px"><button class="btn-small" onclick="togglePayrollDetails()">${payrollShowDetails ? 'Hide' : 'Show'} class type &amp; category breakdown</button></div>
@@ -533,6 +534,10 @@ function renderReports(only) {
       <h2>Teacher payroll <button class="help-btn" onclick="openHelp('payroll',event)">?</button></h2>
       <div class="row-form">
         <input type="month" value="${payrollMonth}" onchange="setPayrollMonth(this.value)">
+        <select aria-label="Teacher status filter" onchange="setPayrollTeacherStatusFilter(this.value)" style="min-width:145px">
+          <option value="active" ${payrollTeacherStatusFilter==='active'?'selected':''}>Active Teachers</option>
+          <option value="archived" ${payrollTeacherStatusFilter==='archived'?'selected':''}>Archived Teachers</option>
+        </select>
         <input type="text" id="payrollTeacherSearchBox" placeholder="Search by name, ID, or mobile…" oninput="filterPayrollTeacherPicker()" style="width:200px">
         <select id="payrollTeacherPickerSelect" onchange="setPayrollTeacherFilter(this.value)">${payrollTeacherOptions}</select>
       </div>
@@ -914,7 +919,8 @@ function exportTeacherRegister() {
 function exportTeacherPayroll() {
   const wb = XLSX.utils.book_new();
   const monthSessions = data.sessions.filter(s=>s.date.startsWith(payrollMonth));
-  const teacherPool = payrollTeacherFilter === '' ? [] : byName(payrollTeacherFilter === 'ALL' ? data.teachers : data.teachers.filter(t=>t.id===payrollTeacherFilter));
+  const payrollTeacherScope = data.teachers.filter(t => !!t.archived === (payrollTeacherStatusFilter === 'archived'));
+  const teacherPool = payrollTeacherFilter === '' ? [] : byName(payrollTeacherFilter === 'ALL' ? payrollTeacherScope : payrollTeacherScope.filter(t=>t.id===payrollTeacherFilter));
   const colKeys = [];
   categories.forEach(c => { TYPES.forEach(ty => colKeys.push(c.name+' '+ty)); });
   const rows = teacherPool.map(t => {
