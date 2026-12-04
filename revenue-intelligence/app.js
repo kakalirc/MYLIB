@@ -184,23 +184,74 @@
   function renderSubjects(rows){
     return '<section class="ri-panel"><h2>Subject profitability</h2><p>Subject-level contribution using each student’s applicable fee and the teacher’s maintained rate for the subject category.</p>'+table(['Subject','Category','Sessions','Class units','Fee value','Teacher cost','Gross contribution','Margin'],aggregateSubjects(rows).map(x=>[x.name,x.category,x.sessions,number.format(x.units),money(x.revenue),money(x.cost),money(x.contribution),pct(x.margin)]),'No subject attendance records.')+'</section>';
   }
+  function payrollBaseForTeacherMonth(teacherId,month){
+    const teacher=data.teacherById.get(String(teacherId));if(!teacher)return null;
+    const delivery=data.sessions.filter(s=>String(s.teacher_id)===String(teacherId)&&monthOf(s.date)===month);
+    let base=0,incomplete=false;
+    delivery.forEach(s=>{
+      const subject=data.subjectById.get(String(s.subject_id)),category=subject&&data.categoryById.get(String(subject.category));
+      if(!category){incomplete=true;return;}
+      const rate=rateValue((teacher.rates||{})[category.id+'_'+(s.class_type||'Unknown')+'_'+(s.mode||'Unknown')]);
+      if(rate===null||rate<=0)incomplete=true;else base+=rate*(Number(s.count)||0);
+    });
+    const bonus=data.demoLogs.filter(d=>String(d.teacher_id)===String(teacherId)&&d.status==='Converted'&&monthOf(d.converted_at||d.date)===month)
+      .reduce((sum,d)=>sum+(Number(d.bonus_amount)||0),0);
+    const record=data.payroll.find(r=>String(r.teacher_id)===String(teacherId)&&monthOf(r.month)===month);
+    const adjustment=record?Number(record.adjustment)||0:0;
+    return {base,bonus,adjustment,total:base+bonus+adjustment,complete:!incomplete};
+  }
+  function payrollCarryForwardForTeacher(teacherId,targetMonth){
+    const records=data.payroll.filter(r=>String(r.teacher_id)===String(teacherId)&&r.paid&&monthOf(r.month)<targetMonth)
+      .slice().sort((a,b)=>monthOf(a.month).localeCompare(monthOf(b.month)));
+    const pending=[];
+    records.forEach(record=>{
+      if(record.paid_amount==null)return;
+      const base=payrollBaseForTeacherMonth(teacherId,monthOf(record.month));if(!base||!base.complete)return;
+      const delta=Math.round((base.total-Number(record.paid_amount))*100)/100;
+      if(delta>0.005)pending.push({month:monthOf(record.month),remaining:delta});
+      else if(delta< -0.005){
+        let surplus=-delta;
+        for(const item of pending){if(surplus<=0.005)break;const used=Math.min(item.remaining,surplus);item.remaining=Math.round((item.remaining-used)*100)/100;surplus=Math.round((surplus-used)*100)/100;}
+      }
+    });
+    return pending.filter(x=>x.remaining>0.005).map(x=>({month:x.month,amount:x.remaining}));
+  }
   function renderPayrollReconciliation(){
     const paidInPeriod=teacherFilteredPayroll(data.payroll.filter(r=>r.paid&&r.paid_date&&monthInRange(r.paid_date)));
-    const unpaidCarry=teacherFilteredPayroll(data.payroll.filter(r=>!r.paid&&String(r.month)<state.from));
+    const earlierMonths=new Map();
+    data.attendanceRows.filter(r=>r.month<state.from).forEach(r=>{
+      const key=String(r.month)+'|'+String(r.teacherId);
+      if(!earlierMonths.has(key))earlierMonths.set(key,{month:r.month,teacherId:r.teacherId});
+    });
+    const earlierDeliveries=Array.from(earlierMonths.values()).filter(x=>state.teacher==='all'||String(x.teacherId)===state.teacher);
+    const unpaidCarry=earlierDeliveries.map(x=>{
+      const record=data.payroll.find(p=>String(p.teacher_id)===String(x.teacherId)&&monthOf(p.month)===x.month);
+      if(record&&record.paid)return null;
+      const calc=payrollBaseForTeacherMonth(x.teacherId,x.month);
+      return {month:x.month,teacher_id:x.teacherId,record,calculated:calc&&calc.complete?calc.total:null,status:record?'Not marked paid':'Payroll not created',adjustment:record?Number(record.adjustment)||0:0};
+    }).filter(Boolean).sort((a,b)=>a.month.localeCompare(b.month)||String((data.teacherById.get(String(a.teacher_id))||{}).name||'').localeCompare(String((data.teacherById.get(String(b.teacher_id))||{}).name||'')));
+    const carryByTeacher=new Map();
+    const teacherIds=new Set(data.payroll.filter(r=>r.paid&&monthOf(r.month)<state.from).map(r=>String(r.teacher_id)));
+    earlierDeliveries.forEach(x=>teacherIds.add(String(x.teacherId)));
+    teacherIds.forEach(id=>{const items=payrollCarryForwardForTeacher(id,state.from);if(items.length)carryByTeacher.set(id,items);});
+    const pendingAdjustments=[];
+    carryByTeacher.forEach((items,id)=>items.forEach(x=>pendingAdjustments.push([x.month,(data.teacherById.get(id)||{}).name||'Unknown teacher',money(x.amount),'Carry forward to next unpaid payroll'])));
     const paidTotal=paidInPeriod.reduce((a,r)=>a+(Number(r.paid_amount)||0),0);
     const outstandingCount=unpaidCarry.length;
     const months=new Map();
-    const add=(r,kind)=>{const key=String(r.month||'Unknown');let x=months.get(key)||{month:key,paid:0,paidCount:0,outstanding:0,outstandingCount:0,outstandingAmountMissing:false,adjustment:0};if(kind==='paid'){x.paid+=Number(r.paid_amount)||0;x.paidCount++;}else{x.outstanding+=Number(r.paid_amount)||0;x.outstandingCount++;if(r.paid_amount==null)x.outstandingAmountMissing=true;}x.adjustment+=Number(r.adjustment)||0;months.set(key,x);};
+    const add=(r,kind)=>{const key=String(r.month||'Unknown');let x=months.get(key)||{month:key,paid:0,paidCount:0,outstanding:0,outstandingCount:0,adjustment:0};if(kind==='paid'){x.paid+=Number(r.paid_amount)||0;x.paidCount++;}else{x.outstanding+=Number(r.calculated)||0;x.outstandingCount++;}x.adjustment+=Number(r.adjustment)||0;months.set(key,x);};
     paidInPeriod.forEach(r=>add(r,'paid'));unpaidCarry.forEach(r=>add(r,'outstanding'));
-    const summary=Array.from(months.values()).sort((a,b)=>b.month.localeCompare(a.month)).map(x=>[x.month,x.paidCount,money(x.paid),x.outstandingCount,(x.outstandingAmountMissing?'Not recorded':money(x.outstanding)),money(x.adjustment)]);
+    const summary=Array.from(months.values()).sort((a,b)=>b.month.localeCompare(a.month)).map(x=>[x.month,x.paidCount,money(x.paid),x.outstandingCount,money(x.outstanding),money(x.adjustment)]);
     const details=paidInPeriod.map(r=>[r.month,(data.teacherById.get(String(r.teacher_id))||{}).name||'Unknown teacher',dateOf(r.paid_date),money(r.paid_amount),money(r.adjustment),r.paid_reference||'—']);
-    const pending=unpaidCarry.map(r=>[r.month,(data.teacherById.get(String(r.teacher_id))||{}).name||'Unknown teacher','Not marked paid',(r.paid_amount==null?'Not recorded':money(r.paid_amount)),money(r.adjustment),'—']);
-    return '<section class="ri-metrics">'+metric('Payroll paid in selected period',money(paidTotal),'Actual payment date falls within selected month range')+metric('Earlier-month payroll still unpaid',String(outstandingCount)+' records','Unpaid payroll records for delivery months before the selected period; amount not stored on unpaid records')+'</section>'+
-      '<section class="ri-panel"><h2>Payroll & delivery-month reconciliation</h2><p>This view separates the month the classes were delivered (Payroll month) from the date the teacher was actually paid (Paid date). For example, a payroll record for October marked Paid on 5 November appears as October delivery payroll paid during November.</p>'+table(['Classes delivered in','Teachers paid in selected period','Amount paid in selected period','Unpaid teacher records','Outstanding amount','Payroll adjustments'],summary,'No payroll payments or earlier-month unpaid payroll records for this period.')+'</section>'+
+    const pending=unpaidCarry.map(r=>[r.month,(data.teacherById.get(String(r.teacher_id))||{}).name||'Unknown teacher',r.status,r.calculated==null?'Not calculable':money(r.calculated),money(r.adjustment),'—']);
+    return '<section class="ri-metrics">'+metric('Payroll paid in selected period',money(paidTotal),'Actual payment date falls within selected month range')+metric('Earlier delivery-month payroll unpaid',String(outstandingCount)+' teachers','Includes teachers with deliveries but no payroll record')+metric('Prior attendance adjustments pending',money(Array.from(carryByTeacher.values()).flat().reduce((s,x)=>s+x.amount,0)),'Historical paid-month differences not yet covered by later payroll payments')+'</section>'+
+      '<section class="ri-panel"><h2>Payroll & delivery-month reconciliation</h2><p>Delivery months are derived from actual attendance. Teachers with deliveries remain visible even when a payroll record has not yet been created. Current payable is calculated using the Teacher Payroll rates, converted-demo bonuses and any saved adjustment.</p>'+table(['Classes delivered in','Teachers paid in selected period','Amount paid in selected period','Unpaid teachers','Calculated unpaid payroll','Payroll adjustments'],summary,'No payroll payments or earlier-month deliveries for this period.')+'</section>'+
       '<section class="ri-panel"><h2>Payments made in selected period</h2><p>Actual paid amounts, grouped by the payroll month they relate to.</p>'+table(['Delivery month','Teacher','Paid date','Paid amount','Adjustment','Payment reference'],details,'No teacher payroll payments were recorded in the selected payment period.')+'</section>'+
-      '<section class="ri-panel"><h2>Earlier delivery months still unpaid</h2><p>Payroll records for months before the selected period that are not marked Paid. The payroll table does not store an amount until a record is marked Paid, so unpaid records are counted and listed but are not assigned an invented outstanding amount.</p>'+table(['Delivery month','Teacher','Status','Stored amount','Adjustment','Payment reference'],pending,'No earlier-month unpaid payroll records.')+'</section>'+
-      '<div class="ri-note">This reconciliation uses teacher_payroll_records.month as the class-delivery/payroll month and paid_date as the cash-payment date. It does not infer payroll payment from attendance rates and does not change gross contribution or projected delivery cost.</div>';
+      '<section class="ri-panel"><h2>Earlier delivery months still unpaid</h2><p>All teachers with attendance in months before the selected period are reconciled against payroll records. A missing record is shown as Payroll not created; existing unpaid records are shown as Not marked paid. Calculated values are estimates from current attendance and current teacher rates, not recorded payments.</p>'+table(['Delivery month','Teacher','Payroll status','Calculated payable','Saved adjustment','Payment reference'],pending,'No earlier-month unpaid payroll deliveries.')+'</section>'+
+      '<section class="ri-panel"><h2>Attendance adjustments pending settlement</h2><p>When attendance changes after a month was paid, the difference between the recalculated payroll and the recorded payment remains outstanding. Later payroll payments settle these differences FIFO only to the extent their recorded amount exceeds that later month’s own recalculated payroll.</p>'+table(['Original delivery month','Teacher','Pending adjustment','Settlement status'],pendingAdjustments,'No historical attendance adjustments are pending.')+'</section>'+
+      '<div class="ri-note">No payroll record or payment status is created by this report. Actual paid amounts and dates remain sourced from teacher_payroll_records. Attendance differences are calculated from current records and are carried forward until a later paid payroll amount covers them.</div>';
   }
+
   function renderCash(){
     const collections=cashRows().sort((a,b)=>dateOf(b.date).localeCompare(dateOf(a.date))),payroll=payrollPaidRows().sort((a,b)=>dateOf(b.paid_date).localeCompare(dateOf(a.paid_date))),expenses=expenseRows().sort((a,b)=>dateOf(b.expense_date).localeCompare(dateOf(a.expense_date)));
     const cash=collections.reduce((a,r)=>a+cashAmount(r),0),paid=payroll.reduce((a,r)=>a+(Number(r.paid_amount)||0),0),spent=expenses.reduce((a,r)=>a+(Number(r.amount)||0),0);

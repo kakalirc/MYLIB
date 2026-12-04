@@ -254,7 +254,9 @@ function renderReports(only) {
       r.paidDate = pr ? pr.paidDate : '';
       r.paidReference = pr ? pr.paidReference : '';
       r.paidAmount = pr && pr.paid && pr.paidAmount != null ? pr.paidAmount : null;
-      r.net = r.pay + r.adjustment;
+      const carry = payrollCarryForward(r.t.id, payrollMonth);
+      r.carryForward = carry.amount; r.carryForwardItems = carry.items;
+      r.net = r.pay + r.adjustment + r.carryForward;
     } else {
       r.demoLines = []; r.bonus = 0; r.adjustment = 0; r.adjustmentNote = ''; r.paid = false; r.paidDate = ''; r.paidReference = ''; r.net = r.pay;
     }
@@ -350,12 +352,13 @@ function renderReports(only) {
             oninput="(function(el){if(!payrollAdjDraft['${tid}'])payrollAdjDraft['${tid}']={};payrollAdjDraft['${tid}'].note=el.value;})(this)"
             onblur="savePayrollAdjustment('${tid}')">
           ${r.adjustment !== 0 ? `<span style="font-size:11px;color:${r.adjustment<0?'var(--brick)':'var(--forest)'}">${r.adjustment>0?'+':''}₹${r.adjustment.toFixed(2)}${r.adjustmentNote?' — '+esc(r.adjustmentNote):''}</span>` : ''}
+          ${r.carryForward > 0.005 ? `<span style="font-size:11px;color:var(--forest)">Prior-month attendance adjustment: +₹${r.carryForward.toFixed(2)}${r.carryForwardItems.length ? ' ('+r.carryForwardItems.map(x=>x.month).join(', ')+')' : ''}</span>` : ''}
         </div>`;
         const statusHtml = r.paid
           ? `<div style="display:flex;flex-direction:column;gap:3px">
-              <span class="tag" style="background:var(--forest);color:#fff;white-space:nowrap">✓ Paid${r.paidDate?' '+r.paidDate:''}</span>
+              <span class="tag" style="background:var(--forest);color:#fff;white-space:nowrap">${r.paidAmount != null && r.paidAmount + 0.005 < r.net ? '◒ Part-paid' : '✓ Paid'}${r.paidDate?' '+r.paidDate:''}</span>
               ${r.paidReference?`<span style="font-size:11px;color:var(--hint)">${esc(r.paidReference)}</span>`:''}
-              ${r.paidAmount != null && Math.abs(r.paidAmount - r.net) > 0.005 ? `<span style="font-size:11px;color:var(--brick)">⚠ Paid ₹${r.paidAmount.toFixed(2)}; classes changed since, now ₹${r.net.toFixed(2)}</span>` : ''}
+              ${r.paidAmount != null && Math.abs(r.paidAmount - r.net) > 0.005 ? `<span style="font-size:11px;color:var(--brick)">⚠ Actual paid ₹${r.paidAmount.toFixed(2)}; current payable ₹${r.net.toFixed(2)}; difference ₹${Math.abs(r.net-r.paidAmount).toFixed(2)} pending / review</span>` : ''}
               <button class="btn-small" style="font-size:10px" onclick="printSalarySlip('${tid}','${payrollMonth}')">📄 Salary Slip</button>
               ${payrollUndoPaidId === tid
                 ? `<div style="display:flex;flex-direction:column;gap:4px;padding:6px 0">
@@ -370,6 +373,7 @@ function renderReports(only) {
           : isMarkingPaid
             ? `<div style="display:flex;flex-direction:column;gap:4px;min-width:160px;padding:8px;border:1px solid var(--forest);border-radius:6px;background:rgba(60,94,66,0.06)">
                 <b style="font-size:12px">Confirm payment</b>
+                <label style="font-size:12px">Actual amount paid <input type="number" min="0" step="0.01" id="prPaidAmount_${tid}" value="${r.net.toFixed(2)}" style="width:130px"></label>
                 <label style="font-size:12px">Date <input type="date" id="prPaidDate_${tid}" value="${todayStr}" style="width:130px"></label>
                 <label style="font-size:12px">Reference <input type="text" id="prPaidRef_${tid}" placeholder="UPI / cash / cheque…" style="width:130px"></label>
                 <div style="display:flex;gap:6px">

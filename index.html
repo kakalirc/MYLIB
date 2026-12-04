@@ -4693,10 +4693,13 @@ async function confirmPayrollMarkPaid(teacherId) {
   const refEl  = document.getElementById('prPaidRef_'  + teacherId);
   const paidDate = dateEl ? dateEl.value : todayStr;
   const paidRef  = refEl  ? refEl.value.trim() : '';
-  const existing = payrollRecord(teacherId, payrollMonth);
-  // Keep the amount actually paid, so a later change to that month's classes can't silently change the slip.
+  const amountEl = document.getElementById('prPaidAmount_' + teacherId);
   const figs = salarySlipFigures(teacherId, payrollMonth);
-  const paidAmount = figs ? Math.round(figs.netPayable * 100) / 100 : null;
+  const enteredAmount = amountEl ? Number(amountEl.value) : (figs ? figs.netPayable : NaN);
+  if (!Number.isFinite(enteredAmount) || enteredAmount < 0) { payrollMsg = 'Enter a valid actual payment amount (zero or more).'; render(); return; }
+  const existing = payrollRecord(teacherId, payrollMonth);
+  // Store the actual amount transferred, including a partial payment or prior-month carry-forward.
+  const paidAmount = Math.round(enteredAmount * 100) / 100;
   let saveError = null;
   if (existing) {
     const patch = { paid: true, paid_date: paidDate, paid_reference: paidRef, paid_amount: paidAmount, updated_at: new Date().toISOString() };
@@ -4749,7 +4752,42 @@ function payrollUncountedClasses(sessions) {
     return !subj || !categories.some(c => c.id === subj.category) || !TYPES.includes(s.classType) || !RATE_MODES.includes(s.mode);
   }).reduce((a, s) => a + s.count, 0);
 }
-function salarySlipFigures(teacherId, month) {
+// Reconstruct payroll month totals using the same current attendance, teacher rates and converted-demo rules as Teacher Payroll.
+function payrollBaseFigures(teacherId, month) {
+  // Reuse the exact Teacher Payroll calculator. If any classes have no valid rate,
+  // do not manufacture a historical variance from an incomplete payroll calculation.
+  const figures = salarySlipFigures(teacherId, month, false);
+  if (!figures || figures.unrated.length) return null;
+  return { net: figures.netPayable };
+}
+
+// Positive historical differences remain owed. A later paid month settles them only to the extent
+// its recorded payment exceeds that month's own recalculated base + manual adjustment. Allocation is FIFO.
+function payrollCarryForward(teacherId, targetMonth) {
+  const records = data.teacherPayrollRecords.filter(r => r.teacherId === teacherId && r.paid && r.month < targetMonth)
+    .slice().sort((a,b) => a.month.localeCompare(b.month));
+  const pending = [];
+  records.forEach(record => {
+    if (record.paidAmount == null) return;
+    const base = payrollBaseFigures(teacherId, record.month);
+    if (!base) return;
+    const delta = Math.round((base.net - Number(record.paidAmount)) * 100) / 100;
+    if (delta > 0.005) pending.push({ month: record.month, remaining: delta });
+    else if (delta < -0.005) {
+      let surplus = -delta;
+      for (const item of pending) {
+        if (surplus <= 0.005) break;
+        const used = Math.min(item.remaining, surplus);
+        item.remaining = Math.round((item.remaining - used) * 100) / 100;
+        surplus = Math.round((surplus - used) * 100) / 100;
+      }
+    }
+  });
+  return { amount: Math.round(pending.reduce((sum,x)=>sum+x.remaining,0)*100)/100,
+    items: pending.filter(x=>x.remaining>0.005).map(x=>({month:x.month,amount:x.remaining})) };
+}
+
+function salarySlipFigures(teacherId, month, includeCarryForward = true) {
   const teacher = data.teachers.find(t => t.id === teacherId);
   if (!teacher) return null;
   const mine = data.sessions.filter(s => s.teacherId === teacherId && s.date.startsWith(month));
@@ -4772,10 +4810,12 @@ function salarySlipFigures(teacherId, month) {
   const pr = payrollRecord(teacherId, month);
   const grossPay = basePay + demoBonus;
   const adjustment = pr ? pr.adjustment : 0;
+  const carry = includeCarryForward ? payrollCarryForward(teacherId, month) : { amount: 0, items: [] };
   return {
     teacher, month, lines, unrated, demoLines, demoBonus, basePay, grossPay, adjustment,
     adjNote: pr ? (pr.adjustmentNote || '') : '',
-    netPayable: grossPay + adjustment,
+    carryForward: carry.amount, carryForwardItems: carry.items,
+    netPayable: grossPay + adjustment + carry.amount,
     paid: pr ? pr.paid : false, paidDate: pr ? pr.paidDate : '', paidRef: pr ? pr.paidReference : '',
     paidAmount: pr && pr.paid && pr.paidAmount != null ? pr.paidAmount : null
   };
@@ -4855,6 +4895,7 @@ function salarySlipSheetHtml(f) {
         ${!f.lines.length && !f.demoLines.length ? `<tr><td colspan="3" style="color:#999">No paid classes this month.</td></tr>` : ''}
         ${(f.lines.length > 1 || f.demoBonus > 0) ? `<tr class="sep"><td colspan="3"></td></tr><tr><th colspan="2">Gross earnings</th><td class="r">${money(f.grossPay)}</td></tr>` : ''}
         ${f.adjustment !== 0 ? `<tr><th colspan="2" class="${f.adjustment > 0 ? 'pos' : 'neg'}">${f.adjustment > 0 ? 'Bonus / addition' : 'Deduction'}${f.adjNote ? ' — ' + e(f.adjNote) : ''}</th><td class="r ${f.adjustment > 0 ? 'pos' : 'neg'}">${f.adjustment > 0 ? '+' : '−'}${money(Math.abs(f.adjustment))}</td></tr>` : ''}
+        ${f.carryForward > 0.005 ? `<tr><th colspan="2" class="pos">Prior-month attendance adjustment${f.carryForwardItems.length ? ' — ' + f.carryForwardItems.map(x => e(x.month)).join(', ') : ''}</th><td class="r pos">+${money(f.carryForward)}</td></tr>` : ''}
         <tr class="sep"><td colspan="3"></td></tr>
         <tr class="total-row"><th colspan="2">Net Payable</th><td class="r">${money(f.netPayable)}</td></tr>
       </table>
