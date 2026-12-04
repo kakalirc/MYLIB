@@ -57,7 +57,8 @@ function tableRows(rows,kind){
   const present=r.present,absent=r.absent||0,overdue=r.overdue||0;
   const pct=kind==='teacher'?rate(present+absent,present+absent+overdue):rate(present,present+absent+overdue);
   const den=present+absent+overdue;
-  return '<tr><td><b>'+esc(name)+'</b></td><td>'+present+'</td><td>'+absent+'</td><td>'+overdue+'</td><td class="cdi-rate '+(pct>=80?'cdi-good':pct<60?'cdi-warn':'')+'">'+(den?pct+'%':'—')+'</td><td>'+den+'</td></tr>';
+  const nameCell=kind==='student'&&r.id?'<button type="button" data-student-id="'+esc(r.id)+'" style="border:0;background:none;padding:0;color:inherit;text-decoration:underline;cursor:pointer" onclick="window.parent.postMessage({type:\'mylib:open-student-from-report\',studentId:this.dataset.studentId,label:\'Class Delivery Intelligence\'},window.location.origin)">'+esc(name)+'</button>':'<b>'+esc(name)+'</b>';
+  return '<tr><td>'+nameCell+'</td><td>'+present+'</td><td>'+absent+'</td><td>'+overdue+'</td><td class="cdi-rate '+(pct>=80?'cdi-good':pct<60?'cdi-warn':'')+'">'+(den?pct+'%':'—')+'</td><td>'+den+'</td></tr>';
  }).join('');
 }
 function summary(){
@@ -86,7 +87,7 @@ function render(){
  const x=summary(),d=x.d;
  const teacherTable=x.teacherRows.map(r=>tableRows([r],'teacher')).join('');
  const studentTable=x.studentRows.map(r=>tableRows([r],'student')).join('');
- const overdueRows=d.overdue.slice().sort((a,b)=>a.date.localeCompare(b.date)).slice(0,15).map(s=>'<tr><td>'+dateText(s.date)+'</td><td>'+esc(nameOf(students,s.student_id))+'</td><td>'+esc(nameOf(teachers,s.teacher_id))+'</td><td>'+esc(nameOf(subjects,s.subject_id))+'</td><td>'+esc(s.class_type)+'</td></tr>').join('');
+ const overdueRows=d.overdue.slice().sort((a,b)=>a.date.localeCompare(b.date)).slice(0,15).map(s=>'<tr><td>'+dateText(s.date)+'</td><td><button type="button" data-student-id="'+esc(s.student_id)+'" style="border:0;background:none;padding:0;color:inherit;text-decoration:underline;cursor:pointer" onclick="window.parent.postMessage({type:\'mylib:open-student-from-report\',studentId:this.dataset.studentId,label:\'Class Delivery Intelligence\'},window.location.origin)">'+esc(nameOf(students,s.student_id))+'</button></td><td>'+esc(nameOf(teachers,s.teacher_id))+'</td><td>'+esc(nameOf(subjects,s.subject_id))+'</td><td>'+esc(s.class_type)+'</td></tr>').join('');
  const teacherOptions=teachers.filter(t=>!t.archived).sort((a,b)=>a.name.localeCompare(b.name));
  const studentOptions=students.filter(s=>!s.archived).sort((a,b)=>a.name.localeCompare(b.name));
  const subjectOptions=subjects.slice().sort((a,b)=>a.name.localeCompare(b.name));
