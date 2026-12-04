@@ -4692,11 +4692,15 @@ async function confirmPayrollMarkPaid(teacherId) {
   const dateEl = document.getElementById('prPaidDate_' + teacherId);
   const refEl  = document.getElementById('prPaidRef_'  + teacherId);
   const paidDate = dateEl ? dateEl.value : todayStr;
+  const refEl  = document.getElementById('prPaidRef_'  + teacherId);
   const paidRef  = refEl  ? refEl.value.trim() : '';
-  const existing = payrollRecord(teacherId, payrollMonth);
-  // Keep the amount actually paid, so a later change to that month's classes can't silently change the slip.
+  const amountEl = document.getElementById('prPaidAmount_' + teacherId);
   const figs = salarySlipFigures(teacherId, payrollMonth);
-  const paidAmount = figs ? Math.round(figs.netPayable * 100) / 100 : null;
+  const enteredAmount = amountEl ? Number(amountEl.value) : (figs ? figs.netPayable : NaN);
+  if (!Number.isFinite(enteredAmount) || enteredAmount < 0) { payrollMsg = 'Enter a valid actual payment amount (zero or more).'; render(); return; }
+  const existing = payrollRecord(teacherId, payrollMonth);
+  // Store the actual amount transferred, including a partial payment or prior-month carry-forward.
+  const paidAmount = Math.round(enteredAmount * 100) / 100;
   let saveError = null;
   if (existing) {
     const patch = { paid: true, paid_date: paidDate, paid_reference: paidRef, paid_amount: paidAmount, updated_at: new Date().toISOString() };
