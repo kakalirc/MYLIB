@@ -2321,6 +2321,22 @@ let selectedStudentId = '';
 // Admin Students & Subscriptions: the student's record is split into tabs (one shows at a time).
 const STUDENT_MAINT_TABS = [['profile', 'Profile'], ['subjects', 'Subjects & Classes'], ['fees', 'Fees & Payments'], ['refunds', 'Refunds & Transfers'], ['journey', 'Journey & Notes']];
 let studentMaintTab = 'profile';
+// Return destination for a student opened from a report; retained while the record is reviewed.
+let studentReturnContext = null;
+function openStudentFromReport(id, label) {
+  studentReturnContext = { tab: currentTab, hash: location.hash, scrollY: window.scrollY, label: label || 'report' };
+  studentMaintTab = 'profile';
+  setTab('students');
+  selectStudent(id);
+}
+function returnToStudentReport() {
+  const origin = studentReturnContext;
+  if (!origin) return;
+  studentReturnContext = null;
+  setTab(origin.tab || 'reports');
+  if (origin.hash && location.hash !== origin.hash) location.hash = origin.hash;
+  setTimeout(() => window.scrollTo({ top: Math.max(0, Number(origin.scrollY) || 0), behavior: 'auto' }), 120);
+}
 function setStudentMaintTab(t) { studentMaintTab = t; render(); }
 let contactMsg = '';
 let newSubjectCategory = '';
@@ -16904,6 +16920,7 @@ function renderStudents() {
           ${student.archived ? '<span class="tag cat">Archived</span>' : ''}
         </div>
         <div>
+          ${studentReturnContext ? '<button class="btn-small btn-primary" onclick="returnToStudentReport()">← Back to ' + esc(studentReturnContext.label) + '</button>' : ''}
           <button class="btn-small" onclick="backToStudentList()">← Back to all students</button>
           ${student.archived ? '' : `<button class="btn-small" onclick="openSiblingForm('${student.id}')" title="Create a new student record with these parent and contact details already filled in">📋 Copy to new student</button>`}
           <button class="btn-small" style="color:var(--brick);border-color:var(--brick)" onclick="${student.archived?`toggleArchiveStudent('${student.id}')`:`confirmArchiveStudent('${student.id}')`}">${student.archived?'Unarchive student':'Archive student'}</button>
@@ -17731,7 +17748,7 @@ function renderFees() {
   const zeroBalanceHtml = zeroBalanceRows.length ? `
     <div class="table-scroll"><table>
       <tr><th>Student</th><th>Subject</th><th>Type</th><th>Subscribed</th><th>Used</th><th>Remaining</th><th></th></tr>
-      ${zeroBalanceRows.map(r=>`<tr><td><button type="button" class="btn-small" style="padding:0;border:0;background:none;color:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer;font:inherit" onclick="studentMaintTab='profile';openStudentJourney('${r.studentId}')" title="Open Student Maintenance for ${esc(r.studentName)}">${esc(r.studentName)}</button></td><td>${esc(r.subjectName)}</td><td>${r.neverSubscribed ? '<span class="hint">Never subscribed</span>' : r.type}</td><td>${r.subscribed}</td><td>${r.used}</td><td class="low">${r.remaining}</td><td><button class="btn-small btn-primary" onclick="goToFeeCalculator('${r.studentId}','${r.subjectId}','${r.type}')">Request Fees</button>${aiRenewalHtml(r.studentId)}  </td></tr>`).join('')}
+      ${zeroBalanceRows.map(r=>`<tr><td><button type="button" class="btn-small" style="padding:0;border:0;background:none;color:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer;font:inherit" onclick="openStudentFromReport('${r.studentId}','Students Needing Renewal')" title="Open Student Maintenance for ${esc(r.studentName)}">${esc(r.studentName)}</button></td><td>${esc(r.subjectName)}</td><td>${r.neverSubscribed ? '<span class="hint">Never subscribed</span>' : r.type}</td><td>${r.subscribed}</td><td>${r.used}</td><td class="low">${r.remaining}</td><td><button class="btn-small btn-primary" onclick="goToFeeCalculator('${r.studentId}','${r.subjectId}','${r.type}')">Request Fees</button>${aiRenewalHtml(r.studentId)}  </td></tr>`).join('')}
     </table></div>` : '<div class="empty">No active students currently need renewal.</div>';
   const pendingRequestRows = data.subscriptions.filter(s=>s.kind==='Request')
     .slice().sort((a,b)=>(a.date||'').localeCompare(b.date||''));
