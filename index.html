@@ -4749,7 +4749,51 @@ function payrollUncountedClasses(sessions) {
     return !subj || !categories.some(c => c.id === subj.category) || !TYPES.includes(s.classType) || !RATE_MODES.includes(s.mode);
   }).reduce((a, s) => a + s.count, 0);
 }
-function salarySlipFigures(teacherId, month) {
+// Reconstruct payroll month totals using the same current attendance, teacher rates and converted-demo rules as Teacher Payroll.
+function payrollBaseFigures(teacherId, month) {
+  const teacher = data.teachers.find(t => t.id === teacherId);
+  if (!teacher) return null;
+  const mine = data.sessions.filter(s => s.teacherId === teacherId && s.date.startsWith(month));
+  let basePay = 0;
+  categories.forEach(c => TYPES.forEach(ty => RATE_MODES.forEach(md => {
+    const cnt = mine.filter(s => { const subj = subject(s.subjectId); return subj && subj.category === c.id && s.classType === ty && s.mode === md; })
+      .reduce((a, s) => a + s.count, 0);
+    if (cnt) basePay += cnt * ((teacher.rates || {})[rateKey(c.id, ty, md)] || 0);
+  })));
+  const demoBonus = data.demoLogs.filter(d => d.teacherId === teacherId && d.status === 'Converted' && (d.convertedAt || d.date || '').startsWith(month))
+    .reduce((a, d) => a + (Number(d.bonusAmount) || 0), 0);
+  const pr = payrollRecord(teacherId, month);
+  const adjustment = pr ? Number(pr.adjustment) || 0 : 0;
+  return { basePay, demoBonus, adjustment, net: basePay + demoBonus + adjustment };
+}
+
+// Positive historical differences remain owed. A later paid month settles them only to the extent
+// its recorded payment exceeds that month's own recalculated base + manual adjustment. Allocation is FIFO.
+function payrollCarryForward(teacherId, targetMonth) {
+  const records = data.teacherPayrollRecords.filter(r => r.teacherId === teacherId && r.paid && r.month < targetMonth)
+    .slice().sort((a,b) => a.month.localeCompare(b.month));
+  const pending = [];
+  records.forEach(record => {
+    if (record.paidAmount == null) return;
+    const base = payrollBaseFigures(teacherId, record.month);
+    if (!base) return;
+    const delta = Math.round((base.net - Number(record.paidAmount)) * 100) / 100;
+    if (delta > 0.005) pending.push({ month: record.month, remaining: delta });
+    else if (delta < -0.005) {
+      let surplus = -delta;
+      for (const item of pending) {
+        if (surplus <= 0.005) break;
+        const used = Math.min(item.remaining, surplus);
+        item.remaining = Math.round((item.remaining - used) * 100) / 100;
+        surplus = Math.round((surplus - used) * 100) / 100;
+      }
+    }
+  });
+  return { amount: Math.round(pending.reduce((sum,x)=>sum+x.remaining,0)*100)/100,
+    items: pending.filter(x=>x.remaining>0.005).map(x=>({month:x.month,amount:x.remaining})) };
+}
+
+function salarySlipFigures(teacherId, month, includeCarryForward = true) {
   const teacher = data.teachers.find(t => t.id === teacherId);
   if (!teacher) return null;
   const mine = data.sessions.filter(s => s.teacherId === teacherId && s.date.startsWith(month));
@@ -4772,10 +4816,12 @@ function salarySlipFigures(teacherId, month) {
   const pr = payrollRecord(teacherId, month);
   const grossPay = basePay + demoBonus;
   const adjustment = pr ? pr.adjustment : 0;
+  const carry = includeCarryForward ? payrollCarryForward(teacherId, month) : { amount: 0, items: [] };
   return {
     teacher, month, lines, unrated, demoLines, demoBonus, basePay, grossPay, adjustment,
     adjNote: pr ? (pr.adjustmentNote || '') : '',
-    netPayable: grossPay + adjustment,
+    carryForward: carry.amount, carryForwardItems: carry.items,
+    netPayable: grossPay + adjustment + carry.amount,
     paid: pr ? pr.paid : false, paidDate: pr ? pr.paidDate : '', paidRef: pr ? pr.paidReference : '',
     paidAmount: pr && pr.paid && pr.paidAmount != null ? pr.paidAmount : null
   };
@@ -4855,6 +4901,7 @@ function salarySlipSheetHtml(f) {
         ${!f.lines.length && !f.demoLines.length ? `<tr><td colspan="3" style="color:#999">No paid classes this month.</td></tr>` : ''}
         ${(f.lines.length > 1 || f.demoBonus > 0) ? `<tr class="sep"><td colspan="3"></td></tr><tr><th colspan="2">Gross earnings</th><td class="r">${money(f.grossPay)}</td></tr>` : ''}
         ${f.adjustment !== 0 ? `<tr><th colspan="2" class="${f.adjustment > 0 ? 'pos' : 'neg'}">${f.adjustment > 0 ? 'Bonus / addition' : 'Deduction'}${f.adjNote ? ' — ' + e(f.adjNote) : ''}</th><td class="r ${f.adjustment > 0 ? 'pos' : 'neg'}">${f.adjustment > 0 ? '+' : '−'}${money(Math.abs(f.adjustment))}</td></tr>` : ''}
+        ${f.carryForward > 0.005 ? `<tr><th colspan="2" class="pos">Prior-month attendance adjustment${f.carryForwardItems.length ? ' — ' + f.carryForwardItems.map(x => e(x.month)).join(', ') : ''}</th><td class="r pos">+${money(f.carryForward)}</td></tr>` : ''}
         <tr class="sep"><td colspan="3"></td></tr>
         <tr class="total-row"><th colspan="2">Net Payable</th><td class="r">${money(f.netPayable)}</td></tr>
       </table>
