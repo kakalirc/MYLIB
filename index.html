@@ -825,7 +825,11 @@ if (location.hostname !== 'app.libeducation.com') {
 .pending-fee-requests-table th,
 .pending-fee-requests-table td {
   min-width:0; max-width:none; padding:10px 9px; vertical-align:top;
-  white-space:normal; overflow-wrap:normal; word-break:normal; hyphens:none;
+  white-space:normal; overflow-wrap:anywhere; word-break:normal; hyphens:none;
+}
+.pending-fee-family-summary-main,
+.pending-fee-family-summary-actions {
+  min-width:0; overflow-wrap:anywhere;
 }
 .pending-fee-requests-table th {
   position:static; background:var(--soft); color:var(--muted);
