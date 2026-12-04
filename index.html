@@ -2328,8 +2328,11 @@ window.addEventListener('message', function(event) {
   if (event.origin !== window.location.origin || !event.data || event.data.type !== 'mylib:open-student-from-report') return;
   const frame = document.querySelector('iframe[title="Revenue Intelligence"]');
   if (!frame || event.source !== frame.contentWindow) return;
-  const id = String(event.data.studentId || '');
-  if (!id || !data.students.some(s => String(s.id) === id)) return;
+  const id = String(event.data.studentId || '').trim();
+  // The report is backed by the same student records, but the parent app's
+  // in-memory student list may not yet contain every ledger student. Do not
+  // block navigation on that cache check; selectStudent handles the ID.
+  if (!id) return;
   openStudentFromReport(id, String(event.data.label || 'Revenue Intelligence'));
 });
 function openStudentFromReport(id, label) {
