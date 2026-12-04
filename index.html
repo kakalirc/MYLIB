@@ -5248,7 +5248,7 @@ function printCertificate(studentId) {
 function demoBonusIsPaid(demo) {
   if (!demo) return false;
   const month = (demo.convertedAt || demo.date || '').slice(0, 7);
-  if (!demo.teacherId || !/^\\d{4}-\\d{2}$/.test(month)) return false;
+  if (!demo.teacherId || !/^\d{4}-\d{2}$/.test(month)) return false;
   const payroll = payrollRecord(demo.teacherId, month);
   return !!(payroll && payroll.paid);
 }
