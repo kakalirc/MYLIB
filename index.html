@@ -2267,6 +2267,7 @@ let classesPerTeacherFilter = ''; // '' = nothing picked yet, 'ALL' = every teac
 let classesPerTeacherTypeFilter = ''; // '' = both, else 'Group' or 'Individual'
 let classesPerTeacherModeFilter = ''; // '' = both, else 'Online' or 'Offline'
 let payrollTeacherFilter = '';
+let payrollTeacherStatusFilter = 'active'; // payroll picker defaults to active teachers; archived teachers are a separate scope
 let payrollShowDetails = false; // the Category/Type breakdown columns are hidden until asked for
 let payrollMarkingPaidId = null; // teacher_id currently in "mark paid" flow
 let payrollAdjDraft = {}; // { [teacherId]: { amount: '', note: '' } } — in-progress edits
@@ -4969,7 +4970,8 @@ function printSalarySlip(teacherId, month) {
 // Every teacher shown on the Payroll page for the month, one slip per page.
 // Teachers with nothing to pay and no classes that month are skipped.
 function printAllSalarySlips() {
-  const pool = payrollTeacherFilter === '' ? [] : byName(payrollTeacherFilter === 'ALL' ? data.teachers : data.teachers.filter(t => t.id === payrollTeacherFilter));
+  const payrollScope = data.teachers.filter(t => !!t.archived === (payrollTeacherStatusFilter === 'archived'));
+  const pool = payrollTeacherFilter === '' ? [] : byName(payrollTeacherFilter === 'ALL' ? payrollScope : payrollScope.filter(t => t.id === payrollTeacherFilter));
   const figs = pool.map(t => salarySlipFigures(t.id, payrollMonth))
     .filter(f => f && (f.netPayable !== 0 || f.lines.length || f.unrated.length || f.demoLines.length));
   if (!figs.length) { payrollMsg = 'No teacher has classes or pay for this month.'; render(); return; }
@@ -7932,8 +7934,11 @@ function filterPayrollTeacherPicker() {
   const term = document.getElementById('payrollTeacherSearchBox').value.trim();
   const select = document.getElementById('payrollTeacherPickerSelect');
   if (!select) return;
-  const opts = byName(data.teachers.filter(t=>teacherMatchesSearch(t, term))).map(t=>`<option value="${t.id}" ${payrollTeacherFilter===t.id?'selected':''}>${esc(teacherLabel(t))}${t.archived?' (archived)':''}</option>`).join('');
-  select.innerHTML = `<option value="" ${payrollTeacherFilter===''?'selected':''}>Pick a teacher…</option><option value="ALL" ${payrollTeacherFilter==='ALL'?'selected':''}>All Teachers</option>` + opts;
+  const archivedScope = payrollTeacherStatusFilter === 'archived';
+  const pool = data.teachers.filter(t => !!t.archived === archivedScope && teacherMatchesSearch(t, term));
+  const opts = byName(pool).map(t=>`<option value="${t.id}" ${payrollTeacherFilter===t.id?'selected':''}>${esc(teacherLabel(t))}</option>`).join('');
+  const allLabel = archivedScope ? 'All Archived Teachers' : 'All Active Teachers';
+  select.innerHTML = `<option value="" ${payrollTeacherFilter===''?'selected':''}>Pick a teacher…</option><option value="ALL" ${payrollTeacherFilter==='ALL'?'selected':''}>${allLabel}</option>` + opts;
 }
 function filterRegisterTeacherPicker() {
   const term = document.getElementById('registerTeacherSearchBox').value.trim();
@@ -15213,6 +15218,7 @@ function setClassesPerTeacherFilter(v) { classesPerTeacherFilter = v; render(); 
 function setClassesPerTeacherTypeFilter(v) { classesPerTeacherTypeFilter = v; render(); }
 function setClassesPerTeacherModeFilter(v) { classesPerTeacherModeFilter = v; render(); }
 function setPayrollTeacherFilter(v) { payrollTeacherFilter = v; render(); }
+function setPayrollTeacherStatusFilter(v) { payrollTeacherStatusFilter = v === 'archived' ? 'archived' : 'active'; payrollTeacherFilter = ''; render(); }
 function togglePayrollDetails() { payrollShowDetails = !payrollShowDetails; render(); }
 function setStudentBalanceStatusFilter(v) { studentBalanceStatusFilter = v; render(); }
 function setStudentBalanceBalanceFilter(v) { studentBalanceBalanceFilter = v; render(); }
