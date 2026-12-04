@@ -19025,7 +19025,7 @@ function renderWixBookings() {
             // Board, parent mobile and notes sit in grey under the student's name, and time under the date, so the register fits a laptop.
             const sub = html => `<div class="hint" style="margin:2px 0 0">${html}</div>`;
             const boardMobile = [d.board ? esc(d.board) : '', d.parentMobile ? `<span style="white-space:nowrap">${esc(d.parentMobile)}${copyBtnHtml(d.parentMobile)}</span>` : ''].filter(Boolean).join(' · ');
-            return `<tr><td>${d.date?dayDate(d.date):'—'}${d.demoTime ? sub(esc(d.demoTime)) : ''}</td><td>${esc(tName)}</td><td>${esc(d.subjectId?subjectName(d.subjectId):'—')}</td><td>${esc(d.studentName||'—')}${boardMobile ? sub(boardMobile) : ''}${d.notes ? `<div class="hint" style="margin:2px 0 0;font-style:italic">${esc(d.notes)}</div>` : ''}</td><td>${linkSection}</td><td>${statusBadge}</td><td>${d.status==='Converted'?'₹'+d.bonusAmount:'—'}</td><td>${actions}</td></tr>` + lostForm;
+            return `<tr><td>${d.date?dayDate(d.date):'—'}${d.demoTime ? sub(esc(d.demoTime)) : ''}</td><td>${esc(tName)}</td><td>${esc(d.subjectId?subjectName(d.subjectId):'—')}</td><td>${studentMaintenanceLink(d.linkedStudentId, d.studentName||'—')}${boardMobile ? sub(boardMobile) : ''}${d.notes ? `<div class="hint" style="margin:2px 0 0;font-style:italic">${esc(d.notes)}</div>` : ''}</td><td>${linkSection}</td><td>${statusBadge}</td><td>${d.status==='Converted'?'₹'+d.bonusAmount:'—'}</td><td>${actions}</td></tr>` + lostForm;
           }).join('')
           + '</table></div>';
       })()}
