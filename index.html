@@ -797,6 +797,76 @@ if (location.hostname !== 'app.libeducation.com') {
 }
 
 
+/* Pending fee requests: readable family-grouped table and consistent selection toolbar. */
+.pending-fee-overview {
+  display:grid; grid-template-columns:repeat(3,minmax(130px,max-content)); gap:8px 24px;
+  align-items:center; margin:10px 0 14px; padding:13px 16px;
+  border:1px solid var(--line); border-radius:10px; background:var(--paper);
+}
+.pending-fee-overview > div { display:flex; flex-direction:column; gap:3px; }
+.pending-fee-overview-label { color:var(--muted); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
+.pending-fee-overview > div > b { font-size:19px; font-variant-numeric:tabular-nums; }
+.pending-fee-overview p { grid-column:1/-1; margin:0; color:var(--muted); font-size:12px; }
+.pending-fee-selection-toolbar {
+  display:flex; flex-wrap:wrap; align-items:center; gap:9px 12px;
+  margin:0 0 12px; padding:10px 12px; border:1px solid var(--line);
+  border-radius:9px; background:var(--soft);
+}
+.pending-fee-selection-toolbar > label { display:inline-flex; align-items:center; gap:8px; margin:0; font-weight:600; }
+.pending-fee-selection-toolbar > label input { margin:0; }
+.pending-fee-selected-count { margin-right:auto; color:var(--muted); font-size:12px; font-weight:600; }
+.pending-fee-selection-toolbar .btn-small { min-height:34px; padding:6px 11px; white-space:nowrap; }
+.pending-fee-selection-toolbar .pending-fee-delete-selected { border-color:var(--brick); color:var(--brick); }
+.pending-fee-requests-scroll { overflow-x:auto; overflow-y:visible; border:1px solid var(--line); border-radius:10px; background:var(--paper); }
+.pending-fee-requests-table {
+  width:100%; min-width:1360px; max-width:none; table-layout:fixed;
+  border-collapse:collapse; font-size:13px;
+}
+.pending-fee-requests-table th,
+.pending-fee-requests-table td {
+  min-width:0; max-width:none; padding:10px 9px; vertical-align:top;
+  white-space:normal; overflow-wrap:normal; word-break:normal; hyphens:none;
+}
+.pending-fee-requests-table th {
+  position:static; background:var(--soft); color:var(--muted);
+  font-size:11px; font-weight:800; line-height:1.3; letter-spacing:.035em;
+  text-transform:uppercase; text-align:left; border-bottom:1px solid var(--line);
+}
+.pending-fee-requests-table td { border-bottom:1px solid var(--line); line-height:1.45; }
+.pending-fee-requests-table th:nth-child(1), .pending-fee-requests-table td:nth-child(1) { width:4%; }
+.pending-fee-requests-table th:nth-child(2), .pending-fee-requests-table td:nth-child(2) { width:15%; }
+.pending-fee-requests-table th:nth-child(3), .pending-fee-requests-table td:nth-child(3) { width:12%; }
+.pending-fee-requests-table th:nth-child(4), .pending-fee-requests-table td:nth-child(4) { width:8%; }
+.pending-fee-requests-table th:nth-child(5), .pending-fee-requests-table td:nth-child(5) { width:13%; }
+.pending-fee-requests-table th:nth-child(6), .pending-fee-requests-table td:nth-child(6) { width:10%; }
+.pending-fee-requests-table th:nth-child(7), .pending-fee-requests-table td:nth-child(7) { width:8%; }
+.pending-fee-requests-table th:nth-child(8), .pending-fee-requests-table td:nth-child(8) { width:11%; }
+.pending-fee-requests-table th:nth-child(9), .pending-fee-requests-table td:nth-child(9) { width:19%; }
+.pending-fee-requests-table th:first-child, .pending-fee-requests-table td:first-child { text-align:center; }
+.pending-fee-requests-table td:nth-child(7) { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.pending-fee-requests-table td:nth-child(8) { font-variant-numeric:tabular-nums; }
+.pending-fee-family-row > td { padding:12px 14px !important; background:var(--soft); border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+.pending-fee-family-summary { gap:8px 16px; }
+.pending-fee-family-summary-main { flex:1 1 100%; align-items:center; gap:8px; }
+.pending-fee-family-summary-main > b:first-child { font-size:15px; }
+.pending-fee-family-summary-main > b:last-child { margin-left:auto; white-space:nowrap; font-size:14px; }
+.pending-fee-family-summary-actions { flex:1 1 100%; gap:8px; }
+.pending-fee-family-summary-actions label { font-size:12px; }
+.pending-fee-family-summary-actions .btn-small { white-space:nowrap; overflow-wrap:normal; }
+@media (min-width:601px) and (max-width:1024px) {
+  .pending-fee-requests-table { min-width:1280px; font-size:12px; }
+  .pending-fee-requests-table th, .pending-fee-requests-table td { padding:8px 7px; }
+}
+@media (max-width:600px) {
+  .pending-fee-overview { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:11px 12px; }
+  .pending-fee-overview > div:last-of-type { grid-column:1/-1; }
+  .pending-fee-overview > div > b { font-size:17px; }
+  .pending-fee-selection-toolbar { gap:8px; padding:9px; }
+  .pending-fee-selected-count { margin-right:0; }
+  .pending-fee-selection-toolbar .btn-small { flex:1 1 auto; }
+  .pending-fee-family-summary-main > b:last-child { margin-left:0; }
+}
+
 /* Parent portal: compact, collapsed student login details. */
 .parent-student-login-details {
   margin: 0 0 12px;
@@ -12153,11 +12223,17 @@ function pendingFeeRequestsByFamilyHtml() {
   const grand = reqs.reduce((a, r) => a + (r.amountPaid || 0), 0);
   const pendingFamilyCount = new Set(reqs.map(r => familyKeyOf(r.studentId))).size;
   const calcFam = feeReqFormHost === 'calc' ? calcSavedFamilyKey() : null;   // its boxes are open under the Fee calculator
-  return verificationHtml + familySkippedHtml() + (feeReminderMsg ? `<div class="hint" style="color:var(--brick)">${esc(feeReminderMsg)}</div>` : '') + `<div class="hint" style="margin-bottom:6px">${reqs.length} request${reqs.length === 1 ? '' : 's'} from ${pendingFamilyCount} famil${pendingFamilyCount === 1 ? 'y' : 'ies'} · ₹${grand.toFixed(2)} in total. Brothers and sisters (same parent login or parent mobile) are shown together with one message.</div>
-    <div class="row-form" style="margin:8px 0;align-items:center">
-      <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" ${allSelected ? 'checked' : ''} onchange="selectAllPendingRequests(this.checked)"> Select all pending requests</label>
+  return verificationHtml + familySkippedHtml() + (feeReminderMsg ? `<div class="hint" style="color:var(--brick)">${esc(feeReminderMsg)}</div>` : '') + `<div class="pending-fee-overview">
+      <div><span class="pending-fee-overview-label">Pending requests</span><b>${reqs.length}</b></div>
+      <div><span class="pending-fee-overview-label">Families</span><b>${pendingFamilyCount}</b></div>
+      <div><span class="pending-fee-overview-label">Total requested</span><b>₹${grand.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}</b></div>
+      <p>Brothers and sisters (same parent login or parent mobile) are grouped together and receive one message.</p>
+    </div>
+    <div class="pending-fee-selection-toolbar">
+      <label><input type="checkbox" ${allSelected ? 'checked' : ''} onchange="selectAllPendingRequests(this.checked)"> <span>Select all pending requests</span></label>
+      <span class="pending-fee-selected-count">${selectedCount} selected</span>
       <button class="btn-small" onclick="selectAllPendingRequests(false)" ${selectedCount ? '' : 'disabled'}>Clear selection</button>
-      <button class="btn-small" style="border-color:var(--brick);color:var(--brick)" onclick="deleteSelectedPendingRequests()" ${selectedCount ? '' : 'disabled'}>Delete selected (${selectedCount})</button>
+      <button class="btn-small pending-fee-delete-selected" onclick="deleteSelectedPendingRequests()" ${selectedCount ? '' : 'disabled'}>Delete selected (${selectedCount})</button>
     </div>
     <div class="table-scroll pending-fee-requests-scroll"><table class="pending-fee-requests-table no-stack">
       <tr class="pending-fee-head"><th>Select</th><th>Student</th><th>Subject</th><th>Type</th><th>Classes requested / paid</th><th>Classes remaining</th><th>Amount</th><th>Requested date</th><th>Reference &amp; working</th></tr>
