@@ -187,18 +187,18 @@
   function payrollBaseForTeacherMonth(teacherId,month){
     const teacher=data.teacherById.get(String(teacherId));if(!teacher)return null;
     const delivery=data.sessions.filter(s=>String(s.teacher_id)===String(teacherId)&&monthOf(s.date)===month);
-    let base=0;
+    let base=0,incomplete=false;
     delivery.forEach(s=>{
       const subject=data.subjectById.get(String(s.subject_id)),category=subject&&data.categoryById.get(String(subject.category));
-      if(!category)return;
+      if(!category){incomplete=true;return;}
       const rate=rateValue((teacher.rates||{})[category.id+'_'+(s.class_type||'Unknown')+'_'+(s.mode||'Unknown')]);
-      if(rate!==null)base+=rate*(Number(s.count)||0);
+      if(rate===null||rate<=0)incomplete=true;else base+=rate*(Number(s.count)||0);
     });
     const bonus=data.demoLogs.filter(d=>String(d.teacher_id)===String(teacherId)&&d.status==='Converted'&&monthOf(d.converted_at||d.date)===month)
       .reduce((sum,d)=>sum+(Number(d.bonus_amount)||0),0);
     const record=data.payroll.find(r=>String(r.teacher_id)===String(teacherId)&&monthOf(r.month)===month);
     const adjustment=record?Number(record.adjustment)||0:0;
-    return {base,bonus,adjustment,total:base+bonus+adjustment};
+    return {base,bonus,adjustment,total:base+bonus+adjustment,complete:!incomplete};
   }
   function payrollCarryForwardForTeacher(teacherId,targetMonth){
     const records=data.payroll.filter(r=>String(r.teacher_id)===String(teacherId)&&r.paid&&monthOf(r.month)<targetMonth)
@@ -206,7 +206,7 @@
     const pending=[];
     records.forEach(record=>{
       if(record.paid_amount==null)return;
-      const base=payrollBaseForTeacherMonth(teacherId,monthOf(record.month));if(!base)return;
+      const base=payrollBaseForTeacherMonth(teacherId,monthOf(record.month));if(!base||!base.complete)return;
       const delta=Math.round((base.total-Number(record.paid_amount))*100)/100;
       if(delta>0.005)pending.push({month:monthOf(record.month),remaining:delta});
       else if(delta< -0.005){
@@ -228,7 +228,7 @@
       const record=data.payroll.find(p=>String(p.teacher_id)===String(x.teacherId)&&monthOf(p.month)===x.month);
       if(record&&record.paid)return null;
       const calc=payrollBaseForTeacherMonth(x.teacherId,x.month);
-      return {month:x.month,teacher_id:x.teacherId,record,calculated:calc?calc.total:null,status:record?'Not marked paid':'Payroll not created',adjustment:record?Number(record.adjustment)||0:0};
+      return {month:x.month,teacher_id:x.teacherId,record,calculated:calc&&calc.complete?calc.total:null,status:record?'Not marked paid':'Payroll not created',adjustment:record?Number(record.adjustment)||0:0};
     }).filter(Boolean).sort((a,b)=>a.month.localeCompare(b.month)||String((data.teacherById.get(String(a.teacher_id))||{}).name||'').localeCompare(String((data.teacherById.get(String(b.teacher_id))||{}).name||'')));
     const carryByTeacher=new Map();
     const teacherIds=new Set(data.payroll.filter(r=>r.paid&&monthOf(r.month)<state.from).map(r=>String(r.teacher_id)));
