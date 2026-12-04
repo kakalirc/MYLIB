@@ -4754,20 +4754,11 @@ function payrollUncountedClasses(sessions) {
 }
 // Reconstruct payroll month totals using the same current attendance, teacher rates and converted-demo rules as Teacher Payroll.
 function payrollBaseFigures(teacherId, month) {
-  const teacher = data.teachers.find(t => t.id === teacherId);
-  if (!teacher) return null;
-  const mine = data.sessions.filter(s => s.teacherId === teacherId && s.date.startsWith(month));
-  let basePay = 0;
-  categories.forEach(c => TYPES.forEach(ty => RATE_MODES.forEach(md => {
-    const cnt = mine.filter(s => { const subj = subject(s.subjectId); return subj && subj.category === c.id && s.classType === ty && s.mode === md; })
-      .reduce((a, s) => a + s.count, 0);
-    if (cnt) basePay += cnt * ((teacher.rates || {})[rateKey(c.id, ty, md)] || 0);
-  })));
-  const demoBonus = data.demoLogs.filter(d => d.teacherId === teacherId && d.status === 'Converted' && (d.convertedAt || d.date || '').startsWith(month))
-    .reduce((a, d) => a + (Number(d.bonusAmount) || 0), 0);
-  const pr = payrollRecord(teacherId, month);
-  const adjustment = pr ? Number(pr.adjustment) || 0 : 0;
-  return { basePay, demoBonus, adjustment, net: basePay + demoBonus + adjustment };
+  // Reuse the exact Teacher Payroll calculator. If any classes have no valid rate,
+  // do not manufacture a historical variance from an incomplete payroll calculation.
+  const figures = salarySlipFigures(teacherId, month, false);
+  if (!figures || figures.unrated.length) return null;
+  return { net: figures.netPayable };
 }
 
 // Positive historical differences remain owed. A later paid month settles them only to the extent
