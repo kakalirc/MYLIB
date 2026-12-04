@@ -16216,7 +16216,7 @@ function renderClassFrequencyTeacher(teacher) {
           const total=p.saved?frequencyCountTotal(p.saved):0;
           const isOpen=frequencyEditorOpen && frequencyEditStudentId===p.student.id && frequencyEditSubjectId===p.subject.id;
           const pattern=p.saved?FREQUENCY_DAYS.filter(([key])=>Number(p.saved[key])>0).map(([key,label])=>`${label.slice(0,3)} ${p.saved[key]}`).join(', '):'';
-          return `<tr><td>${esc(studentLabel(p.student))}</td><td>${esc(p.subject.name)}</td><td>${p.saved?esc(pattern||'0 classes'):'—'}</td><td>${p.saved?total:'—'}</td><td><span class="tag ${p.saved?'':'absent'}">${p.saved?'Configured':'Not configured'}</span></td><td><button class="btn-small ${p.saved?'':'btn-primary'}" onclick="startFrequencyEditor('${p.student.id}','${p.subject.id}')">${p.saved?'Edit':'Set up'}</button></td></tr>${isOpen?`<tr><td colspan="6">${renderFrequencyEditor(teacher.id)}</td></tr>`:''}`;
+          return `<tr><td>${studentMaintenanceLink(p.student.id)}</td><td>${esc(p.subject.name)}</td><td>${p.saved?esc(pattern||'0 classes'):'—'}</td><td>${p.saved?total:'—'}</td><td><span class="tag ${p.saved?'':'absent'}">${p.saved?'Configured':'Not configured'}</span></td><td><button class="btn-small ${p.saved?'':'btn-primary'}" onclick="startFrequencyEditor('${p.student.id}','${p.subject.id}')">${p.saved?'Edit':'Set up'}</button></td></tr>${isOpen?`<tr><td colspan="6">${renderFrequencyEditor(teacher.id)}</td></tr>`:''}`;
         }).join('') : ''}
         ${frequencyFiltersApplied && !filtered.length?'<tr><td colspan="6"><div class="empty">No assigned student–subject pairs match these filters.</div></td></tr>':''}
         ${!frequencyFiltersApplied?'<tr><td colspan="6"><div class="empty">Set filters above and click Apply Filters to view your assigned student–subject records.</div></td></tr>':''}
@@ -17218,7 +17218,7 @@ function renderDashboard() {
         <tr><th>Student</th><th>Parent</th><th>Mobile</th><th>Subject</th><th>Type</th><th>Unused classes</th><th>Expires on</th><th>Days left</th></tr>
         ${expiring.map(r => {
           const st = data.students.find(x=>x.id===r.studentId);
-          return `<tr><td>${esc(studentNameWithCode(r.studentId))}</td><td>${esc(st?(st.parentName||'—'):'—')}</td><td>${esc(st?(st.mobileNumber||'—'):'—')}${copyBtnHtml(st&&st.mobileNumber)}</td><td>${esc(subjectName(r.subjectId))}</td><td>${r.type}</td><td>${fmtN(r.unused)}</td><td>${esc(dayDate(r.expiresOn))}</td><td style="color:var(--brick)">${r.daysLeft}</td></tr>`;
+          return `<tr><td>${studentMaintenanceLink(r.studentId)}</td><td>${esc(st?(st.parentName||'—'):'—')}</td><td>${esc(st?(st.mobileNumber||'—'):'—')}${copyBtnHtml(st&&st.mobileNumber)}</td><td>${esc(subjectName(r.subjectId))}</td><td>${r.type}</td><td>${fmtN(r.unused)}</td><td>${esc(dayDate(r.expiresOn))}</td><td style="color:var(--brick)">${r.daysLeft}</td></tr>`;
         }).join('')}
       </table></div>
     </div>` : '';
@@ -23404,7 +23404,7 @@ function renderTeacherDashboard(teacher) {
       <div class="hint">Unused classes in these payments expire after the expiry date shown (that day itself still counts). Remind the students so the classes can be used in time.</div>
       <div class="table-scroll"><table>
         <tr><th>Student</th><th>Subject</th><th>Type</th><th>Unused classes</th><th>Expires on</th><th>Days left</th></tr>
-        ${expiring.map(r => `<tr><td>${esc(studentNameWithCode(r.studentId))}</td><td>${esc(subjectName(r.subjectId))}</td><td>${r.type}</td><td>${fmtN(r.unused)}</td><td>${esc(dayDate(r.expiresOn))}</td><td style="color:var(--brick)">${r.daysLeft}</td></tr>`).join('')}
+        ${expiring.map(r => `<tr><td>${studentMaintenanceLink(r.studentId)}</td><td>${esc(subjectName(r.subjectId))}</td><td>${r.type}</td><td>${fmtN(r.unused)}</td><td>${esc(dayDate(r.expiresOn))}</td><td style="color:var(--brick)">${r.daysLeft}</td></tr>`).join('')}
       </table></div>
     </div>` : '';
   // Pending Action Items keeps timing review and other action items here; the full Today's Classes table is shown on Dashboard.
@@ -23538,10 +23538,10 @@ function renderTeacherDashboard(teacher) {
       table(['Student', 'Last class', 'Days ago'], notSeenList.map(n => '<tr>' + td(studentMaintenanceLink(n.student.id)) + td(esc(dayDate(n.lastDate))) + td(n.days) + '</tr>'))
       + '<button class="btn-small" style="margin-top:8px" onclick="setTeacherPortalTab(\'students\')">Open My Students</button>', 'var(--line)'));
     if (p.hwLate.length) watch.push(sec('pendHwLate', '⏰ Homework overdue from students', p.hwLate.length, 'Homework past its due date that the student has not handed in yet. Remind the student, or mark it complete if they showed it to you.',
-      table(['Student', 'Homework', 'Due'], p.hwLate.map(h => '<tr>' + td(esc(studentNameWithCode(h.studentId))) + td(esc(h.title || '—')) + td(esc(dayDate(h.dueDate))) + '</tr>'))
+      table(['Student', 'Homework', 'Due'], p.hwLate.map(h => '<tr>' + td(studentMaintenanceLink(h.studentId)) + td(esc(h.title || '—')) + td(esc(dayDate(h.dueDate))) + '</tr>'))
       + '<button class="btn-small" style="margin-top:8px" onclick="teacherPendingLateHomework()">Open Homework</button>', 'var(--line)'));
     if (p.papersLate.length) watch.push(sec('pendPapersLate', '⏰ Practice papers overdue from students', p.papersLate.length, 'Practice papers past their due date that the student has not submitted yet.',
-      table(['Student', 'Paper', 'Due'], p.papersLate.map(a => '<tr>' + td(esc(studentNameWithCode(a.student_id))) + td(esc(a.title)) + td(esc(dayDate(String(a.available_until).slice(0, 10)))) + '</tr>'))
+      table(['Student', 'Paper', 'Due'], p.papersLate.map(a => '<tr>' + td(studentMaintenanceLink(a.student_id)) + td(esc(a.title)) + td(esc(dayDate(String(a.available_until).slice(0, 10)))) + '</tr>'))
       + '<button class="btn-small" style="margin-top:8px" onclick="teacherPendingPapers()">Open Question Bank papers</button>', 'var(--line)'));
     if (p.support.length) watch.push(sec('pendSupport', '🛟 My support requests still open', p.support.length, 'Requests you sent to the office that are not resolved yet. Nothing to do: the office will reply.',
       table(['Sent on', 'Type', 'Request'], p.support.map(t => '<tr>' + td(t.created_at ? esc(dayDate(String(t.created_at).slice(0, 10))) : '—') + td(esc(t.category || '—')) + td(esc(String(t.description || '').slice(0, 120))) + '</tr>')), 'var(--line)'));
