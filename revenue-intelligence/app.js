@@ -185,20 +185,18 @@
     return '<section class="ri-panel"><h2>Subject profitability</h2><p>Subject-level contribution using each student’s applicable fee and the teacher’s maintained rate for the subject category.</p>'+table(['Subject','Category','Sessions','Class units','Fee value','Teacher cost','Gross contribution','Margin'],aggregateSubjects(rows).map(x=>[x.name,x.category,x.sessions,number.format(x.units),money(x.revenue),money(x.cost),money(x.contribution),pct(x.margin)]),'No subject attendance records.')+'</section>';
   }
   function payrollBaseForTeacherMonth(teacherId,month){
-    const teacher=data.teacherById.get(String(teacherId));if(!teacher)return null;
-    const delivery=data.sessions.filter(s=>String(s.teacher_id)===String(teacherId)&&monthOf(s.date)===month);
-    let base=0,incomplete=false;
-    delivery.forEach(s=>{
-      const subject=data.subjectById.get(String(s.subject_id)),category=subject&&data.categoryById.get(String(subject.category));
-      if(!category){incomplete=true;return;}
-      const rate=rateValue((teacher.rates||{})[category.id+'_'+(s.class_type||'Unknown')+'_'+(s.mode||'Unknown')]);
-      if(rate===null||rate<=0)incomplete=true;else base+=rate*(Number(s.count)||0);
+    const delivery=data.attendanceRows.filter(r=>String(r.teacherId)===String(teacherId)&&r.month===month);
+    let base=0,missingRateRows=0,invalidCountRows=0;
+    delivery.forEach(r=>{
+      if(!(Number(r.count)>0)){invalidCountRows++;return;}
+      if(r.cost===null||!(Number(r.teacherRate)>0)){missingRateRows++;return;}
+      base+=Number(r.cost);
     });
     const bonus=data.demoLogs.filter(d=>String(d.teacher_id)===String(teacherId)&&d.status==='Converted'&&monthOf(d.converted_at||d.date)===month)
       .reduce((sum,d)=>sum+(Number(d.bonus_amount)||0),0);
     const record=data.payroll.find(r=>String(r.teacher_id)===String(teacherId)&&monthOf(r.month)===month);
     const adjustment=record?Number(record.adjustment)||0:0;
-    return {base,bonus,adjustment,total:base+bonus+adjustment,complete:!incomplete};
+    return {base,bonus,adjustment,total:base+bonus+adjustment,complete:missingRateRows===0&&invalidCountRows===0,missingRateRows,invalidCountRows};
   }
   // Signed FIFO reconciliation: positive balances are additional salary owed; negative
   // balances are overpayments to recover from the next payroll. Opposite balances offset.
@@ -237,7 +235,7 @@
       const record=data.payroll.find(p=>String(p.teacher_id)===String(x.teacherId)&&monthOf(p.month)===x.month);
       if(record&&record.paid)return null;
       const calc=payrollBaseForTeacherMonth(x.teacherId,x.month);
-      return {month:x.month,teacher_id:x.teacherId,record,calculated:calc&&calc.complete?calc.total:null,status:record?'Not marked paid':'Payroll not created',adjustment:record?Number(record.adjustment)||0:0};
+      return {month:x.month,teacher_id:x.teacherId,record,calc,calculated:calc&&calc.complete?calc.total:null,status:record?'Not marked paid':'Payroll not created',adjustment:record?Number(record.adjustment)||0:0};
     }).filter(Boolean).sort((a,b)=>a.month.localeCompare(b.month)||String((data.teacherById.get(String(a.teacher_id))||{}).name||'').localeCompare(String((data.teacherById.get(String(b.teacher_id))||{}).name||'')));
     const carryByTeacher=new Map();
     const teacherIds=new Set(data.payroll.filter(r=>r.paid&&monthOf(r.month)<state.from).map(r=>String(r.teacher_id)));
@@ -247,18 +245,21 @@
     carryByTeacher.forEach((items,id)=>items.forEach(x=>pendingAdjustments.push([x.month,(data.teacherById.get(id)||{}).name||'Unknown teacher',(x.type==='overpayment_recovery'?'−':'＋')+money(x.amount),x.type==='overpayment_recovery'?'Automatic overpayment recovery in next payroll':'Additional attendance payment in next payroll'])));
     const paidTotal=paidInPeriod.reduce((a,r)=>a+(Number(r.paid_amount)||0),0);
     const outstandingCount=unpaidCarry.length;
+    const incompleteHistorical=data.payroll.filter(r=>r.paid&&monthOf(r.month)<state.from&&(state.teacher==='all'||String(r.teacher_id)===state.teacher)).map(r=>({record:r,calc:payrollBaseForTeacherMonth(r.teacher_id,monthOf(r.month))})).filter(x=>x.calc&&!x.calc.complete);
+    const incompleteUnpaid=unpaidCarry.filter(r=>r.calculated===null).length;
     const months=new Map();
-    const add=(r,kind)=>{const key=String(r.month||'Unknown');let x=months.get(key)||{month:key,paid:0,paidCount:0,outstanding:0,outstandingCount:0,adjustment:0};if(kind==='paid'){x.paid+=Number(r.paid_amount)||0;x.paidCount++;}else{x.outstanding+=Number(r.calculated)||0;x.outstandingCount++;}x.adjustment+=Number(r.adjustment)||0;months.set(key,x);};
+    const add=(r,kind)=>{const key=String(r.month||'Unknown');let x=months.get(key)||{month:key,paid:0,paidCount:0,outstanding:0,outstandingCount:0,incompleteCount:0,adjustment:0};if(kind==='paid'){x.paid+=Number(r.paid_amount)||0;x.paidCount++;}else{x.outstandingCount++;if(r.calculated==null)x.incompleteCount++;else x.outstanding+=r.calculated;}x.adjustment+=Number(r.adjustment)||0;months.set(key,x);};
     paidInPeriod.forEach(r=>add(r,'paid'));unpaidCarry.forEach(r=>add(r,'outstanding'));
-    const summary=Array.from(months.values()).sort((a,b)=>b.month.localeCompare(a.month)).map(x=>[x.month,x.paidCount,money(x.paid),x.outstandingCount,money(x.outstanding),money(x.adjustment)]);
+    const summary=Array.from(months.values()).sort((a,b)=>b.month.localeCompare(a.month)).map(x=>[x.month,x.paidCount,money(x.paid),x.outstandingCount,money(x.outstanding),x.incompleteCount,money(x.adjustment)]);
     const details=paidInPeriod.map(r=>[r.month,(data.teacherById.get(String(r.teacher_id))||{}).name||'Unknown teacher',dateOf(r.paid_date),money(r.paid_amount),money(r.adjustment),r.paid_reference||'—']);
-    const pending=unpaidCarry.map(r=>[r.month,(data.teacherById.get(String(r.teacher_id))||{}).name||'Unknown teacher',r.status,r.calculated==null?'Not calculable':money(r.calculated),money(r.adjustment),'—']);
-    return '<section class="ri-metrics">'+metric('Payroll paid in selected period',money(paidTotal),'Actual payment date falls within selected month range')+metric('Earlier delivery-month payroll unpaid',String(outstandingCount)+' teachers','Includes teachers with deliveries but no payroll record')+metric('Net prior attendance adjustments',money(Array.from(carryByTeacher.values()).flat().reduce((s,x)=>s+(x.type==='overpayment_recovery'?-x.amount:x.amount),0)),'Additional amounts owed less overpayment recoveries')+'</section>'+
-      '<section class="ri-panel"><h2>Payroll & delivery-month reconciliation</h2><p>Delivery months are derived from actual attendance. Teachers with deliveries remain visible even when a payroll record has not yet been created. Current payable is calculated using the Teacher Payroll rates, converted-demo bonuses and any saved adjustment.</p>'+table(['Classes delivered in','Teachers paid in selected period','Amount paid in selected period','Unpaid teachers','Calculated unpaid payroll','Payroll adjustments'],summary,'No payroll payments or earlier-month deliveries for this period.')+'</section>'+
+    const pending=unpaidCarry.map(r=>[r.month,(data.teacherById.get(String(r.teacher_id))||{}).name||'Unknown teacher',r.status,r.calc&&r.calc.complete?money(r.calc.base):r.calc?money(r.calc.base)+' (partial)':'—',money(r.adjustment),r.calculated==null?'INCOMPLETE – excluded':money(r.calculated)]);
+    return '<section class="ri-metrics">'+metric('Payroll paid in selected period',money(paidTotal),'Actual payment date falls within selected month range')+metric('Earlier delivery-month payroll unpaid',String(outstandingCount)+' teachers','Includes teachers with deliveries but no payroll record')+metric('Net prior attendance adjustments',money(Array.from(carryByTeacher.values()).flat().reduce((s,x)=>s+(x.type==='overpayment_recovery'?-x.amount:x.amount),0)),'Additional amounts owed less overpayment recoveries')+metric('Incomplete payroll calculations',String(incompleteUnpaid+incompleteHistorical.length)+' teacher-months','Missing/zero teacher rates or invalid class counts; excluded from payable and carry-forward totals')+'</section>'+
+      '<section class="ri-panel"><h2>Payroll & delivery-month reconciliation</h2><p>Delivery months are derived from attendance. The same effective-dated attendance teacher costs used by Revenue Intelligence are used here. Any missing/zero teacher rate or invalid class count makes the teacher-month incomplete; it is excluded from payable and historical variance calculations rather than treated as ₹0.</p>'+table(['Classes delivered in','Teachers paid in selected period','Amount paid in selected period','Unpaid teachers','Complete unpaid payroll','Incomplete unpaid calculations','Payroll adjustments'],summary,'No payroll payments or earlier-month deliveries for this period.')+'</section>'+
       '<section class="ri-panel"><h2>Payments made in selected period</h2><p>Actual paid amounts, grouped by the payroll month they relate to.</p>'+table(['Delivery month','Teacher','Paid date','Paid amount','Adjustment','Payment reference'],details,'No teacher payroll payments were recorded in the selected payment period.')+'</section>'+
-      '<section class="ri-panel"><h2>Earlier delivery months still unpaid</h2><p>All teachers with attendance in months before the selected period are reconciled against payroll records. A missing record is shown as Payroll not created; existing unpaid records are shown as Not marked paid. Calculated values are estimates from current attendance and current teacher rates, not recorded payments.</p>'+table(['Delivery month','Teacher','Payroll status','Calculated payable','Saved adjustment','Payment reference'],pending,'No earlier-month unpaid payroll deliveries.')+'</section>'+
-      '<section class="ri-panel"><h2>Attendance adjustments pending settlement</h2><p>When attendance changes after a month was paid, the difference between recalculated payroll and the actual payment is carried forward FIFO. Additional amounts are added to the next payroll; overpayments are automatically recovered from the next payroll and clearly identified in the payroll remarks. Recoveries are capped at current-period positive earnings, with any remaining balance carried forward.</p>'+table(['Original delivery month','Teacher','Pending adjustment','Settlement status'],pendingAdjustments,'No historical attendance adjustments are pending.')+'</section>'+
-      '<div class="ri-note">No payroll record or payment status is created by this report. Actual paid amounts and dates remain sourced from teacher_payroll_records. Attendance differences are calculated from current records and are carried forward until a later paid payroll amount covers them.</div>';
+      '<section class="ri-panel"><h2>Earlier delivery months still unpaid</h2><p>Teachers with deliveries before the selected period are included even when no payroll record exists. Partial delivery salary is shown for diagnosis only when the calculation is incomplete; the payable is withheld from totals.</p>'+table(['Delivery month','Teacher','Payroll status','Known delivery salary','Saved adjustment','Calculated payable'],pending,'No earlier-month unpaid payroll deliveries.')+'</section>'+
+      '<section class="ri-panel"><h2>Historical paid payroll – incomplete comparisons</h2><p>These paid teacher-months cannot be reliably compared with the historical payment because at least one attendance row has a missing/zero teacher rate or invalid class count. They are excluded from FIFO carry-forward until the underlying data is corrected.</p>'+table(['Delivery month','Teacher','Rows missing/zero rate','Rows with invalid count','Known delivery salary','Paid amount','Review status'],incompleteHistorical.map(x=>[monthOf(x.record.month),(data.teacherById.get(String(x.record.teacher_id))||{}).name||'Unknown teacher',x.calc.missingRateRows,x.calc.invalidCountRows,money(x.calc.base),money(x.record.paid_amount),'Comparison withheld – resolve rates/counts']),'No incomplete historical paid payroll comparisons.')+'</section>'+
+      '<section class="ri-panel"><h2>Attendance adjustments pending settlement</h2><p>When attendance changes after a month was paid, the difference between recalculated payroll and the actual payment is carried forward FIFO. Additional amounts are added to the next payroll; overpayments are automatically recovered from the next payroll and clearly identified in the payroll remarks. Recoveries are capped at current-period positive earnings, with any remaining balance carried forward. Incomplete historical calculations are not treated as zero.</p>'+table(['Original delivery month','Teacher','Pending adjustment','Settlement status'],pendingAdjustments,'No historical attendance adjustments are pending.')+'</section>'+
+      '<div class="ri-note">No payroll record or payment status is created by this report. Actual paid amounts and dates remain sourced from teacher_payroll_records. Incomplete calculations are explicitly withheld; they do not create a zero-pay assumption or a false variance.</div>';
   }
 
   function renderCash(){
