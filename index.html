@@ -2335,11 +2335,38 @@ window.addEventListener('message', function(event) {
   if (!id) return;
   openStudentFromReport(id, String(event.data.label || 'Revenue Intelligence'));
 });
-function openStudentFromReport(id, label) {
+async function openStudentFromReport(id, label) {
+  const studentId = String(id || '').trim();
+  if (!studentId) return;
   studentReturnContext = { tab: currentTab, hash: location.hash, scrollY: window.scrollY, label: label || 'report' };
   studentMaintTab = 'profile';
   setTab('students');
-  selectStudent(id);
+
+  // Revenue Intelligence can contain ledger students that were not present in
+  // the parent app's initial in-memory student cache. Resolve the authoritative
+  // student record before selecting it; never show a false "no longer exists".
+  let student = data.students.find(s => String(s.id) === studentId);
+  if (!student) {
+    const { data: row, error } = await sb.from('students').select('*').eq('id', studentId).maybeSingle();
+    if (error || !row) {
+      window.alert('Could not open Student Maintenance for this student. ' +
+        (error ? error.message : 'The student record was not found in the students table.'));
+      return;
+    }
+    student = {
+      id: row.id, name: row.name, archived: !!row.archived, code: row.student_code || '',
+      parentName: row.parent_name || '', mobileNumber: row.mobile_number || '', email: row.email || '',
+      address: row.address || '', photo: row.photo || '', gradeId: row.grade_id || '',
+      boardId: row.board_id || '', academicYear: row.academic_year || '',
+      modePreference: row.mode_preference || '', classTypePreference: row.class_type_preference || '',
+      billSeparately: !!row.bill_separately, noBulkDiscount: !!row.no_bulk_discount,
+      createdAt: row.created_at || '', onboardingSource: row.onboarding_source || '',
+      leadSource: row.lead_source || '', leadSourceNote: row.lead_source_note || '',
+      leftOn: row.left_on || '', leftReason: row.left_reason || '', leftNote: row.left_note || ''
+    };
+    data.students.push(student);
+  }
+  selectStudent(studentId);
 }
 function returnToStudentReport() {
   const origin = studentReturnContext;
