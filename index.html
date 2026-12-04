@@ -774,6 +774,17 @@ if (location.hostname !== 'app.libeducation.com') {
     border-bottom: 0;
     padding-top: 9px;
   }
+  .pending-fee-requests-table tr.fee-recently-paid-row {
+    grid-template-areas:
+      "student student"
+      "subject type"
+      "classes remaining"
+      "amount requested"
+      "reference reference";
+  }
+  .pending-fee-requests-table tr.fee-recently-paid-row > td.fee-recently-paid-select-placeholder {
+    display: none;
+  }
   .pending-fee-requests-table tr.pending-fee-request-row > td:nth-child(9)::before { margin-bottom: 5px; }
   .pending-fee-requests-table .pending-request-date { min-width: 0; }
   .pending-fee-requests-table .pending-request-date > b { overflow-wrap: anywhere; }
@@ -12302,7 +12313,7 @@ function pendingFeeRequestsByFamilyHtml() {
             if (r.kind === 'Payment') {
               const until = Date.parse(r.paidAt) + FEE_PAYMENT_VERIFY_MS;
               const markedAt = new Date(r.paidAt).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-              return `<tr class="pending-fee-request-row fee-recently-paid-row" style="background:#fff1b8;border-left:4px solid #d49a00"><td data-label="Select"><span class="hint">—</span></td><td data-label="Student"><b>${studentMaintenanceLink(r.studentId, studentNameWithCode(r.studentId))}</b></td><td data-label="Subject">${esc(subjectName(r.subjectId))}</td><td data-label="Type">${esc(r.type)}</td><td data-label="Classes paid">${r.classes}</td><td data-label="Classes remaining"><span class="hint">—</span></td><td data-label="Amount"><b>${rupees(r.amountPaid)}</b></td><td data-label="Marked paid at"><b>${esc(markedAt)}</b></td><td data-label="Verification"><span style="display:inline-block;padding:3px 7px;border-radius:4px;background:#f5d76e;color:#594000;font-weight:800">✓ RECENTLY PAID</span> <b class="fee-verification-countdown" data-paid-until="${until}" style="display:inline-block;margin-left:4px;padding:3px 7px;border-radius:4px;background:#ffe08a;color:#594000;font-variant-numeric:tabular-nums">${Math.max(0,Math.ceil((until-Date.now())/1000))}s</b><button class="icon-btn" title="Close verification row" aria-label="Close verification row" onclick="dismissRecentlyPaidFeeRequest('${r.id}')">✕</button></td></tr>`;
+              return `<tr class="pending-fee-request-row fee-recently-paid-row" style="background:#fff1b8;border-left:4px solid #d49a00"><td class="fee-recently-paid-select-placeholder" aria-hidden="true"></td><td data-label="Student"><b>${studentMaintenanceLink(r.studentId, studentNameWithCode(r.studentId))}</b></td><td data-label="Subject">${esc(subjectName(r.subjectId))}</td><td data-label="Type">${esc(r.type)}</td><td data-label="Classes paid">${r.classes}</td><td data-label="Classes remaining"><span class="hint">—</span></td><td data-label="Amount"><b>${rupees(r.amountPaid)}</b></td><td data-label="Marked paid at"><b>${esc(markedAt)}</b></td><td data-label="Verification"><span style="display:inline-block;padding:3px 7px;border-radius:4px;background:#f5d76e;color:#594000;font-weight:800">✓ RECENTLY PAID</span> <b class="fee-verification-countdown" data-paid-until="${until}" style="display:inline-block;margin-left:4px;padding:3px 7px;border-radius:4px;background:#ffe08a;color:#594000;font-variant-numeric:tabular-nums">${Math.max(0,Math.ceil((until-Date.now())/1000))}s</b><button class="icon-btn" title="Close verification row" aria-label="Close verification row" onclick="dismissRecentlyPaidFeeRequest('${r.id}')">✕</button></td></tr>`;
             }
             const isEditing = editingRequestId === r.id;
             const subjectOptions = subjectsForStudent(r.studentId).map(s => `<option value="${s.id}" ${editRequestDraft.subjectId===s.id?'selected':''}>${esc(studentLabel(s))}</option>`).join('');
