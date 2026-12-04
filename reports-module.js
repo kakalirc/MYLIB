@@ -254,7 +254,9 @@ function renderReports(only) {
       r.paidDate = pr ? pr.paidDate : '';
       r.paidReference = pr ? pr.paidReference : '';
       r.paidAmount = pr && pr.paid && pr.paidAmount != null ? pr.paidAmount : null;
-      r.net = r.pay + r.adjustment;
+      const carry = payrollCarryForward(r.t.id, payrollMonth);
+      r.carryForward = carry.amount; r.carryForwardItems = carry.items;
+      r.net = r.pay + r.adjustment + r.carryForward;
     } else {
       r.demoLines = []; r.bonus = 0; r.adjustment = 0; r.adjustmentNote = ''; r.paid = false; r.paidDate = ''; r.paidReference = ''; r.net = r.pay;
     }
@@ -350,6 +352,7 @@ function renderReports(only) {
             oninput="(function(el){if(!payrollAdjDraft['${tid}'])payrollAdjDraft['${tid}']={};payrollAdjDraft['${tid}'].note=el.value;})(this)"
             onblur="savePayrollAdjustment('${tid}')">
           ${r.adjustment !== 0 ? `<span style="font-size:11px;color:${r.adjustment<0?'var(--brick)':'var(--forest)'}">${r.adjustment>0?'+':''}₹${r.adjustment.toFixed(2)}${r.adjustmentNote?' — '+esc(r.adjustmentNote):''}</span>` : ''}
+          ${r.carryForward > 0.005 ? `<span style="font-size:11px;color:var(--forest)">Prior-month attendance adjustment: +₹${r.carryForward.toFixed(2)}${r.carryForwardItems.length ? ' ('+r.carryForwardItems.map(x=>x.month).join(', ')+')' : ''}</span>` : ''}
         </div>`;
         const statusHtml = r.paid
           ? `<div style="display:flex;flex-direction:column;gap:3px">
