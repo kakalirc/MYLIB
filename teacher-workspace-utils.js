@@ -10,12 +10,12 @@
     const current = now instanceof Date ? now : new Date(now || Date.now());
     const year = current.getFullYear();
     const month = current.getMonth();
-    if (range === 'all') return { start: '0000-01-01', end: '9999-12-31' };
-    if (range === 'custom') return { start: from || '0000-01-01', end: to || '9999-12-31' };
-    if (range === 'fy') return { start: (month >= 3 ? year : year - 1) + '-04-01', end: '9999-12-31' };
+    if (range === 'all') return { start: '0000-01-01', end: dateString(current) };
+    if (range === 'custom') return { start: from || '0000-01-01', end: to || dateString(current) };
+    if (range === 'fy') return { start: (month >= 3 ? year : year - 1) + '-04-01', end: dateString(current) };
     const months = range === '6m' ? 6 : 3;
     const start = new Date(year, month - months + 1, 1);
-    return { start: dateString(start), end: '9999-12-31' };
+    return { start: dateString(start), end: dateString(current) };
   }
 
   function filterAttendanceSessions(rows, range, from, to, now) {
