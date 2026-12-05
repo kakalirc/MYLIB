@@ -8449,12 +8449,13 @@ function studentPoolUsed(studentId, teacherId, type) {
 function studentPoolRemaining(studentId, teacherId, type) {
   return studentPoolSubscribed(studentId, teacherId, type) - studentPoolUsed(studentId, teacherId, type);
 }
-function sharedPoolDetailHtml(studentId, teacherId, type) {
+function sharedPoolDetailHtml(studentId, teacherId, type, subjectFilterId) {
   const subjects = uniqueSubjectsForStudentAndTeacher(studentId, teacherId);
   const contributingSubjects = subjects.filter(subj =>
     studentSubscribed(studentId, subj.id, type) !== 0 || studentUsed(studentId, subj.id, type) !== 0
   );
-  const displaySubjects = contributingSubjects.length ? contributingSubjects : subjects;
+  const allDisplaySubjects = contributingSubjects.length ? contributingSubjects : subjects;
+  const displaySubjects = subjectFilterId ? allDisplaySubjects.filter(subj => subj.id === subjectFilterId) : allDisplaySubjects;
   const rows = displaySubjects.map(subj => {
     const purchased = studentSubscribed(studentId, subj.id, type);
     const used = studentUsed(studentId, subj.id, type);
@@ -20758,7 +20759,6 @@ function teacherStudentCardHtml(s, teacher) {
       subjRows.push(`<tr><td>${esc(subj.name)}</td><td colspan="3" class="hint">No credits or attendance yet</td></tr>`);
     }
   });
-  const poolSummary = TYPES.filter(ty => studentPoolSubscribed(s.id, teacher.id, ty) || studentPoolUsed(s.id, teacher.id, ty)).map(ty => sharedPoolDetailHtml(s.id, teacher.id, ty)).join('');
   const search = [s.name, s.code, s.parentName, s.email, gradeName, ...studentNums, ...parentNums].join(' ').toLowerCase();
   const term = teacherStudentSearch.trim().toLowerCase();
   const hidden = term && !search.includes(term);
@@ -20766,7 +20766,6 @@ function teacherStudentCardHtml(s, teacher) {
     <div class="card teacher-student-card" data-search="${escAttr(search)}" style="margin-bottom:12px${hidden ? ';display:none' : ''}">
       <h3 style="margin:0 0 2px">${esc(studentLabel(s))}</h3>
       ${classLine ? `<div class="hint" style="margin:0 0 8px">${esc(classLine)}</div>` : ''}
-      <div style="margin:8px 0"><b>Shared subscription balance and deduction source</b>${poolSummary}</div>
       <div style="font-size:14px;line-height:1.8">
         <div><b>Parent:</b> ${s.parentName ? esc(s.parentName) : '<span class="hint">—</span>'}</div>
         <div><b>Parent mobile:</b> ${parentNums.length ? parentNums.map(teacherStudentPhoneLinks).join('') : '<span class="hint">—</span>'}</div>
@@ -20814,23 +20813,47 @@ function newSubsSeenIds(teacher) {
 function markNewSubsSeen(teacher, rows) {
   try { localStorage.setItem(newSubsSeenKey(teacher), JSON.stringify(rows.map(r => r.sub.id))); } catch (e) {}
 }
+let teacherNewSubsStudentId = '';
+let teacherNewSubsSubjectId = '';
+let teacherNewSubsType = '';
+function setTeacherNewSubsFilter(key, value) {
+  if (key === 'student') { teacherNewSubsStudentId = value || ''; teacherNewSubsSubjectId = ''; }
+  else if (key === 'subject') teacherNewSubsSubjectId = value || '';
+  else if (key === 'type') teacherNewSubsType = value || '';
+  render();
+}
 function teacherNewSubsHtml(teacher) {
-  const rows = teacherNewSubscriptions(teacher);
+  const students = byName(studentsForTeacher(teacher.id).filter(st => !st.archived));
+  const allRows = teacherNewSubscriptions(teacher);
+  const availableStudents = new Set(allRows.map(r => r.sub.studentId));
+  const studentId = students.some(st => st.id === teacherNewSubsStudentId) ? teacherNewSubsStudentId : '';
+  if (teacherNewSubsStudentId !== studentId) teacherNewSubsStudentId = studentId;
+  const subjects = studentId ? byName(subjectsForStudentAndTeacher(studentId, teacher.id)) : [];
+  if (!subjects.some(sub => sub.id === teacherNewSubsSubjectId)) teacherNewSubsSubjectId = '';
+  const rows = allRows.filter(r => (!studentId || r.sub.studentId === studentId)
+    && (!teacherNewSubsSubjectId || r.sub.subjectId === teacherNewSubsSubjectId)
+    && (!teacherNewSubsType || r.sub.type === teacherNewSubsType));
   const seen = newSubsSeenIds(teacher);
-  markNewSubsSeen(teacher, rows);
+  const studentOptions = '<option value="">Select student…</option>' + students.map(st => '<option value="' + escAttr(st.id) + '"' + (studentId === st.id ? ' selected' : '') + '>' + esc(studentLabel(st)) + (availableStudents.has(st.id) ? '' : ' · no recent subscription') + '</option>').join('');
+  const subjectOptions = '<option value="">All subjects</option>' + subjects.map(sub => '<option value="' + escAttr(sub.id) + '"' + (teacherNewSubsSubjectId === sub.id ? ' selected' : '') + '>' + esc(sub.name) + '</option>').join('');
+  const typeOptions = '<option value="">All class types</option>' + TYPES.map(ty => '<option value="' + escAttr(ty) + '"' + (teacherNewSubsType === ty ? ' selected' : '') + '>' + esc(ty) + '</option>').join('');
+  if (studentId && rows.length) markNewSubsSeen(teacher, rows);
   return `
     <div class="card" id="teacherNewSubs" style="border-left:4px solid var(--forest)">
       <h2 style="margin-top:0">🆕 New subscriptions <span class="hint" style="font-weight:400">(last ${NEW_SUBS_DAYS} days)</span></h2>
-      ${rows.length ? `<div class="hint" style="margin:0 0 8px">Students who bought classes in your subjects. <b>New student</b> = first classes in that subject, so plan their first class.</div>
-      <div class="table-scroll"><table>
-        <tr><th>Student</th><th>Subject</th><th>Type</th><th>Classes bought</th><th>Paid on</th><th>Expires</th><th>Classes left</th><th></th></tr>
-        ${rows.map(r => { const p = r.sub; return `<tr><td>${esc(studentNameWithCode(p.studentId))}${seen.has(p.id) ? '' : ' <span style="background:var(--gold);color:#fff;border-radius:8px;padding:1px 6px;font-size:11px;font-weight:700">NEW</span>'}</td>
-          <td>${esc(subjectName(p.subjectId))}</td><td>${esc(p.type)}</td><td>${p.classes}</td><td>${esc(dayDate(p.date))}</td>
-          <td>${p.expiresOn ? esc(dayDate(p.expiresOn)) : '<span class="hint">—</span>'}</td><td>${studentRemaining(p.studentId, p.subjectId, p.type)}</td>
-          <td>${r.renewal ? '<span class="hint">Renewal</span>' : '<b style="color:var(--forest)">New student</b>'}</td></tr>`; }).join('')}
-      </table></div>` : `<div class="hint">No new subscriptions in your subjects in the last ${NEW_SUBS_DAYS} days.</div>`}
+      <div class="hint" style="margin:0 0 10px">Select a student to review recent purchases in your subjects. <b>New student</b> means first classes in that subject; <b>Renewal</b> means an earlier purchase exists.</div>
+      <div class="row-form" style="align-items:end;gap:10px;flex-wrap:wrap">
+        <label style="min-width:220px;flex:1">Student<select onchange="setTeacherNewSubsFilter('student',this.value)" style="width:100%;margin-top:4px">${studentOptions}</select></label>
+        <label style="min-width:160px;flex:1">Subject<select onchange="setTeacherNewSubsFilter('subject',this.value)" ${studentId ? '' : 'disabled'} style="width:100%;margin-top:4px">${subjectOptions}</select></label>
+        <label style="min-width:150px;flex:1">Class type<select onchange="setTeacherNewSubsFilter('type',this.value)" style="width:100%;margin-top:4px">${typeOptions}</select></label>
+      </div>
+      ${!studentId ? '<div class="hint" style="margin-top:12px">Choose a student to view their recent subscriptions.</div>' : rows.length ? `<div class="hint" style="margin:12px 0 8px">${rows.length} matching subscription record${rows.length === 1 ? '' : 's'}.</div><div class="table-scroll"><table>
+        <tr><th>Subject</th><th>Type</th><th>Classes bought</th><th>Paid on</th><th>Expires</th><th>Classes left</th><th>Purchase</th></tr>
+        ${rows.map(r => { const p = r.sub; return `<tr><td>${esc(subjectName(p.subjectId))}</td><td>${esc(p.type)}</td><td>${p.classes}</td><td>${esc(dayDate(p.date))}</td><td>${p.expiresOn ? esc(dayDate(p.expiresOn)) : '<span class="hint">—</span>'}</td><td>${studentRemaining(p.studentId, p.subjectId, p.type)}</td><td>${r.renewal ? '<span class="hint">Renewal</span>' : '<b style="color:var(--forest)">New student</b>'}</td></tr>`; }).join('')}
+      </table></div>` : '<div class="hint" style="margin-top:12px">No matching subscriptions in the last ' + NEW_SUBS_DAYS + ' days.</div>'}
     </div>`;
 }
+
 let teacherWorkspaceHistoryRange = '3m';
 let teacherWorkspaceHistoryFrom = '';
 let teacherWorkspaceHistoryTo = '';
@@ -21038,6 +21061,39 @@ function teacherOpenHomeworkReview(studentId) {
   hwFilterStatus = 'submitted';
   render();
 }
+let teacherSharedPoolStudentId = '';
+let teacherSharedPoolType = '';
+let teacherSharedPoolSubjectId = '';
+function setTeacherSharedPoolFilter(key, value) {
+  if (key === 'student') { teacherSharedPoolStudentId = value || ''; teacherSharedPoolSubjectId = ''; }
+  else if (key === 'type') teacherSharedPoolType = value || '';
+  else if (key === 'subject') teacherSharedPoolSubjectId = value || '';
+  render();
+}
+function teacherSharedPoolLookupHtml(teacher, students) {
+  const studentId = students.some(st => st.id === teacherSharedPoolStudentId) ? teacherSharedPoolStudentId : '';
+  if (teacherSharedPoolStudentId !== studentId) teacherSharedPoolStudentId = studentId;
+  const student = students.find(st => st.id === studentId);
+  const subjects = student ? byName(uniqueSubjectsForStudentAndTeacher(studentId, teacher.id)) : [];
+  if (!subjects.some(sub => sub.id === teacherSharedPoolSubjectId)) teacherSharedPoolSubjectId = '';
+  const types = TYPES.filter(ty => !student || studentPoolSubscribed(studentId, teacher.id, ty) || studentPoolUsed(studentId, teacher.id, ty));
+  if (teacherSharedPoolType && !TYPES.includes(teacherSharedPoolType)) teacherSharedPoolType = '';
+  const studentOptions = '<option value="">Select student…</option>' + students.map(st => '<option value="' + escAttr(st.id) + '"' + (studentId === st.id ? ' selected' : '') + '>' + esc(studentLabel(st)) + '</option>').join('');
+  const typeOptions = '<option value="">All class types</option>' + TYPES.map(ty => '<option value="' + escAttr(ty) + '"' + (teacherSharedPoolType === ty ? ' selected' : '') + '>' + esc(ty) + '</option>').join('');
+  const subjectOptions = '<option value="">All subjects (attribution)</option>' + subjects.map(sub => '<option value="' + escAttr(sub.id) + '"' + (teacherSharedPoolSubjectId === sub.id ? ' selected' : '') + '>' + esc(sub.name) + '</option>').join('');
+  const matchingTypes = types.filter(ty => !teacherSharedPoolType || ty === teacherSharedPoolType);
+  const details = studentId ? matchingTypes.map(ty => sharedPoolDetailHtml(studentId, teacher.id, ty, teacherSharedPoolSubjectId)).join('') : '';
+  return `<div class="card" id="teacherSharedPool" style="border-left:4px solid var(--forest)">
+    <h3 style="margin-top:0">Shared subscription balance and deduction source</h3>
+    <div class="hint" style="margin:0 0 10px">Choose a student and class type. The spendable shared balance always includes all subjects taught by you; the subject filter only narrows the attribution table and never changes the balance calculation.</div>
+    <div class="row-form" style="align-items:end;gap:10px;flex-wrap:wrap">
+      <label style="min-width:220px;flex:1">Student<select onchange="setTeacherSharedPoolFilter('student',this.value)" style="width:100%;margin-top:4px">${studentOptions}</select></label>
+      <label style="min-width:150px;flex:1">Class type<select onchange="setTeacherSharedPoolFilter('type',this.value)" style="width:100%;margin-top:4px">${typeOptions}</select></label>
+      <label style="min-width:180px;flex:1">Subject attribution<select onchange="setTeacherSharedPoolFilter('subject',this.value)" ${studentId ? '' : 'disabled'} style="width:100%;margin-top:4px">${subjectOptions}</select></label>
+    </div>
+    ${!studentId ? '<div class="hint" style="margin-top:12px">Choose a student to view their shared balance and deduction source.</div>' : details || '<div class="hint" style="margin-top:12px">No subscription or attendance entries for this selection.</div>'}
+  </div>`;
+}
 function renderTeacherStudents(teacher) {
   const list = byName(studentsForTeacher(teacher.id).filter(s=>!s.archived));
   if (!list.length) return `<div class="card"><h2>My Students</h2><div class="empty">No students are enrolled in your subjects yet.</div></div>`;
@@ -21046,14 +21102,14 @@ function renderTeacherStudents(teacher) {
   return `
     <div class="card">
       <h2>My Students <span class="hint" style="font-weight:400">(${list.length})</span> ${helpBtn('my-students')}</h2>
-      <div class="hint" style="margin:0 0 8px">Contact details and class balances for students enrolled in your subjects.</div>
+      <div class="hint" style="margin:0 0 8px">Search student contact details and review subject-level purchase and attendance history.</div>
       <input type="search" placeholder="Search name, parent, phone or email…" value="${escAttr(teacherStudentSearch)}" oninput="teacherStudentsFilter(this.value)" style="width:100%;max-width:360px">
     </div>
     ${teacherNewSubsHtml(teacher)}
+    ${teacherSharedPoolLookupHtml(teacher, list)}
     ${cards.join('')}
     <div id="teacherStudentsNone" class="card" style="${anyShown ? 'display:none' : ''}"><div class="empty">No student matches this search.</div></div>`;
 }
-
 function renderTeacherStudyPlans(teacher) {
   const myStudents = byName(data.students.filter(s=>!s.archived && subjectsForStudentAndTeacher(s.id,teacher.id).length));
   if (!myStudents.length) return `<div class="card"><div class="empty">No students are mapped to you yet. Once a student is enrolled in your subjects, they will appear here.</div></div>`;
