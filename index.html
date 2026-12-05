@@ -1531,8 +1531,8 @@ const APP_USAGE_ACTIONS = [
   ['chat.send', 'Chat message sent'], ['ai.use', 'AI button used'],
 ];
 const APP_USAGE_SCREENS = {
-  schedule: 'Class Schedule', students: 'Students', studentworkspace: 'Student Workspace', studyplans: 'Study Plans', homework: 'Homework', questionbank: 'Question Bank', qbmonitoring: 'Question Bank Monitoring',
-  research: 'Research', researchmonitor: 'Research Monitoring', staradmin: 'Star Teacher Monitoring', appusage: 'App Usage', aiusage: 'AI Usage', attendance: 'Give Attendance', report: 'Attendance Report', availability: 'Availability', profile: 'My Profile',
+  schedule: 'Class Schedule', students: 'Students', studentworkspace: 'Student 360°', studyplans: 'Study Plans', homework: 'Homework', questionbank: 'Question Bank', qbmonitoring: 'Question Bank Monitoring',
+  research: 'Research', researchmonitor: 'Research Monitoring', staradmin: 'Star Teacher Monitoring', appusage: 'App Usage', aiusage: 'AI Usage', attendance: 'Give Attendance', report: 'My Attendance Report', availability: 'My Availability', profile: 'My Profile',
   setup: 'Setup / Teachers & Subjects', dashboard: 'Dashboard', log: 'Class Log', chat: 'Communication', wixbookings: 'Demo Bookings',
   fees: 'Fees', rebuildclasses: 'Rebuild Pending Classes', expenses: 'Expenses', reports: 'Reports & Export', payroll: 'Payroll', parents: 'Parents', admins: 'Manage Admins', users: 'Settings', superadmin: 'Superadmin tools',
   audit: 'Audit Log', support: 'Support', ai: 'AI',
@@ -1548,94 +1548,110 @@ function appUsageFeatureLabel(f) {
 // Screen visits and meaningful actions are both considered where the app already tracks them.
 const TEACHER_DAILY_TIPS = [
   {
+    id: 'dashboard', tab: 'dashboard', usageKeys: ['tab:dashboard'],
+    title: 'Teacher Dashboard',
+    lead: 'Use the dashboard tabs to organise your day and follow up on students.',
+    what: 'The redesigned Dashboard is organised into My Day, Action Centre, Student Care, Demos, Performance, Support and Notes. The exact information shown depends on your role access and available records.',
+    points: ['Start with My Day for today’s teaching priorities.', 'Use Action Centre to review work that needs attention.', 'Use Student Care for student follow-ups, and the Demos and Performance tabs for their respective overviews.', 'Open Notes to find and manage student notes without searching through unrelated sections.'],
+    benefit: 'The dashboard groups daily work and follow-ups into focused tabs instead of one long page.'
+  },
+  {
     id: 'schedule', tab: 'schedule', usageKeys: ['tab:schedule', 'class.schedule'],
     title: 'Class Schedule',
-    lead: 'Manage your timetable, weekly frequency, class timings and upcoming classes from one place.',
-    what: 'Use the tabs inside Class Schedule: Timetable for dated classes, Weekly Setup for recurring frequency and timings, Frequency & Timing for detailed student/subject records, Weekly Overview for your teaching pattern and next 7 days, and Extra Class for one-off scheduling.',
-    points: ['Set weekly frequency and class times together in Weekly Setup.', 'Use Frequency & Timing for detailed filters and edits across assigned student–subject pairs.', 'Review actual scheduled classes in Timetable and Weekly Overview.', 'Schedule a one-off class from Extra Class; subscription checks remain in place.'],
-    benefit: 'One workspace keeps the related class-planning tasks together without mixing up the weekly requirement with the actual timetable.'
+    lead: 'Plan recurring classes, manage the dated timetable and handle one-off classes in one workspace.',
+    what: 'Class Schedule brings together Timetable, Weekly Setup, Weekly Overview, Extra Class and My Availability. Weekly Setup is the guided place to configure a student’s recurring weekday frequency and class timings together.',
+    points: ['Use Weekly Setup to set the required weekly pattern and the time for each occurrence, then review the preview before confirming.', 'Use Timetable for actual dated classes and their pending or completed status.', 'Use Weekly Overview to review the recurring pattern and upcoming teaching week.', 'Use Extra Class for a one-off class; existing subscription and scheduling checks still apply.', 'Open My Availability to maintain your weekly teaching windows, leave and free-slot view.'],
+    benefit: 'Keeping the weekly requirement, actual timetable and teacher availability distinct helps prevent scheduling confusion.'
+  },
+  {
+    id: 'availability', tab: 'schedule', subtab: 'availability', usageKeys: ['tab:availability'],
+    title: 'My Availability',
+    lead: 'Keep your available teaching hours and planned leave up to date.',
+    what: 'Open Class Schedule → My Availability to maintain weekly availability, record leave dates and review the free-slots report.',
+    points: ['Add or update the weekdays and time ranges when you can teach.', 'Record leave so the centre can take it into account when planning classes.', 'Review the free-slots report for possible teaching windows.', 'Availability is advisory; actual class scheduling rules and confirmed classes still apply.'],
+    benefit: 'Current availability helps the centre identify suitable teaching windows before arranging classes.'
   },
   {
     id: 'students', tab: 'students', usageKeys: ['tab:students'],
     title: 'My Students',
-    lead: 'Quickly find the students enrolled in your subjects.',
-    what: 'This screen lists your assigned students and provides search, contact details and class-balance information.',
-    points: ['Search by student name, parent, phone or email.', 'Review the learner contact details.', 'Check remaining class balances before planning the next class.'],
-    benefit: 'Use it as your student reference when preparing for classes or contacting a family.'
+    lead: 'Find your assigned students and review their subject and subscription information.',
+    what: 'Use My Students to find learners assigned to your teaching subjects. Search for a student or use the student and subject filters available on the relevant tab.',
+    points: ['Search for a student by name when you need to find a record quickly.', 'Review the subjects you teach for that student.', 'Use the subscription and balances view to understand subscribed, used and remaining classes.', 'Use Student 360° when you need the wider learning and follow-up picture.'],
+    benefit: 'My Students is the practical student and subscription reference; Student 360° brings the wider teaching workflow together.'
+  },
+  {
+    id: 'student360', tab: 'studentworkspace', usageKeys: ['tab:studentworkspace'],
+    title: 'Student 360°',
+    lead: 'Use one student-and-subject workspace to understand the learner and decide what to do next.',
+    what: 'Select a student and subject in Student 360°. The workspace has dedicated tabs for LIB Methodology, Overview, Student Lifecycle, Study Plan, Lesson Prep and the related teaching actions.',
+    points: ['Start with LIB Methodology for the teaching principles and expected learning cycle.', 'Use Overview to review the learner’s profile and current learning context.', 'Use Student Lifecycle to follow the ten operational stages and open their existing workflows.', 'Use Study Plan and Lesson Prep to plan learning and prepare upcoming lessons.', 'Use the remaining tabs for attendance, homework, progress, notes and subscription context.'],
+    benefit: 'Student 360° is the central student workspace: it connects teaching guidance, learning progress and next actions without replacing the existing feature workflows.'
   },
   {
     id: 'studyplans', tab: 'studyplans', usageKeys: ['tab:studyplans', 'studyplan.save'],
     title: 'Study Plans',
-    lead: 'Create a topic-wise plan and track teaching progress for each student and subject.',
-    what: 'Choose a student and subject, add the topics to be covered, and update each topic as Not started, In progress or Done.',
-    points: ['Maintain the topics to be covered.', 'Update progress as lessons are completed.', 'Review how many topics are complete and the overall progress.'],
-    benefit: 'A study plan gives you and the centre a clearer view of the teaching progress and what remains.'
+    lead: 'Maintain a topic-wise learning roadmap for each student and subject.',
+    what: 'Choose a student and subject, add the topics to be covered, organise their sequence and update progress as teaching continues.',
+    points: ['Keep the topic list aligned with the student’s syllabus and learning goals.', 'Update topics as Not started, In progress or Done.', 'Revisit the plan after lessons, homework and progress reviews rather than treating it as a one-time setup.'],
+    benefit: 'A maintained study plan makes the learning journey visible and helps the next lesson build on what the student has already learned.'
   },
   {
     id: 'homework', tab: 'homework', usageKeys: ['tab:homework', 'homework.assign', 'homework.submit', 'homework.review'],
     title: 'Homework',
-    lead: 'Assign work to students and keep track of submissions that need review.',
-    what: 'Choose a student and subject to assign homework, then use the homework list to follow its status, including submitted and late work.',
-    points: ['Create or edit a homework assignment.', 'Filter homework by student and status.', 'Identify submitted work waiting for review.'],
-    benefit: 'Keeping assignments and reviews in this screen makes student follow-up easier.'
+    lead: 'Assign practice and follow up on student submissions.',
+    what: 'Choose a student and subject to assign homework, then monitor its status and review submitted work.',
+    points: ['Create or edit an assignment with clear instructions and a due date.', 'Filter homework by student and status to find work that needs attention.', 'Review submissions and give specific marks or constructive feedback.'],
+    benefit: 'Regular practice and timely feedback help reinforce concepts between classes.'
   },
   {
     id: 'questionbank', tab: 'questionbank', usageKeys: ['tab:questionbank', 'paper.make', 'paper.assign', 'paper.open', 'paper.submit', 'paper.mark'],
-    title: 'Question Bank',
-    lead: 'Review questions and use them to prepare practice papers for students.',
-    what: 'The Question Bank includes a review queue, the full approved question bank and practice-paper tools.',
-    points: ['Review questions awaiting your decision.', 'Find approved questions in the full question bank.', 'Prepare and assign practice papers, then review student attempts.'],
-    benefit: 'Build reusable question material and organise practice work for your students.'
+    title: 'Question Bank & Practice Papers',
+    lead: 'Use approved questions to prepare practice and assess understanding.',
+    what: 'Question Bank provides the available question-review and practice-paper workflows according to your access.',
+    points: ['Review questions awaiting your decision when the review queue is available.', 'Find approved questions in the question bank.', 'Prepare and assign practice papers, then review student attempts and provide feedback.'],
+    benefit: 'Reusable question material helps you set focused practice and identify topics that need reinforcement.'
   },
   {
     id: 'research', tab: 'research', usageKeys: ['tab:research', 'brief.make', 'resource.add', 'resource.share', 'resource.open'],
     title: 'Research & Lesson Prep',
-    lead: 'Prepare a teaching brief for the subject and chapter you are teaching next.',
-    what: 'Select a subject and chapter to get a short brief with key points, a teaching order, common mistakes, examples and practice questions.',
-    points: ['Choose the subject and chapter for your next lesson.', 'Use the brief to organise the lesson flow.', 'Save and revisit lesson-preparation notes and resources.'],
-    benefit: 'Use the brief as a preparation aid. Check AI-generated material against your textbook before class.'
+    lead: 'Prepare the next lesson around the student, subject and chapter.',
+    what: 'Use Research & Lesson Prep where enabled to prepare a teaching brief with key concepts, lesson flow, examples, common mistakes and practice questions.',
+    points: ['Choose the relevant subject and chapter for the upcoming lesson.', 'Use the brief as preparation support and connect it to the student’s Study Plan.', 'Save and revisit useful lesson-preparation notes and resources.', 'Check generated material against the prescribed textbook and syllabus before teaching.'],
+    benefit: 'A prepared lesson has a clearer sequence and gives you more time to focus on the student’s understanding.'
   },
   {
     id: 'attendance', tab: 'attendance', usageKeys: ['tab:attendance', 'attendance.give'],
     title: 'Give Attendance',
-    lead: 'Record the classes you have conducted for your students.',
-    what: 'Select the student, subject, class type and date, then record the class status and number of classes. The screen also shows the available class balance.',
-    points: ['Choose the correct student and subject.', 'Record the class status and class count.', 'Check the balance warning before saving.'],
-    benefit: 'Recording attendance promptly keeps learner class usage and remaining balance up to date.'
+    lead: 'Record each conducted class accurately and promptly.',
+    what: 'Select the correct student, subject, class type and date, then record the class status and class count. Review the displayed class-balance information before saving.',
+    points: ['Confirm the student and subject before recording.', 'Enter the correct date, status and number of classes.', 'Check any balance warning and resolve discrepancies through the existing process.'],
+    benefit: 'Timely attendance records keep class usage and remaining subscription balances reliable.'
   },
   {
     id: 'report', tab: 'report', usageKeys: ['tab:report'],
     title: 'My Attendance Report',
-    lead: 'Review the classes recorded against your teacher account.',
-    what: 'Use the report to review attendance history by month, including the date, student, subject, class type, status and classes recorded.',
-    points: ['Review your recorded classes for the selected month.', 'Check Present and Absent entries.', 'Use the report to verify your class records.'],
-    benefit: 'A regular review helps you spot missing or incorrect attendance entries.'
-  },
-  {
-    id: 'availability', tab: 'availability', usageKeys: ['tab:availability'],
-    title: 'Availability',
-    lead: 'Set your available teaching windows and review the free-slot report.',
-    what: 'Add the weekdays and time ranges when you are available. The Free Slots Report compares those windows with classes already scheduled.',
-    points: ['Add or remove weekly availability windows.', 'Review free time for one day or from today through the current month.', 'Remember that availability is advisory; the actual schedule may still be outside these windows.'],
-    benefit: 'Keeping availability current helps the centre identify possible times when a class can be scheduled.'
+    lead: 'Check the attendance entries recorded against your teacher account.',
+    what: 'Use My Attendance Report to review your recorded class history with the available period and other filters.',
+    points: ['Select the period you want to review.', 'Check the student, subject, date and attendance status for each entry.', 'Use the report to spot missing or incorrect records and follow the existing correction process.'],
+    benefit: 'A regular review helps keep your teaching and attendance records accurate.'
   },
   {
     id: 'profile', tab: 'profile', usageKeys: ['tab:profile'],
     title: 'My Profile',
-    lead: 'Keep your own contact and payment details up to date.',
-    what: 'Review your teacher details, update your mobile number and enter eligible bank or payment details. Your online class link is also shown here when one is saved.',
-    points: ['Update your mobile number.', 'Check the bank/payment details already on record.', 'Review the online class link shown on your profile, if available.'],
-    benefit: 'Accurate profile details help the centre contact you and maintain the correct payment information.'
+    lead: 'Keep your teacher contact and payment details accurate.',
+    what: 'Review the details saved on your teacher profile and the online class link shown there, when one is available.',
+    points: ['Check that your contact number is current.', 'Review the bank or payment details on record.', 'Confirm that any saved online class link is correct.'],
+    benefit: 'Accurate profile information helps the centre contact you and maintain correct payment records.'
   },
   {
     id: 'setup', tab: 'setup', usageKeys: ['tab:setup'],
     title: 'Setup',
-    lead: 'Manage your password and quick-login settings.',
-    what: 'Use this screen to change your password and review biometric quick login for the current device.',
-    points: ['Change your password when required.', 'Set up quick login on a supported device.', 'Remove the quick-login credential for this device if needed.'],
-    benefit: 'Keeping your sign-in details current helps protect access to your teacher account.'
+    lead: 'Manage your account security and sign-in preferences.',
+    what: 'Use Setup to change your password and review quick-login options supported on your current device.',
+    points: ['Change your password when required.', 'Set up biometric quick login on a supported device.', 'Remove the quick-login credential for this device if needed.'],
+    benefit: 'Keeping sign-in settings current helps protect access to your teacher account.'
   }
-];
+];;
 
 function teacherOnboardingHtml() {
   if (currentRole !== 'Teacher' || !teacherOnboardingLoaded || teacherOnboardingCompleted || teacherOnboardingDeferredThisSession) return '';
@@ -1769,6 +1785,7 @@ function openTeacherDailyTipFeature() {
   if (!tip) return;
   teacherDailyTip = null;
   teacherDailyTipPending = null;
+  if (tip.subtab) teacherScheduleTab = tip.subtab;
   setTeacherPortalTab(tip.tab);
 }
 
