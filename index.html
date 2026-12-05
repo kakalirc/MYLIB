@@ -23950,7 +23950,7 @@ function renderTeacherDashboard(teacher) {
       table(['Student', 'Paper', 'Submitted'], p.papers.map(a => '<tr>' + td(studentMaintenanceLink(a.student_id)) + td(esc(a.title)) + td(a.submitted_at ? esc(dayDate(String(a.submitted_at).slice(0, 10))) : '—') + '</tr>'))
       + '<button class="btn-small btn-primary" style="margin-top:8px" onclick="teacherPendingPapers()">Open Question Bank papers</button>'));
     if (p.noPlan.length) act.push(sec('pendNoPlan', '🗺️ Student–subject pairs without a Study Plan' + starPill(p.noPlan.length * 3 + 10), p.noPlan.length, 'Create a topic roadmap for every subject you teach so students and parents can follow progress.',
-      '<div style="font-size:13px;margin:6px 0">' + p.noPlan.map(s => esc(studentLabel(s)) + ' · ' + esc(s.subjectName)).join('<br>') + '</div><button class="btn-small btn-primary" onclick="teacherPendingStudyPlan(\\'' + p.noPlan[0].studentId + '\\',\\'' + p.noPlan[0].subjectId + '\\')">Open first missing Study Plan</button>'));
+       '<div style="font-size:13px;margin:6px 0">' + p.noPlan.map(s => esc(studentLabel(s)) + ' · ' + esc(s.subjectName)).join('<br>') + '</div>' + `<button class="btn-small btn-primary" onclick="teacherPendingStudyPlan('${escAttr(p.noPlan[0].studentId)}','${escAttr(p.noPlan[0].subjectId)}')">Open first missing Study Plan</button>`));
     const quick = [];
     if (p.chats) quick.push(['pendChats', '💬 ' + p.chats + ' unread chat' + (p.chats === 1 ? '' : 's'), 'Open chat', 'toggleChatPanel()']);
     if (p.notifs) quick.push(['pendNotifs', '🔔 ' + p.notifs + ' unread notification' + (p.notifs === 1 ? '' : 's'), 'Open notifications', 'window.scrollTo(0,0);toggleNotifPanel()']);
