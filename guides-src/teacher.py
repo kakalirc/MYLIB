@@ -17,7 +17,7 @@ def guide():
         box('Mark demos done', 'After a demo, press <b>✓ Mark done</b> and add a line on how it went.'),
         box('Class timings to correct', 'Classes at 00:00, 01:00 or 02:00 are placeholders: put in the real time.'),
     ) + note('Where to find it', 'Pending Action Items is at the top of the menu, under Dashboard, with Star Teacher below it when it is on. Class Frequency is in the Teaching group. '
-             'Use the searchable left menu on desktop or the Menu button and bottom navigation on mobile. A daily feature tip may appear on the dashboard when an eligible feature is available; Open Feature takes you to the related screen. '
+             'Use the searchable left menu on desktop or open Menu and use its search field or the bottom navigation on mobile. A daily feature tip may appear on the dashboard when an eligible feature is available; Open Feature takes you to the related screen. '
              'Tap <b>?</b> next to a heading in the app for quick help on that screen.', 'tip'), new=True)
 
     g.add('portal', 'Overview', 'Your portal', 'Your available tabs depend on the access the admin has enabled for your account. Your student and class information is limited to your own teaching assignments.', table(
