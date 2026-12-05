@@ -19,10 +19,10 @@ Status: Working scope for PR #449. This is the source-of-truth checklist for the
 | Give Attendance | **My Work → Attendance** and direct action from Student 360 | Preserve student/subject/type/mode/status/count/remarks, shared-pool balance, confirmation, month locks, edits/deletes, permissions and audit behaviour |
 | Teacher attendance day/month view | **My Work → Attendance history** | Preserve selected-day and month views, current-month editability, historical read-only behaviour, export and status semantics |
 | Student-wise attendance history | **Student 360 → Attendance**, with month selector and custom date range | Filter by selected student, teacher and subject; preserve multi-class count weighting, statuses, historical immutability and export; test month boundaries, empty and custom ranges |
-| Class Schedule | **My Schedule → Timetable** | Preserve day/month views, class grouping, status, class editing, cancellation/clear behaviour and exports |
-| My Students Class Frequency | **My Schedule → Weekly patterns** | Preserve existing frequency rows, filters, suggestions, attendance-based recommendation and frequency summary |
-| Class Frequency Setup | **Student 360 → Schedule → Weekly frequency & timings**, plus a searchable full management view | Preserve all seven weekday integer counts, per-student/subject uniqueness, existing frequency suggestions, teacher assignment checks and zero-frequency semantics |
-| Weekly class timings | **Same combined weekly schedule editor as frequency** | Configure counts and every occurrence time in one draft; validate count/time alignment; preserve per-class-type weekly_times and existing patterns |
+| Class Schedule | **My Schedule → Timetable tab** (separate from the **Weekly Pattern** tab) | Timetable contains day/month views, existing future pending classes, one-off extra classes, class grouping, status, class editing, cancellation/clear behaviour and exports; preserve all existing actions and permissions |
+| My Students Class Frequency | **My Schedule → Weekly Pattern tab** | Keep recurring frequency configuration separate from the live timetable; preserve existing frequency rows, filters, suggestions, attendance-based recommendation and frequency summary |
+| Class Frequency Setup | **My Schedule → Weekly Pattern tab** and **Student 360 → Schedule → Weekly frequency & timings**, plus a searchable full management view | Preserve all seven weekday integer counts, per-student/subject uniqueness, existing frequency suggestions, teacher assignment checks and zero-frequency semantics |
+| Weekly class timings | **Same combined editor inside My Schedule → Weekly Pattern** | Configure counts and every occurrence time in one draft; validate count/time alignment; preserve per-class-type weekly_times and existing patterns |
 | Schedule generation / preview | **Same combined workflow → Preview → Confirm** | Preserve start-date rules, pending-only replacement, past/overdue/completed protection, duplicate prevention, Group slot behaviour, Individual conflicts, leave handling, subscription limits and RPC authority |
 | Individual pending-class edits | **My Schedule → Timetable → Edit class** | Preserve server-side reschedule RPC, teacher ownership and pending-only restrictions |
 | Clear pending schedule | **My Schedule → Weekly patterns → Clear pending** | Preserve confirmation and pending-only scope; never clear completed/history |
@@ -61,6 +61,7 @@ Status: Working scope for PR #449. This is the source-of-truth checklist for the
 - [ ] Every audited teacher feature has a destination and a test.
 - [ ] Student 360 shows student-specific information and provides contextual actions.
 - [ ] Teacher can view a student's attendance for any month or custom period.
+- [ ] Teacher can switch between separate Timetable and Weekly Pattern tabs; one-off classes and existing scheduled classes remain in Timetable.
 - [ ] Teacher can set missing weekly frequency and class timings in one guided workflow.
 - [ ] Schedule preview accurately reflects the saved draft and existing scheduling constraints.
 - [ ] No past/completed attendance or class record is unintentionally modified.
