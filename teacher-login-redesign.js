@@ -36,6 +36,7 @@
       body.teacher-redesign-active .teacher-nav-brand small{display:block;margin-top:3px;color:#9eacb9;font-size:10px;letter-spacing:.08em;text-transform:uppercase}
       body.teacher-redesign-active .teacher-nav-search{width:100%;margin:0 0 12px;padding:10px 11px;border:1px solid #45515e;border-radius:9px;background:#2a3440;color:#fff;font:13px 'Work Sans',sans-serif;outline:none}
       body.teacher-redesign-active .teacher-nav-search:focus{border-color:#86b895;box-shadow:0 0 0 3px rgba(134,184,149,.15)}
+      body.teacher-redesign-active .teacher-mobile-nav-search{display:block;width:calc(100% - 20px);margin:10px;padding:10px 11px;border:1px solid #d6dee6;border-radius:9px;background:#fff;color:#202832;font:13px 'Work Sans',sans-serif;outline:none}
       body.teacher-redesign-active .sidebar-content{min-width:0;padding:0 0 30px}
       body.teacher-redesign-active .teacher-menu-row{display:none}
       body.teacher-redesign-active .sidebar-content .card{border:1px solid #e1e6eb;border-radius:14px;background:#fff;box-shadow:0 3px 12px rgba(26,39,52,.045);padding:clamp(15px,2vw,22px);margin-bottom:14px}
@@ -143,6 +144,27 @@
     });
   }
   window.libTeacherFilterNav=filterNav;
+  function mobileNavSearch() {
+    const dropdown=document.querySelector('#app .mobile-tab-dropdown');
+    if(!dropdown||dropdown.querySelector('#teacher-mobile-nav-search'))return;
+    const input=document.createElement('input');
+    input.id='teacher-mobile-nav-search';input.type='search';input.className='teacher-mobile-nav-search';
+    input.placeholder='Search menu…';input.setAttribute('aria-label','Search teacher menu');
+    input.addEventListener('input',()=>{
+      const q=input.value.trim().toLowerCase();
+      dropdown.querySelectorAll('.mobile-tab-item').forEach(item=>{item.style.display=!q||item.textContent.toLowerCase().includes(q)?'':'none';});
+      const labels=Array.from(dropdown.querySelectorAll('.mobile-group-label'));
+      labels.forEach(label=>{
+        let node=label.nextElementSibling,visible=false;
+        while(node&&!node.classList.contains('mobile-group-label')){
+          if(node.classList.contains('mobile-tab-item')&&node.style.display!=='none')visible=true;
+          node=node.nextElementSibling;
+        }
+        label.style.display=!q||visible?'':'none';
+      });
+    });
+    dropdown.prepend(input);
+  }
   function statsFor(teacher) {
     try {
       const id=teacher.id, today=typeof todayStr!=='undefined'?todayStr:dateKey();
@@ -181,6 +203,7 @@
     const teacher=getTeacher(),sidebar=document.querySelector('#app .sidebar-nav'),content=document.querySelector('#app .sidebar-content');
     if(!teacher||!content)return;
     navBrand(sidebar,teacher);
+    mobileNavSearch();
     const tab=activeTab();
     if(tab==='dashboard')homeHero(content,teacher);else pageHeading(content,tab);
   }
