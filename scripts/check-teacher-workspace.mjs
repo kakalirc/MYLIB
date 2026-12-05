@@ -1,0 +1,85 @@
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+
+const app = readFileSync('index.html', 'utf8');
+const help = readFileSync('help-search.js', 'utf8');
+const guide = readFileSync('guides-src/teacher.py', 'utf8');
+const attendanceMigration = readFileSync('supabase/migrations/20261205120000_attendance_single_source_schedule_reconciliation.sql', 'utf8');
+const require = createRequire(import.meta.url);
+const workspaceUtils = require('../teacher-workspace-utils.js');
+
+
+const requiredTabs = [
+  'attendance','schedule','myfrequency','frequency','report','availability',
+  'students','studentworkspace','studyplans','homework','questionbank','research',
+  'knowledgearena','demoanalysis','classdelivery','teacherperformance',
+  'appraisalframework','profile'
+];
+const missingTabs = requiredTabs.filter(key => !app.includes("'" + key + "'"));
+const requiredFunctions = [
+  'renderTeacherPortal','renderTeacherStudentWorkspace','teacherWorkspaceGo',
+  'renderTeacherAttendance','renderTeacherSchedule','renderClassFrequencyTeacher'
+];
+const missingFunctions = requiredFunctions.filter(name => !app.includes('function ' + name + '('));
+const requiredHelp = ["key: 'studentworkspace'","key: 'frequency'","key: 'weekly-setup'"];
+const missingHelp = requiredHelp.filter(value => !help.includes(value));
+const checks = [
+  [app.includes('teacherQbAccess'), 'Question Bank access guard'],
+  [app.includes('teacherResearchAccess'), 'Research access guard'],
+  [app.includes('teacherFrameworkAccess'), 'Appraisal access guard'],
+  [app.includes('teacher-workspace-utils.js'), 'Teacher Workspace utility is loaded by the app'],
+  [app.includes('window.libTeacherWorkspaceUtils'), 'Student attendance history uses shared tested utilities'],
+  [app.includes('weeklyPatternSetFrequency'), 'Combined weekday frequency editor'],
+  [app.includes("teacherScheduleTab==='extra'") && app.includes(">Extra Class</button>"), 'Extra Class has its own teacher schedule tab'],
+  [app.includes("sb.rpc('schedule_new_class'") && app.includes("result.error === 'not_subscribed'") && app.includes("result.error === 'over_limit'"), 'Extra Class uses existing server-side subscription and scheduled-limit validation'],
+  [app.includes("studentPoolRemainingForSubject(scheduleDraft.studentId,scheduleDraft.subjectId,ty)"), 'Extra Class displays the existing shared subscription-pool balance'],
+  [app.includes("upsert(payload,{onConflict:'student_id,subject_id'})"), 'Combined setup can create a missing frequency row'],
+  [app.includes('Set up frequency &amp; timings'), 'Student 360 has a direct combined schedule action'],
+  [app.includes("teacherWorkspaceHistoryRange==='month'"), 'Student 360 has a specific-month attendance selector'],
+  [guide.includes('Student Workspace: the student 360° view'), 'Teacher PDF source section'],
+  [guide.includes('Class Frequency and class timings together'), 'Teacher Guide explains the combined scheduling workflow'],
+  [app.includes('function teacherTodayGiveAttendance(id)') && app.includes("setTeacherPortalTab('attendance')"), 'Dashboard class shortcut opens the single Give Attendance form'],
+  [!app.includes('function confirmMarkDone(') && !app.includes('mark_scheduled_class_done'), 'Class Schedule and Extra Class have no second attendance-writing action'],
+  [!app.includes('canMarkDone('), 'No legacy Mark done action remains in schedule/dashboard UI'],
+  [guide.includes('Record Present or Absent, count, mode and remarks only in <b>Give Attendance</b>'), 'Teacher Guide identifies Give Attendance as the sole attendance workflow'],
+  [attendanceMigration.includes("'already_linked'") && attendanceMigration.includes('pg_advisory_xact_lock'), 'Attendance schedule reconciliation is idempotent for retried session IDs'],
+  [attendanceMigration.includes('reused_existing_attendance') && attendanceMigration.includes('multiple_matching_attendance_records'), 'Legacy completion RPC reuses one existing attendance row and rejects ambiguous matches']
+];
+const fixedNow = new Date(2026, 11, 5);
+const dateRows = [
+  { date: '2026-09-04', status: 'Present', count: 1 },
+  { date: '2026-09-05', status: 'Present', count: 1 },
+  { date: '2026-10-01', status: 'Present', count: 2 },
+  { date: '2026-12-05', status: 'Absent', count: 1 },
+  { date: '2026-12-06', status: 'Present', count: 1 }
+];
+const lastThree = workspaceUtils.filterAttendanceSessions(dateRows, '3m', '', '', fixedNow);
+const lastSix = workspaceUtils.filterAttendanceSessions(dateRows, '6m', '', '', fixedNow);
+const fy = workspaceUtils.filterAttendanceSessions(dateRows, 'fy', '', '', fixedNow);
+const custom = workspaceUtils.filterAttendanceSessions(dateRows, 'custom', '2026-10-01', '2026-12-05', fixedNow);
+const october = workspaceUtils.filterAttendanceSessions(dateRows, 'month', '2026-10', '', fixedNow);
+const september = workspaceUtils.filterAttendanceSessions(dateRows, 'month', '2026-09', '', fixedNow);
+const summary = workspaceUtils.summarizeAttendanceSessions(custom);
+const rangeTests = [
+  [lastThree.length === 3 && lastThree[0].date === '2026-09-05', 'Last 3 months uses a rolling inclusive date boundary and excludes future records'],
+  [lastSix.length === 4 && lastSix[0].date === '2026-09-04', 'Last 6 months uses a rolling inclusive date boundary'],
+  [fy.length === 4, 'Financial year starts on 1 April'],
+  [custom.length === 2, 'Custom date boundaries are inclusive'],
+  [october.length === 1 && october[0].date === '2026-10-01', 'Specific-month filter includes the selected calendar month'],
+  [september.length === 2 && september[0].date === '2026-09-04' && september[1].date === '2026-09-05', 'Specific-month filter includes every record in the selected historical month'],
+  [workspaceUtils.filterAttendanceSessions(dateRows, 'month', '2026-12', '', fixedNow).length === 1, 'Current-month filter excludes future-dated records'],
+  [workspaceUtils.filterAttendanceSessions(dateRows, 'custom', '2026-10-01', '2026-12-10', fixedNow).length === 2, 'Custom ranges cannot include future-dated sessions'],
+  [workspaceUtils.filterAttendanceSessions(dateRows, 'all', '', '', fixedNow).length === 4, 'All available history excludes future-dated records'],
+  [summary.recordedClassCount === 3 && summary.presentCount === 2 && summary.absentCount === 1 && summary.attendancePct === 67,
+    'Attendance summary weights multi-class attendance rows correctly'],
+  [workspaceUtils.filterAttendanceSessions(dateRows, 'custom', '2026-12-06', '2026-10-01', fixedNow).length === 0,
+    'Invalid reversed custom date range returns no rows']
+];
+const failedRangeTests = rangeTests.filter(([ok]) => !ok).map(([,label]) => label);
+const failedChecks = checks.filter(([ok]) => !ok).map(([,label]) => label);
+if (missingTabs.length || missingFunctions.length || missingHelp.length || failedChecks.length || failedRangeTests.length) {
+  console.error(JSON.stringify({ missingTabs, missingFunctions, missingHelp, failedChecks, failedRangeTests }, null, 2));
+  process.exit(1);
+}
+console.log('Teacher Workspace checks passed: ' + requiredTabs.length + ' tab keys, ' +
+  requiredFunctions.length + ' core functions, Help topics, guide section and ' + rangeTests.length + ' attendance-history tests.');

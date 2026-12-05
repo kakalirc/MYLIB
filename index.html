@@ -39,6 +39,7 @@ if (location.hostname !== 'app.libeducation.com') {
 <link href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&family=Work+Sans:wght@400;500;600;700&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" onerror="window.__cdnFailed=true"></script>
+<script src="teacher-workspace-utils.js?v=20261205-teacher1"></script>
 <style>
   :root {
     --bg: #f4f0e6; --paper: #fbf9f3; --ink: #232a24; --muted: #7c7461;
@@ -3124,12 +3125,35 @@ function setTeacherPortalTab(t) {
     loadHomework().then(() => { if (teacherPortalTab === 'homework' && hwFilterStatus === 'assigned' && hasToReview()) hwFilterStatus = 'submitted'; render(); });
     return;
   }
-  if (t === 'studentworkspace') { Promise.all([loadStudyPlans(), loadHomework(), loadScheduledClasses()]).then(() => { if (teacherPortalTab === 'studentworkspace') render(); }); }
+  if (t === 'studentworkspace') { Promise.all([loadStudyPlans(), loadHomework(), loadScheduledClasses(), loadClassFrequencyRows()]).then(() => { if (teacherPortalTab === 'studentworkspace') render(); }); }
   if (t === 'questionbank' && !teacherQbAccess) { teacherPortalTab = 'dashboard'; render(); return; }
   if (t === 'research' && !teacherResearchAccess) { teacherPortalTab = 'dashboard'; render(); return; }
   if (t === 'starteacher') { if (!starOn) { teacherPortalTab = 'dashboard'; render(); return; } loadTeacherPendingExtras(true); loadStarExtras(); }
   if (t === 'research') { researchNotesMsg = ''; researchOpenNoteId = ''; insightsStudentId = ''; if (teacherQbAccess) loadInsights(); loadResources().then(render); loadStudyPlans().then(render); loadResearchData(); return; }
   if (t === 'questionbank') { qbSubTab = currentRole === 'Teacher' ? 'past' : 'review'; qbFilterType=''; qbFilterDifficulty=''; qbFilterChapter=''; qbFilterSearch='';qbFilterDup=false;qbFilterZero=false;qbFilterOld=false;qbFilterTopic=''; qbFilterBoard=''; qbFilterSubject=''; qbFilterGrade=''; qbEditId=null; loadQBQuestions(); loadQbPapers(); return; }
+  render();
+}
+function teacherTodayGiveAttendance(id) {
+  const entry = (scheduledClasses || []).find(x =>
+    x.id === id && x.teacherId === currentLinkedId &&
+    x.status === 'Pending' && x.date <= todayStr && x.date.slice(0, 7) === todayStr.slice(0, 7)
+  );
+  setTeacherPortalTab('attendance');
+  if (!entry) {
+    logMsg = 'That scheduled class is no longer available. Please choose the student and subject manually.';
+    render();
+    return;
+  }
+  // Prefill the existing Give Attendance form; this helper never writes attendance.
+  logDraft.studentId = entry.studentId;
+  logDraft.subjectId = entry.subjectId;
+  logDraft.classType = entry.classType;
+  logDraft.date = entry.date;
+  logDraft.mode = 'Offline';
+  logDraft.status = 'Present';
+  logDraft.count = 1;
+  logDraft.remarks = '';
+  logMsg = '';
   render();
 }
 function setTeacherAttendanceViewMonth(v) { teacherAttendanceViewMonth = v; render(); }
@@ -7228,7 +7252,7 @@ async function loadStudyPlans() {
   if (!error && rows) {
     data.studyPlans = rows.map(r => ({
       id: r.id, teacherId: r.teacher_id, studentId: r.student_id, subjectId: r.subject_id,
-      items: r.items || [], createdAt: r.created_at, updatedAt: r.updated_at
+      items: r.items || [], createdAt: r.created_at, updatedAt: r.updated_at,
     }));
   }
 }
@@ -7244,7 +7268,7 @@ async function saveStudyPlan() {
   if (existing) {
     const { error: e } = await sb.from('study_plans').update(payload).eq('id', existing.id);
     error = e;
-    if (!e) { existing.items = JSON.parse(JSON.stringify(studyPlanDraftItems)); existing.updatedAt = now; }
+    if (!e) { existing.items = JSON.parse(JSON.stringify(studyPlanDraftItems)); existing.updatedAt = now; await loadStudyPlans(); }
   } else {
     const { data: row, error: e } = await sb.from('study_plans').insert(Object.assign({ created_at: now }, payload)).select().single();
     error = e;
@@ -13368,7 +13392,7 @@ const SUPPORT_KB = {
 - Pending Action Items (top of the menu): everything waiting for you, such as today's classes past their time, class timings to correct, Class Frequency not set, demos to mark done, homework or papers to review, students without a study plan, unread chats and availability not set. Tap an item to go there. 'Keep an eye on' lists reminders that are not counted.
 - Star Teacher (below Pending Action Items, when the office has switched it on): a monthly points game, just for fun. Points for classes marked the same day, remarks, homework given and reviewed within 48 hours, practice papers, study plans, lesson prep, shared resources, demos, renewals and using the app. Levels Bronze 100, Silver 250, Gold 450, Platinum 700; badges stay in your trophy shelf. The +number in the menu is what you can earn right now (see Earn now). Only you see your points.
 - Demo classes: after you give a demo, press ✓ Mark done on your Dashboard and add a line on how it went. If the student joins you get a ₹100 bonus in payroll.
-- Class Schedule (Teaching): your classes by day or month. Set up a weekly schedule, add an extra class, mark a class done or remove a pending one. Classes at 00:00, 01:00 or 02:00 are placeholder times: put in the real time.
+- Class Schedule (Teaching): your classes by day or month. Set up a weekly schedule, add an extra class, edit or remove a pending class. Record attendance only through Give Attendance; a matching attendance record automatically updates the timetable to Done. Classes at 00:00, 01:00 or 02:00 are placeholder times: put in the real time.
 - Class Frequency (Teaching): how many classes each of your students has on each weekday, per subject. The office uses it for monthly fees and the schedule, so update it when a timetable changes.
 - My Students (Teaching): contact details, subjects and class balances (subscribed, used, left, next expiry) for students enrolled in your subjects. Use the search box to find one. New subscriptions (last 7 days, New student or Renewal) are listed at the top; the dashboard box 'New subscriptions' opens them.
 - Knowledge Arena (Learning): play the grade-appropriate games available to Teachers. Select a temporary grade for player mode; it does not change your teacher record. Admin-only question generation, review and publishing controls are not available to Teachers.
@@ -20855,6 +20879,40 @@ function teacherNewSubsHtml(teacher) {
       </table></div>` : `<div class="hint">No new subscriptions in your subjects in the last ${NEW_SUBS_DAYS} days.</div>`}
     </div>`;
 }
+let teacherWorkspaceHistoryRange = '3m';
+let teacherWorkspaceHistoryFrom = '';
+let teacherWorkspaceHistoryTo = '';
+function teacherWorkspaceSetHistoryRange(value) {
+  teacherWorkspaceHistoryRange = value;
+  if (value === 'month') { teacherWorkspaceHistoryFrom = monthStr; teacherWorkspaceHistoryTo = ''; }
+  else if (value !== 'custom') { teacherWorkspaceHistoryFrom = ''; teacherWorkspaceHistoryTo = ''; }
+  render();
+}
+function teacherWorkspaceSetHistoryMonth(value) {
+  teacherWorkspaceHistoryRange = 'month';
+  teacherWorkspaceHistoryFrom = value || monthStr;
+  teacherWorkspaceHistoryTo = '';
+  render();
+}
+function teacherWorkspaceSetHistoryDates(from, to) {
+  if (from !== null) teacherWorkspaceHistoryFrom = from;
+  if (to !== null) teacherWorkspaceHistoryTo = to;
+  render();
+}
+function teacherWorkspaceExportAttendance() {
+  const teacherId = currentLinkedId, studentId = teacherWorkspaceStudentId, subjectId = teacherWorkspaceSubjectId;
+  const student = (data.students || []).find(x => x.id === studentId);
+  const subject = (data.subjects || []).find(x => x.id === subjectId);
+  if (typeof XLSX === 'undefined' || !XLSX.utils) { alert('Excel export is not available right now. Please refresh and try again.'); return; }
+  const scopedSessions = (data.sessions || []).filter(x => x.teacherId === teacherId && x.studentId === studentId && (!subjectId || x.subjectId === subjectId));
+  const rows = window.libTeacherWorkspaceUtils.filterAttendanceSessions(
+    scopedSessions, teacherWorkspaceHistoryRange, teacherWorkspaceHistoryFrom, teacherWorkspaceHistoryTo
+  ).sort((a,b) => a.date.localeCompare(b.date))
+    .map(x => ({Date:x.date, Student:student ? studentLabel(student) : '', Subject:subject ? subject.name : '', Status:x.status||'', Class:x.classType||'', Mode:x.mode||'', Count:x.count??'', Remarks:x.remarks||''}));
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Attendance');
+  XLSX.writeFile(wb,'Student-Attendance-History.xlsx');
+}
 function renderTeacherStudentWorkspace(teacher) {
   const myStudents = byName(studentsForTeacher(teacher.id).filter(s => !s.archived));
   if (!myStudents.length) return `<div class="card"><h2>Student Workspace</h2><div class="empty">No students are enrolled in your subjects yet.</div></div>`;
@@ -20866,6 +20924,8 @@ function renderTeacherStudentWorkspace(teacher) {
   const gradeName = student.gradeId ? (grades.find(g => g.id === student.gradeId) || {}).name || '' : '';
   const boardName = student.boardId ? (boards.find(b => b.id === student.boardId) || {}).name || '' : '';
   const plan = subject ? (data.studyPlans || []).find(p => p.studentId === student.id && p.subjectId === subject.id) : null;
+  const frequencyRow = subject ? frequencyRowFor(student.id, subject.id) : null;
+  const frequencyHtml = frequencyRow ? FREQUENCY_DAYS.filter(([key]) => Number(frequencyRow[key]) > 0).map(([key,label]) => label + ': ' + Number(frequencyRow[key])).join(' · ') : '';
   const planItems = plan && Array.isArray(plan.items) ? plan.items : [];
   const planDone = planItems.filter(i => i.status === 'done').length;
   const planProgress = planItems.length ? Math.round(planDone / planItems.length * 100) : 0;
@@ -20874,28 +20934,49 @@ function renderTeacherStudentWorkspace(teacher) {
   const overdueHw = myHw.filter(h => hwIsLate(h)).length;
   const upcoming = (scheduledClasses || []).filter(sc => sc.teacherId === teacher.id && sc.studentId === student.id && (!subject || sc.subjectId === subject.id) && sc.date >= todayStr && sc.status !== 'Cancelled').sort((a,b) => (a.date + (a.time||'')).localeCompare(b.date + (b.time||''))).slice(0,5);
   const nextClass = upcoming[0] || null;
-  const sessions = data.sessions.filter(s => s.teacherId === teacher.id && s.studentId === student.id && (!subject || s.subjectId === subject.id)).sort((a,b) => b.date.localeCompare(a.date)).slice(0,5);
+  const allSessions = data.sessions.filter(s => s.teacherId === teacher.id && s.studentId === student.id && (!subject || s.subjectId === subject.id)).sort((a,b) => b.date.localeCompare(a.date));
+  const sessions = allSessions.slice(0,5);
+  const lessonPrepEnabled = !!(teacherResearchAccess && aiMasterEnabled);
+  // Student Lifecycle reads recentBriefs, so calculate it before constructing lifecycleRows.
+  const savedBriefs = Array.isArray(researchNotes) && subject ? researchNotes.filter(n => !n.hidden && n.student_id === student.id && String(n.subject_name||'').toLowerCase() === String(subject.name||'').toLowerCase()) : [];
+  const prepSince = pendingDateOffset(-PENDING_PREP_DAYS);
+  const recentBriefs = savedBriefs.filter(n => String(n.created_at || '').slice(0, 10) >= prepSince);
+  const lifecycleRows = [
+    ['Student assigned', 'done', 'Assigned'],
+    ['Weekly schedule', frequencyRow ? 'done' : 'pending', frequencyRow ? frequencyCountTotal(frequencyRow) + ' classes/week' : 'Needs setup'],
+    ['Study Plan', planItems.length ? 'done' : 'pending', !planItems.length ? 'Missing' : planProgress + '% complete'],
+    ['Lesson Prep', !lessonPrepEnabled ? 'na' : recentBriefs.length ? 'done' : nextClass ? 'pending' : 'na',
+      !lessonPrepEnabled ? 'Not enabled for this teacher' : recentBriefs.length ? recentBriefs.length + ' saved recently' : nextClass ? 'Needs preparation' : 'No upcoming class'],
+    ['Teaching & attendance', allSessions.length ? 'done' : 'pending', allSessions.length ? allSessions.length + ' attendance records' : 'No records yet'],
+    ['Homework & feedback', myHw.length ? 'done' : 'pending', !myHw.length ? 'Not assigned' : myHw.length + ' assigned · ' + awaitingReview + ' awaiting review']
+  ];
+  const lifecycleHtml = `<div class="card"><h3 style="margin:0 0 8px">Student Lifecycle</h3><div class="hint" style="margin-bottom:10px">Follow the student’s learning cycle from schedule and Study Plan through Lesson Prep, teaching, attendance and homework.</div>${lifecycleRows.map(([label,state,status])=>`<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)"><span style="width:16px;text-align:center;color:${state==='done'?'var(--forest)':state==='na'?'var(--muted)':'var(--gold)'}">${state==='done'?'✓':state==='na'?'—':'○'}</span><span style="flex:1;font-size:13px">${label}</span><span class="tag">${status}</span></div>`).join('')}<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn-small" onclick="teacherWorkspaceGo('studyplans')">Study Plan</button>${lessonPrepEnabled ? `<button class="btn-small" onclick="teacherWorkspaceGo('research')">AI Lesson Prep</button>` : ''}<button class="btn-small" onclick="openScheduleSetupSchedule('${student.id}','${subject ? subject.id : ''}','all')">Schedule</button><button class="btn-small" onclick="teacherWorkspaceGo('attendance')">Attendance</button><button class="btn-small" onclick="teacherWorkspaceGo('homework',${awaitingReview ? "'review'" : "'assign'"})">${awaitingReview ? 'Review Homework' : 'Assign Homework'}</button></div></div>`;
+  const historySessions = window.libTeacherWorkspaceUtils.filterAttendanceSessions(
+    allSessions, teacherWorkspaceHistoryRange, teacherWorkspaceHistoryFrom, teacherWorkspaceHistoryTo
+  );
+  const historySummary = window.libTeacherWorkspaceUtils.summarizeAttendanceSessions(historySessions);
+  const { recordedClassCount, presentCount, absentCount, attendancePct: historyAttendancePct } = historySummary;
   const remainingHtml = subject ? TYPES.map(ty => {
     const paid = studentPoolSubscribed(student.id, teacher.id, ty);
     const used = studentPoolUsed(student.id, teacher.id, ty);
     return `<span style="display:inline-block;padding:4px 8px;border:1px solid var(--line);border-radius:7px;margin:2px;font-size:12px">Shared ${ty}: <b style="color:${paid-used<=1?'var(--brick)':'var(--ink)'}">${paid-used}</b> left</span>`;
   }).join('') : '';
   const nextTopics = planItems.filter(i => i.status !== 'done').slice(0,4);
-  const savedBriefs = Array.isArray(researchNotes) && subject ? researchNotes.filter(n => n.student_id === student.id && String(n.subject_name||'').toLowerCase() === String(subject.name||'').toLowerCase()) : [];
+  const needsLessonPrep = lessonPrepEnabled && !!nextClass && recentBriefs.length === 0;
   const subjOptions = mySubjects.map(s => `<option value="${escAttr(s.id)}" ${subject && s.id===subject.id?'selected':''}>${esc(s.name)}</option>`).join('');
   const studentOptions = myStudents.map(s => `<option value="${escAttr(s.id)}" ${s.id===student.id?'selected':''}>${esc(studentLabel(s))}</option>`).join('');
   const progress = planItems.length ? `<div style="margin:8px 0"><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px"><span>${planDone} of ${planItems.length} topics complete</span><b>${planProgress}%</b></div><div style="height:7px;background:var(--line);border-radius:8px;overflow:hidden"><div style="width:${planProgress}%;height:100%;background:var(--forest);border-radius:8px"></div></div></div>` : '<div class="hint">No study plan created for this subject yet.</div>';
   const topicHtml = nextTopics.length ? `<ul style="margin:6px 0 0 18px;padding:0">${nextTopics.map(i=>`<li style="margin:4px 0">${esc(i.topic)} <span class="hint">· ${i.status==='in_progress'?'In progress':'Not started'}</span></li>`).join('')}</ul>` : (planItems.length ? '<div class="hint">All study-plan topics are marked complete 🎉</div>' : '');
   const hwSummary = `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><span class="tag">${myHw.length} assigned</span><span class="tag" style="${awaitingReview?'background:rgba(201,154,60,.15);color:var(--ink)':''}">${awaitingReview} awaiting review</span><span class="tag" style="${overdueHw?'background:rgba(166,67,46,.12);color:var(--brick)':''}">${overdueHw} overdue</span></div>`;
   const prioritizedHw = [...myHw].sort((a,b) => (a.status === 'submitted' ? 0 : hwIsLate(a) ? 1 : 2) - (b.status === 'submitted' ? 0 : hwIsLate(b) ? 1 : 2) || String(a.dueDate||'9999-12-31').localeCompare(String(b.dueDate||'9999-12-31')));
-  const actionTitle = awaitingReview ? `${awaitingReview} homework submission${awaitingReview===1?'':'s'} waiting for review` : overdueHw ? `${overdueHw} overdue homework item${overdueHw===1?'':'s'}` : nextClass && nextClass.date === todayStr ? 'Class scheduled for today' : !planItems.length ? 'Study plan not created yet' : nextTopics.length ? 'Continue the study plan' : 'Student is on track';
-  const actionDetail = awaitingReview ? 'Review submitted work before the next lesson.' : overdueHw ? 'Follow up on overdue homework and agree on a completion date.' : nextClass && nextClass.date === todayStr ? `Next class ${nextClass.time ? 'at '+esc(nextClass.time) : ''} · prepare the lesson and attendance.` : !planItems.length ? 'Create a topic sequence and define the next learning milestones.' : nextTopics.length ? `Next topic: ${esc(nextTopics[0].topic)}.` : 'No immediate action is flagged from the available records.';
-  const actionButton = awaitingReview ? `<button class="btn-small btn-primary" onclick="teacherWorkspaceGo('homework','review')">Review submissions</button>` : overdueHw ? `<button class="btn-small btn-primary" onclick="teacherWorkspaceGo('homework')">Open homework</button>` : nextClass && nextClass.date === todayStr ? `<button class="btn-small btn-primary" onclick="teacherWorkspaceGo('attendance')">Take attendance</button>` : !planItems.length || nextTopics.length ? `<button class="btn-small btn-primary" onclick="teacherWorkspaceGo('studyplans')">Open study plan</button>` : `<button class="btn-small btn-primary" onclick="teacherWorkspaceGo('research')">Prepare next lesson</button>`;
+  const actionTitle = awaitingReview ? `${awaitingReview} homework submission${awaitingReview===1?'':'s'} waiting for review` : overdueHw ? `${overdueHw} overdue homework item${overdueHw===1?'':'s'}` : nextClass && nextClass.date === todayStr ? 'Class scheduled for today' : !planItems.length ? 'Study Plan not created yet' : needsLessonPrep ? 'Prepare for the next class' : nextTopics.length ? 'Continue the Study Plan' : 'Student is on track';
+  const actionDetail = awaitingReview ? 'Review submitted work before the next lesson.' : overdueHw ? 'Follow up on overdue homework and agree on a completion date.' : nextClass && nextClass.date === todayStr ? `Next class ${nextClass.time ? 'at '+esc(nextClass.time) : ''} · take attendance after teaching.` : !planItems.length ? 'Create a topic sequence and define the next learning milestones.' : needsLessonPrep ? 'Prepare an AI Lesson Prep brief for the next class. The brief will use this student’s Study Plan topics as suggestions.' : nextTopics.length ? `Next topic: ${esc(nextTopics[0].topic)}.` : 'No immediate action is flagged from the available records.';
+  const actionButton = awaitingReview ? `<button class="btn-small btn-primary" onclick="teacherWorkspaceGo('homework','review')">Review submissions</button>` : overdueHw ? `<button class="btn-small btn-primary" onclick="teacherWorkspaceGo('homework')">Open homework</button>` : nextClass && nextClass.date === todayStr ? `<button class="btn-small btn-primary" onclick="teacherWorkspaceGo('attendance')">Take attendance</button>` : !planItems.length || nextTopics.length ? `<button class="btn-small btn-primary" onclick="teacherWorkspaceGo('studyplans')">Open Study Plan</button>` : needsLessonPrep ? `<button class="btn-small btn-primary" onclick="teacherWorkspaceGo('research')">Prepare next lesson</button>` : `<button class="btn-small btn-primary" onclick="teacherWorkspaceGo('research')">Prepare next lesson</button>`;
   const actionCard = `<div class="card" style="border-left:4px solid ${awaitingReview||overdueHw?'var(--brick)':'var(--gold)'}"><div class="hint" style="font-weight:700;text-transform:uppercase;letter-spacing:.04em">Teacher action</div><h3 style="margin:4px 0">${esc(actionTitle)}</h3><div class="hint">${actionDetail}</div><div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px">${actionButton}<button class="btn-small" onclick="teacherWorkspaceGo('homework','assign')">Assign homework</button><button class="btn-small" onclick="teacherWorkspaceGo('attendance')">Attendance</button></div></div>`;
   return `
     <div class="card">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <h2 style="margin:0;flex:1">👩‍🎓 Student Workspace</h2>
+        <h2 style="margin:0;flex:1">👩‍🎓 Student Workspace ${helpBtn('studentworkspace')}</h2>
         <button class="btn-small" onclick="setTeacherPortalTab('students')">My Students list</button>
       </div>
       <div class="row-form" style="margin-top:12px">
@@ -20911,6 +20992,7 @@ function renderTeacherStudentWorkspace(teacher) {
         ${student.mobileNumber?'<b>Contact:</b> '+esc(student.mobileNumber):''}
       </div>
       ${remainingHtml ? `<div style="margin-top:8px"><b style="font-size:12px">Class balance</b><div>${remainingHtml}</div></div>` : ''}
+      ${subject ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><b style="font-size:12px">Weekly class frequency · ${frequencyLoadError ? 'Unavailable' : frequencyRow ? frequencyCountTotal(frequencyRow) + ' classes/week' : 'Not configured'}</b><div class="hint" style="margin-top:4px">${frequencyLoadError ? esc(frequencyLoadError) : frequencyHtml ? esc(frequencyHtml) : 'No weekly frequency is saved for this student and subject.'}</div><button class="btn-small btn-primary" style="margin-top:6px" onclick="openScheduleSetupSchedule('${student.id}','${subject.id}','all')">Set up frequency &amp; timings</button></div>` : ''}
     </div>
     ${subject ? `
     ${actionCard}
@@ -20922,8 +21004,9 @@ function renderTeacherStudentWorkspace(teacher) {
     </div>
     <div class="card">
       <h3 style="margin:0 0 6px">📚 Study Plan</h3>${progress}${topicHtml}
-      <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn-small btn-primary" onclick="teacherWorkspaceGo('studyplans')">Open / Update Study Plan</button><button class="btn-small" onclick="teacherWorkspaceGo('research')">✨ Lesson Prep</button></div>
+      <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn-small btn-primary" onclick="teacherWorkspaceGo('studyplans')">Open / Update Study Plan</button><button class="btn-small" onclick="teacherWorkspaceGo('research')">✨ AI Lesson Prep</button></div>
     </div>
+    ${lifecycleHtml}
     <div class="card">
       <h3 style="margin:0 0 6px">✍️ Homework</h3>${hwSummary}
       ${myHw.length ? `<div style="margin-top:8px;font-size:13px">${prioritizedHw.slice(0,4).map(h=>`<div style="padding:7px 0;border-top:1px solid var(--line)"><b>${esc(h.title||'Homework')}</b> · <span style="color:${h.status==='submitted'?'var(--gold)':hwIsLate(h)?'var(--brick)':'var(--muted)'}">${esc(h.status||'')}</span> ${h.dueDate?'· Due '+esc(dayDate(h.dueDate)):''} ${h.status==='submitted'?'<span class="tag">Review</span>':hwIsLate(h)?'<span class="tag">Overdue</span>':''}</div>`).join('')}</div>` : '<div class="hint" style="margin-top:8px">No homework for this student in this subject yet.</div>'}
@@ -20935,13 +21018,37 @@ function renderTeacherStudentWorkspace(teacher) {
       <button class="btn-small" style="margin-top:8px" onclick="teacherWorkspaceGo('schedule')">Open Class Schedule</button>
     </div>
     <div class="card">
-      <h3 style="margin:0 0 6px">📋 Recent Class History</h3>
-      ${sessions.length ? `<div class="table-scroll"><table><tr><th>Date</th><th>Status</th><th>Class</th><th>Mode</th><th>Count</th></tr>${sessions.map(s=>`<tr><td>${esc(dayDate(s.date))}</td><td>${esc(s.status||'')}</td><td>${esc(s.classType||'')}</td><td>${esc(s.mode||'')}</td><td>${s.count}</td></tr>`).join('')}</table></div>` : '<div class="hint">No class records found for this student and subject.</div>'}
-      <button class="btn-small" style="margin-top:8px" onclick="teacherWorkspaceGo('attendance')">Give Attendance / View Records</button>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <h3 style="margin:0;flex:1">📋 Student Attendance History ${helpBtn('studentworkspace')}</h3>
+        <button class="btn-small" onclick="teacherWorkspaceExportAttendance()">Export Excel</button>
+      </div>
+      <div class="hint" style="margin:5px 0 10px">A read-only history of attendance records for the selected student and subject. Historical records remain view-only.</div>
+      <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
+        <label style="font-size:12px">Period
+          <select onchange="teacherWorkspaceSetHistoryRange(this.value)" style="display:block;min-width:145px">
+            <option value="3m" ${teacherWorkspaceHistoryRange==='3m'?'selected':''}>Last 3 months</option>
+            <option value="6m" ${teacherWorkspaceHistoryRange==='6m'?'selected':''}>Last 6 months</option>
+            <option value="fy" ${teacherWorkspaceHistoryRange==='fy'?'selected':''}>Current financial year</option>
+            <option value="month" ${teacherWorkspaceHistoryRange==='month'?'selected':''}>Specific month</option>
+            <option value="all" ${teacherWorkspaceHistoryRange==='all'?'selected':''}>All available history</option>
+            <option value="custom" ${teacherWorkspaceHistoryRange==='custom'?'selected':''}>Custom date range</option>
+          </select>
+        </label>
+        ${teacherWorkspaceHistoryRange==='month' ? `<label style="font-size:12px">Month <input type="month" max="${monthStr}" value="${escAttr(teacherWorkspaceHistoryFrom||monthStr)}" onchange="teacherWorkspaceSetHistoryMonth(this.value)"></label>` : ''}
+        ${teacherWorkspaceHistoryRange==='custom' ? `<label style="font-size:12px">From <input type="date" value="${escAttr(teacherWorkspaceHistoryFrom)}" onchange="teacherWorkspaceSetHistoryDates(this.value, null)"></label><label style="font-size:12px">To <input type="date" value="${escAttr(teacherWorkspaceHistoryTo)}" onchange="teacherWorkspaceSetHistoryDates(null, this.value)"></label>` : ''}
+      </div>
+      <div class="j-stats" style="margin:10px 0">
+        <div class="j-stat"><div class="v">${recordedClassCount}</div><div class="l">Recorded classes</div></div>
+        <div class="j-stat"><div class="v">${presentCount}</div><div class="l">Present classes</div></div>
+        <div class="j-stat"><div class="v">${absentCount}</div><div class="l">Absent classes</div></div>
+        <div class="j-stat"><div class="v">${historyAttendancePct===null?'—':historyAttendancePct+'%'}</div><div class="l">Attendance rate</div></div>
+      </div>
+      ${historySessions.length ? `<div class="table-scroll"><table><tr><th>Date</th><th>Status</th><th>Class</th><th>Mode</th><th>Count</th><th>Remarks</th></tr>${historySessions.map(s=>`<tr><td>${esc(dayDate(s.date))}</td><td>${esc(s.status||'Not recorded')}</td><td>${esc(s.classType||'')}</td><td>${esc(s.mode||'')}</td><td>${esc(String(s.count ?? ''))}</td><td>${esc(s.remarks||'')}</td></tr>`).join('')}</table></div>` : '<div class="hint" style="margin-top:10px">No attendance records found for this period.</div>'}
+      <button class="btn-small" style="margin-top:8px" onclick="teacherWorkspaceGo('attendance')">Open Attendance</button>
     </div>
     <div class="card">
       <h3 style="margin:0 0 6px">📝 Lesson Prep</h3>
-      ${teacherResearchAccess && aiMasterEnabled ? `<div class="hint">${savedBriefs.length? savedBriefs.length+' saved brief(s) for this student and subject.':'Prepare a lesson brief using the student, subject and study-plan topics.'}</div><button class="btn-small btn-primary" style="margin-top:8px" onclick="teacherWorkspaceGo('research')">Open Lesson Prep</button>` : '<div class="hint">Lesson Prep is not enabled for this teacher account.</div>'}
+      ${teacherResearchAccess && aiMasterEnabled ? `<div class="hint">${savedBriefs.length? savedBriefs.length+' saved brief(s) for this student and subject. '+(recentBriefs.length?'A brief was saved within the last '+PENDING_PREP_DAYS+' days.':'No brief has been saved in the last '+PENDING_PREP_DAYS+' days.'):'Prepare a lesson brief using the student, subject and study-plan topics.'}</div><button class="btn-small btn-primary" style="margin-top:8px" onclick="teacherWorkspaceGo('research')">Open Lesson Prep</button>` : '<div class="hint">Lesson Prep is not enabled for this teacher account.</div>'}
     </div>` : '<div class="card"><div class="empty">This student has no subject mapped to you. Select another student.</div></div>'}
   `;
 }
@@ -20962,6 +21069,8 @@ function teacherWorkspaceGo(tab, action) {
     }
   } else if (tab === 'attendance') {
     logDraft.studentId = student.id; logDraft.subjectId = subject ? subject.id : ''; logDraft.date = todayStr; logDraft.teacherId = currentLinkedId;
+  } else if (tab === 'frequency') {
+    frequencySearch = ''; frequencyFilterStudentId = student.id; frequencyFilterSubjectId = subject ? subject.id : ''; frequencyFilterTeacherId = ''; frequencyFilterStatus = 'all'; frequencyFilterDay = ''; frequencyMinWeekly = ''; frequencyMaxWeekly = '';
   } else if (tab === 'research') {
     researchDraft.studentId = student.id; researchDraft.subjectId = subject ? subject.id : '';
     researchDraft.gradeId = student.gradeId || ''; researchDraft.boardId = student.boardId || '';
@@ -20992,6 +21101,7 @@ function renderTeacherStudents(teacher) {
     ${cards.join('')}
     <div id="teacherStudentsNone" class="card" style="${anyShown ? 'display:none' : ''}"><div class="empty">No student matches this search.</div></div>`;
 }
+
 function renderTeacherStudyPlans(teacher) {
   const myStudents = byName(data.students.filter(s=>!s.archived && subjectsForStudentAndTeacher(s.id,teacher.id).length));
   if (!myStudents.length) return `<div class="card"><div class="empty">No students are mapped to you yet. Once a student is enrolled in your subjects, they will appear here.</div></div>`;
@@ -21709,13 +21819,13 @@ function renderParentPortal() {
 
 // ---------- Class Scheduler (Teacher) ----------
 let teacherScheduleViewMode = 'day'; // 'day' | 'month'
+let teacherScheduleTab = 'timetable'; // 'timetable' | 'weekly' | 'extra'
 let teacherScheduleFilterStudent = ''; // '' = All
 let teacherScheduleFilterSubject = ''; // '' = All
 let teacherScheduleDate = todayStr;
 let teacherScheduleMonth = todayStr.slice(0,7);
 let scheduleDraft = { studentId: '', subjectId: '', classType: '', date: todayStr, time: '' };
 let scheduleMsg = '';
-let markDoneDraft = null; // { scheduleId, status, count, mode, remarks } or null
 let editingScheduleId = '';
 let editScheduleDraft = { date: '', time: '' };
 // Teacher Dashboard: inline time-only editor for today's Pending/Missed schedule rows.
@@ -21755,7 +21865,7 @@ async function addScheduledClass(teacherId) {
     if (result && result.error === 'over_limit') {
       scheduleMsg = `Already scheduled ${result.already_scheduled} of ${result.subscribed} credits in this teacher's shared ${classType} pool — cannot schedule more.`;
     } else if (result && result.error === 'not_subscribed') {
-      scheduleMsg = 'This student has no subscription for that subject/type.';
+      scheduleMsg = `No available ${classType} credits in this teacher's shared subscription pool. Ask Admin to add subscription credits before scheduling.`;
     } else if (result && result.error === 'on_leave') {
       scheduleMsg = 'You are on leave on that date — an Admin can schedule into it if needed.';
     } else {
@@ -21838,79 +21948,12 @@ function canEditSchedule(entry, isAdminCaller) {
   if (entry.status === 'Done') return false;
   return true;
 }
-function canMarkDone(entry, isAdminCaller) {
-  if (entry.status !== 'Pending') return false;
-  if (entry.date > todayStr) return false; // future-dated: blocked for everyone, no exceptions
-  if (entry.date.slice(0,7) !== todayStr.slice(0,7)) {
-    // overdue from an already-closed month
-    return isAdminCaller;
-  }
-  return true;
-}
 function canUndoSchedule(entry, isAdminCaller) {
   if (entry.status !== 'Done') return false;
   if (isAdminCaller) return true;
   // Teacher: only if the underlying attendance record itself is dated in the current month.
   const sess = data.sessions.find(s=>s.id===entry.linkedSessionId);
   return sess && sess.date.slice(0,7) === todayStr.slice(0,7);
-}
-function startMarkDone(id) { markDoneDraft = { scheduleId: id, status: 'Present', count: 1, mode: '', remarks: '', dateOverride: '' }; render(); }
-function cancelMarkDone() { markDoneDraft = null; render(); }
-// Teacher Home → Today's Classes: give attendance for one scheduled class in one tap.
-// Same as Class Schedule → Mark done, with Online/Offline filled in from the student's preference or the last class.
-function teacherTodayGiveAttendance(id) {
-  const entry = scheduledClasses.find(s => s.id === id);
-  scheduleMsg = '';
-  startMarkDone(id);
-  if (!entry || !markDoneDraft) return;
-  const st = data.students.find(s => s.id === entry.studentId);
-  let mode = st && (st.modePreference === 'Online' || st.modePreference === 'Offline') ? st.modePreference : '';
-  if (!mode) {
-    const last = data.sessions.filter(s => s.studentId === entry.studentId && s.subjectId === entry.subjectId && s.teacherId === entry.teacherId)
-      .sort((a, b) => b.date.localeCompare(a.date))[0];
-    if (last && (last.mode === 'Online' || last.mode === 'Offline')) mode = last.mode;
-  }
-  markDoneDraft.mode = mode;
-  render();
-}
-async function confirmMarkDone(isAdminCaller) {
-  if (!markDoneDraft) return;
-  const { scheduleId, status, count, mode, remarks, dateOverride } = markDoneDraft;
-  if (!mode) { scheduleMsg = 'Pick a mode (Online/Offline) first.'; render(); return; }
-  const { data: result, error } = await sb.rpc('mark_scheduled_class_done', {
-    p_schedule_id: scheduleId, p_status: status, p_count: Number(count)||0, p_mode: mode,
-    p_remarks: remarks || null, p_admin_date_override: (isAdminCaller && dateOverride) ? dateOverride : null
-  });
-  if (error) { scheduleMsg = 'Could not mark done: ' + error.message; markDoneDraft = null; render(); return; }
-  if (!result || !result.ok) {
-    if (result && result.error === 'over_limit') {
-      scheduleMsg = `This would exceed the student's remaining subscribed classes (${result.remaining} remaining) — an Admin can override this.`;
-    } else if (result && result.error === 'future_date') {
-      scheduleMsg = 'This class has not happened yet — it cannot be marked done until its date arrives.';
-    } else if (result && result.error === 'must_reschedule') {
-      scheduleMsg = 'This class is from a previous month — reschedule it into the current month first, then mark it done.';
-    } else {
-      scheduleMsg = 'Could not mark done: ' + (result ? result.error : 'unknown error');
-    }
-    render(); return;
-  }
-  await loadScheduledClasses();
-  await loadSessions();
-  markDoneDraft = null;
-  markDoneSuccessPopup = { date: result.date_used };
-  render();
-}
-let markDoneSuccessPopup = null;
-function markDoneSuccessPopupHtml() {
-  if (!markDoneSuccessPopup) return '';
-  return `
-    <div style="position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:999; display:flex; align-items:center; justify-content:center; padding:20px;">
-      <div class="card" style="max-width:340px; margin:0; border-color:var(--forest)">
-        <h2 style="margin-top:0; color:var(--forest)">Marked done ✓</h2>
-        <div class="hint">Attendance recorded for ${esc(dayDate(markDoneSuccessPopup.date))}.</div>
-        <div class="row-form" style="margin-top:14px"><button class="btn-primary" onclick="markDoneSuccessPopup=null; render();">OK</button></div>
-      </div>
-    </div>`;
 }
 async function undoScheduledClassAction(id) {
   const { data: result, error } = await sb.rpc('undo_scheduled_class', { p_schedule_id: id });
@@ -22092,7 +22135,7 @@ function groupScheduleBySlot(list) {
   return groups;
 }
 const WEEKDAY_LABELS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-let weeklyPatternDraft = { studentId: 'all', subjectId: 'all', classType: 'all', startDate: todayStr, days: [] };
+let weeklyPatternDraft = { studentId: 'all', subjectId: 'all', classType: 'all', startDate: todayStr, frequencyCounts: null, days: [] };
 let weeklyPatternMsg = '';
 let weeklyPatternPreview = null;
 let weeklyGeneratedView = null;
@@ -22115,47 +22158,43 @@ let weeklyPatternTeacherId = '';
 let weeklyPatternAdminFreqLoaded = false;
 function weeklyPatternLoadDaysFromFrequency() {
   weeklyPatternDraft.days = [];
-  if (weeklyPatternDraft.studentId !== 'all' && weeklyPatternDraft.subjectId !== 'all' && weeklyPatternDraft.classType !== 'all') {
-    const fr = frequencyRowFor(weeklyPatternDraft.studentId, weeklyPatternDraft.subjectId);
-    if (fr) {
-      const savedByType = fr.weekly_times && typeof fr.weekly_times === 'object' ? fr.weekly_times : {};
-      const savedDays = Array.isArray(savedByType[weeklyPatternDraft.classType]) ? savedByType[weeklyPatternDraft.classType] : [];
-      const savedMap = new Map();
-      savedDays.forEach(item => {
-        const key = String(item.weekday) + ':' + (Number(item.occurrence) || 1);
-        savedMap.set(key, String(item.time || '').slice(0,5));
-      });
-      weeklyPatternDraft.days = FREQUENCY_DAYS.flatMap(([key],i) => {
-        const weekday = [1,2,3,4,5,6,0][i];
-        const count = Math.max(0, Number(fr[key]) || 0);
-        return Array.from({length:count},(_,n)=>({
-          weekday:String(weekday),
-          occurrence:n+1,
-          time:savedMap.get(String(weekday)+':'+(n+1)) || ''
-        }));
-      });
-    }
-  }
+  if (weeklyPatternDraft.studentId === 'all' || weeklyPatternDraft.subjectId === 'all' || weeklyPatternDraft.classType === 'all') return;
+  const fr = frequencyRowFor(weeklyPatternDraft.studentId, weeklyPatternDraft.subjectId);
+  const counts = weeklyPatternDraft.frequencyCounts || Object.fromEntries(FREQUENCY_DAYS.map(([key]) => [key, fr ? Math.max(0, Number(fr[key]) || 0) : 0]));
+  weeklyPatternDraft.frequencyCounts = { ...counts };
+  const savedByType = fr && fr.weekly_times && typeof fr.weekly_times === 'object' ? fr.weekly_times : {};
+  const savedDays = Array.isArray(savedByType[weeklyPatternDraft.classType]) ? savedByType[weeklyPatternDraft.classType] : [];
+  const savedMap = new Map();
+  savedDays.forEach(item => savedMap.set(String(item.weekday) + ':' + (Number(item.occurrence) || 1), String(item.time || '').slice(0,5)));
+  weeklyPatternDraft.days = FREQUENCY_DAYS.flatMap(([key],i) => {
+    const weekday = [1,2,3,4,5,6,0][i];
+    const count = Math.max(0, Number(counts[key]) || 0);
+    return Array.from({length:count},(_,n)=>({weekday:String(weekday),occurrence:n+1,time:savedMap.get(String(weekday)+':'+(n+1)) || ''}));
+  });
 }
 async function saveWeeklyPatternPreferences() {
   const d = weeklyPatternDraft;
   if (d.studentId === 'all' || d.subjectId === 'all' || d.classType === 'all') return { skipped:true };
-  const fr = frequencyRowFor(d.studentId,d.subjectId);
-  if (!fr) throw new Error('Saved Class Frequency was not found. The weekly timings cannot be saved without its frequency record.');
-  const current = fr.weekly_times && typeof fr.weekly_times === 'object' ? fr.weekly_times : {};
+  const existing = frequencyRowFor(d.studentId,d.subjectId);
+  const current = existing && existing.weekly_times && typeof existing.weekly_times === 'object' ? existing.weekly_times : {};
+  const counts = d.frequencyCounts || Object.fromEntries(FREQUENCY_DAYS.map(([key]) => [key, existing ? Number(existing[key]) || 0 : 0]));
   const savedDays = d.days.map((item,i)=>({weekday:String(item.weekday),occurrence:Number(item.occurrence)||d.days.slice(0,i+1).filter(x=>x.weekday===item.weekday).length,time:String(item.time||'').slice(0,5)}));
   const weekly_times = {...current,[d.classType]:savedDays};
-  const {error}=await sb.from('student_subject_frequency').update({weekly_times,updated_at:new Date().toISOString()}).eq('student_id',d.studentId).eq('subject_id',d.subjectId);
+  const payload = {
+    student_id:d.studentId, subject_id:d.subjectId,
+    ...Object.fromEntries(FREQUENCY_DAYS.map(([key]) => [key, Math.max(0, Number(counts[key]) || 0)])),
+    weekly_times, updated_at:new Date().toISOString()
+  };
+  const {error}=await sb.from('student_subject_frequency').upsert(payload,{onConflict:'student_id,subject_id'});
   if(error) throw error;
-  fr.weekly_times = weekly_times;
-  return {saved:true};
+  await loadClassFrequencyRows();
+  return {saved:true,created:!existing};
 }
 
 function weeklyPatternSet(field, val) {
+  const previousStudent=weeklyPatternDraft.studentId, previousSubject=weeklyPatternDraft.subjectId;
   weeklyPatternDraft[field] = val;
-  weeklyPatternPreview = null;
-  weeklyGeneratedView = null;
-  weeklyPatternMsg = '';
+  weeklyPatternPreview = null; weeklyGeneratedView = null; weeklyPatternMsg = '';
   if (field === 'studentId') {
     const subjects = val === 'all' ? [] : uniqueSubjectsForStudentAndTeacher(val, weeklyPatternTeacherId || currentLinkedId);
     weeklyPatternDraft.subjectId = subjects.length === 1 ? subjects[0].id : 'all';
@@ -22166,10 +22205,28 @@ function weeklyPatternSet(field, val) {
     const types = scheduleTypeOptionsFor(weeklyPatternDraft.studentId, weeklyPatternDraft.subjectId);
     if (types.length === 1) weeklyPatternDraft.classType = types[0];
   }
+  if (field === 'studentId' || field === 'subjectId' || previousStudent!==weeklyPatternDraft.studentId || previousSubject!==weeklyPatternDraft.subjectId) {
+    const fr=frequencyRowFor(weeklyPatternDraft.studentId,weeklyPatternDraft.subjectId);
+    weeklyPatternDraft.frequencyCounts=fr?Object.fromEntries(FREQUENCY_DAYS.map(([key])=>[key,Math.max(0,Number(fr[key])||0)])):Object.fromEntries(FREQUENCY_DAYS.map(([key])=>[key,0]));
+  }
   weeklyPatternLoadDaysFromFrequency();
   render();
 }
-function weeklyPatternTimeSet(idx, value) { if (weeklyPatternDraft.days[idx]) weeklyPatternDraft.days[idx].time = value; weeklyPatternPreview = null; }
+function weeklyPatternSetFrequency(key,value) {
+  const count=Number(value);
+  if(!Number.isInteger(count)||count<0){weeklyPatternMsg='Enter a whole number of classes (zero or more).';render();return;}
+  const previousTimes=new Map(weeklyPatternDraft.days.map(item=>[String(item.weekday)+':'+(Number(item.occurrence)||1),item.time||'']));
+  weeklyPatternDraft.frequencyCounts={...(weeklyPatternDraft.frequencyCounts||{}),[key]:count};
+  weeklyPatternDraft.days=FREQUENCY_DAYS.flatMap(([dayKey],i)=>{
+    const weekday=[1,2,3,4,5,6,0][i],n=Math.max(0,Number(weeklyPatternDraft.frequencyCounts[dayKey])||0);
+    return Array.from({length:n},(_,j)=>({weekday:String(weekday),occurrence:j+1,time:previousTimes.get(String(weekday)+':'+(j+1))||''}));
+  });
+  weeklyPatternPreview=null;weeklyGeneratedView=null;weeklyPatternMsg='';render();
+}
+function weeklyPatternTimeSet(idx,value) {
+  if(weeklyPatternDraft.days[idx]) weeklyPatternDraft.days[idx].time=value;
+  weeklyPatternPreview=null;weeklyPatternMsg='';
+}
 function weeklyPatternTargetsForTeacher(teacherId) {
   const d=weeklyPatternDraft;
   const pairs=frequencyEligiblePairs(teacherId).filter(pair =>
@@ -22178,12 +22235,11 @@ function weeklyPatternTargetsForTeacher(teacherId) {
   );
   const targets=[];
   pairs.forEach(pair=>{
-    const fr=frequencyRowFor(pair.student.id,pair.subject.id);
+    const saved=frequencyRowFor(pair.student.id,pair.subject.id);
+    const isExplicit=pair.student.id===d.studentId&&pair.subject.id===d.subjectId&&d.classType!=='all';
+    const fr=saved||(isExplicit&&d.frequencyCounts?{...d.frequencyCounts,weekly_times:{}}:null);
     if(!fr||frequencyCountTotal(fr)<=0) return;
-    const types=TYPES.filter(type =>
-      (d.classType==='all'||type===d.classType) &&
-      studentSubscribed(pair.student.id,pair.subject.id,type)>0
-    );
+    const types=TYPES.filter(type=>(d.classType==='all'||type===d.classType)&&studentSubscribed(pair.student.id,pair.subject.id,type)>0);
     types.forEach(type=>targets.push({studentId:pair.student.id,studentName:pair.student.name,subjectId:pair.subject.id,subjectName:pair.subject.name,classType:type,teacherId,frequency:fr,weeklyTotal:frequencyCountTotal(fr)}));
   });
   return targets;
@@ -22224,7 +22280,8 @@ async function submitWeeklyPattern(teacherId) {
   const targets=weeklyPatternTargetsForTeacher(teacherId);
   if(!targets.length){weeklyPatternMsg='No matching student/subject/class-type combinations with a saved Class Frequency and subscription were found. Check the filters and Class Frequency setup.';render();return;}
   const isSingleExplicit=studentId!=='all'&&subjectId!=='all'&&classType!=='all'&&targets.length===1;
-  if(isSingleExplicit&&!weeklyPatternDraft.days.length){weeklyPatternMsg='The selected student and subject have no usable Class Frequency. Set a valid Class Frequency first.';render();return;}
+  if(isSingleExplicit&&!weeklyPatternDraft.days.length){weeklyPatternMsg='Set at least one class per week before generating a schedule.';render();return;}
+  if(isSingleExplicit&&weeklyPatternDraft.days.some(d=>!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(d.time||'')))){weeklyPatternMsg='Enter a valid time for every weekly class before previewing the schedule.';render();return;}
   let previewTargets=[];
   try {
     for(const target of targets){
@@ -22307,6 +22364,7 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
     // A different teacher's card: start from a clean draft so another teacher's student is never carried over.
     if (weeklyPatternTeacherId) { weeklyPatternDraft = { studentId: 'all', subjectId: 'all', classType: 'all', startDate: todayStr, days: [] }; weeklyPatternPreview = null; weeklyGeneratedView = null; weeklyPatternMsg = ''; }
     weeklyPatternTeacherId = teacher.id;
+    teacherScheduleTab = 'timetable';
   }
   // Admins don't load Class Frequency at login; load it once so the weekly card can find each student's saved frequency.
   if (isAdminCaller && !weeklyPatternAdminFreqLoaded && !frequencyLoading) { weeklyPatternAdminFreqLoaded = true; loadClassFrequencyRows().then(() => render()); }
@@ -22317,7 +22375,7 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
   const viewList = teacherScheduleViewMode === 'day' ? scheduleEntriesFor(teacher.id, 'day', teacherScheduleDate) : scheduleEntriesFor(teacher.id, 'month', teacherScheduleMonth);
   const groups = groupScheduleBySlot(viewList);
 
-  const setupCardsHtml = `
+  const weeklyPatternHtml = `
     <div class="card" id="weeklySetupCard">
       <h2>Set up weekly schedule <button class="help-btn" onclick="openHelp('weekly-setup',event)">?</button></h2>
       ${weeklyPatternMsg ? `<div class="hint" style="color:${/^(Generated|Updated|Updating|Preview ready|Removed|Class date|Saving|Loading)/.test(weeklyPatternMsg)&&!/ failed:/.test(weeklyPatternMsg)?'var(--forest)':'var(--brick)'}">${esc(weeklyPatternMsg)}</div>` : ''}
@@ -22339,8 +22397,13 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
         </select></label>
         <label>Start date <input type="date" min="${todayStr}" value="${weeklyPatternDraft.startDate}" onchange="weeklyPatternSet('startDate', this.value)"></label>
       </div>
-      <div class="hint">Select a student to load the saved subject and class type where there is only one choice. The saved Class Frequency and previously saved weekly timings are loaded automatically. Confirming saves the days and timings as the recurring pattern; future Pending classes from the start date are replaced, while completed and past classes are preserved. Each class is 60 minutes.</div>
-      ${weeklyPatternDraft.studentId!=='all' && weeklyPatternDraft.subjectId!=='all' && weeklyPatternDraft.classType!=='all' ? (weeklyPatternDraft.days.length ? weeklyPatternDraft.days.map((d,i)=>`<div class="row-form"><label>${WEEKDAY_LABELS[Number(d.weekday)]} · occurrence ${weeklyPatternDraft.days.slice(0,i+1).filter(x=>x.weekday===d.weekday).length}<input type="time" value="${d.time}" placeholder="Optional" onchange="weeklyPatternTimeSet(${i},this.value)"></label></div>`).join('') : '<div class="hint" style="color:var(--brick)">No usable Class Frequency found. Set or correct the frequency first.</div>') : '<div class="hint">Bulk setup uses each matching student/subject frequency. Narrow all three filters to one combination to enter individual class times.</div>'}
+      <div class="hint">For one student, configure frequency and class timings together. Choose the weekly number of classes for each weekday, enter a time for every occurrence, preview the timetable and confirm. Bulk generation continues to use each student's saved pattern. Each class is 60 minutes.</div>
+      ${weeklyPatternDraft.studentId!=='all' && weeklyPatternDraft.subjectId!=='all' && weeklyPatternDraft.classType!=='all' ? `
+        <h3 style="margin:12px 0 6px">1. Weekly frequency</h3>
+        <div class="table-scroll"><table><tr><th>Weekday</th><th>Classes per week</th></tr>${FREQUENCY_DAYS.map(([key,label])=>`<tr><td>${label}</td><td><input type="number" min="0" step="1" value="${Number((weeklyPatternDraft.frequencyCounts||{})[key])||0}" style="width:100px" onchange="weeklyPatternSetFrequency('${key}',this.value)"></td></tr>`).join('')}</table></div>
+        <h3 style="margin:14px 0 6px">2. Class timings</h3>
+        ${weeklyPatternDraft.days.length ? weeklyPatternDraft.days.map((d,i)=>`<div class="row-form"><label>${WEEKDAY_LABELS[Number(d.weekday)]} · occurrence ${d.occurrence}<input type="time" value="${d.time}" required onchange="weeklyPatternTimeSet(${i},this.value)"></label></div>`).join('') : '<div class="hint" style="color:var(--brick)">Set at least one weekday count above to add class time fields.</div>'}
+      ` : '<div class="hint">Select one student, subject and class type to edit the weekly frequency and timings together. Bulk setup continues to use saved patterns.</div>'}
       ${weeklyPatternPreview ? `<div class="hint" style="border:1px solid var(--gold-dark);padding:10px;margin:8px 0"><b>Schedule preview</b><div>${weeklyPatternPreview.targets.length} combinations · ${weeklyPatternPreview.targets.reduce((sum,t)=>sum+t.pattern.length,0)} dated occurrences</div><div class="table-scroll"><table><tr><th>Student</th><th>Subject</th><th>Type</th><th>Date</th><th>Weekday</th><th>Time</th></tr>${weeklyPatternPreview.targets.slice(0,30).flatMap(t=>t.pattern.slice(0,14).map(c=>`<tr><td>${studentMaintenanceLink(t.studentId, t.studentName)}</td><td>${esc(t.subjectName)}</td><td>${esc(t.classType)}</td><td>${esc(c.date)}</td><td>${esc(WEEKDAY_LABELS[new Date(c.date+'T00:00:00').getDay()])}</td><td>${esc(c.time)}</td></tr>`)).join('')}</table></div>${weeklyPatternPreview.targets.length>30?`<div>Showing first 30 combinations.</div>`:''}<div>The recurring weekday and time pattern is saved independently, so it will load again even if generated Pending classes are cleared. Future Pending classes from the selected start date are replaced; completed and past classes are preserved.</div></div>` : ''}
       <div class="row-form">
         <button class="btn-primary" onclick="submitWeeklyPattern('${teacher.id}')" ${submittingWeeklyPattern?'disabled':''}>${submittingWeeklyPattern?'Generating…':(weeklyPatternPreview?'Confirm & Generate':'Preview Schedule')}</button>
@@ -22348,8 +22411,8 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
       </div>
       <div class="hint">Group classes may share a time with other Group classes. Individual classes cannot share a teacher time slot with any other class.</div>
     </div>
-
-    ${!(weeklyGeneratedView && weeklyGeneratedView.teacherId===teacher.id) ? (()=>{
+  `;
+  const existingFutureClassesHtml = `    ${!(weeklyGeneratedView && weeklyGeneratedView.teacherId===teacher.id) ? (()=>{
       const pendingRows=scheduledClasses.filter(c=>c.teacherId===teacher.id&&c.status==='Pending'&&c.date>=todayStr&&
         (weeklyPatternDraft.studentId==='all'||c.studentId===weeklyPatternDraft.studentId)&&
         (weeklyPatternDraft.subjectId==='all'||c.subjectId===weeklyPatternDraft.subjectId)&&
@@ -22360,8 +22423,8 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
         return `<tr><td>${esc(st?st.name:'?')}</td><td>${esc(sub?sub.name:'?')}</td><td>${esc(c.classType)}</td><td>${editing?`<input type="date" value="${esc(editScheduleDraft.date)}" onchange="editScheduleDraft.date=this.value">`:esc(c.date)}</td><td>${WEEKDAY_LABELS[new Date((editing?editScheduleDraft.date:c.date)+'T00:00:00').getDay()]}</td><td>${editing?`<input type="time" value="${esc(editScheduleDraft.time)}" onchange="editScheduleDraft.time=this.value">`:esc(c.time)}</td><td>${editing?`<button class="btn-small btn-primary" onclick="saveWeeklyPendingClassEdit('${c.id}')">Save</button> <button class="btn-small" onclick="cancelEditSchedule();weeklyPatternMsg='';">Cancel</button>`:`<button class="btn-small" onclick="startEditSchedule('${c.id}')">Edit date &amp; time</button>`}</td></tr>`;
       }).join('')}</tbody></table></div>`:'<div class="empty">No future Pending classes match the selected filters.</div>'}</div>`;
     })() : ''}
-
-    ${weeklyGeneratedView && weeklyGeneratedView.teacherId===teacher.id ? (()=>{
+  `;
+  const generatedClassesHtml = `    ${weeklyGeneratedView && weeklyGeneratedView.teacherId===teacher.id ? (()=>{
       const v = weeklyGeneratedView;
       const student = data.students.find(s=>s.id===v.studentId);
       const subj = data.subjects.find(s=>s.id===v.subjectId);
@@ -22375,8 +22438,8 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
           </tbody></table></div>`}
       </div>`;
     })() : ''}
-
-    <div class="card">
+  `;
+  const extraClassHtml = `    <div class="card">
       <h2>Schedule an extra class <button class="help-btn" onclick="openHelp('extra-class',event)">?</button></h2>
       <div class="hint">For a one-off, like an exam-time makeup class — still counted within the subscribed limit.</div>
       ${scheduleMsg ? `<div class="hint" style="color:${scheduleMsg==='Scheduled.'?'var(--forest)':'var(--brick)'}">${esc(scheduleMsg)}</div>` : ''}
@@ -22439,7 +22502,7 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
                 <button class="btn-small btn-primary" onclick="saveEditSchedule('${entry.id}')">Save</button>
                 <button class="btn-small" onclick="cancelEditSchedule()">Cancel</button>
               ` : `
-                ${canMarkDone(entry,isAdminCaller) ? `<button class="btn-small btn-primary" onclick="startMarkDone('${entry.id}')">Mark done</button>` : (entry.status==='Pending' ? `<span class="hint">${entry.date>todayStr?'Not yet — this class has not happened.':'Reschedule to the current month first.'}</span>` : '')}
+                ${entry.status==='Pending' && entry.date>todayStr ? `<span class="hint">Not yet — this class has not happened.</span>` : ''}
                 ${canEditSchedule(entry,isAdminCaller) ? `<button class="btn-small" onclick="startEditSchedule('${entry.id}')">Edit</button>` : ''}
                 ${isAdminCaller && entry.status==='Pending' ? `<button class="btn-small" onclick="startReassignSchedule('${entry.id}')">Reassign</button>` : ''}
                 ${canUndoSchedule(entry,isAdminCaller) ? `<button class="btn-small" style="color:var(--brick);border-color:var(--brick)" onclick="undoScheduledClassAction('${entry.id}')">Undo</button>` : ''}
@@ -22451,11 +22514,18 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
     </div>
     <div class="row-form" style="margin-top:8px"><button class="btn-gold" onclick="exportScheduledClasses('${teacher.id}',teacherScheduleViewMode,teacherScheduleViewMode==='day'?teacherScheduleDate:teacherScheduleMonth)">Export schedule to Excel</button></div>
   `;
-  // Teachers open this page to see their classes, so the class list comes first and the setup cards follow. Admin keeps the old order.
+  // Teacher view separates the live timetable from recurring weekly-pattern configuration.
+  // Admin retains the existing combined layout and ordering.
+  const teacherTabsHtml = `
+    <div class="row-form" role="tablist" aria-label="Class schedule views" style="gap:8px;margin-bottom:12px">
+      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='timetable'?'true':'false'}" class="btn-small ${teacherScheduleTab==='timetable'?'btn-primary':''}" onclick="teacherScheduleTab='timetable';render();">Timetable</button>
+      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='weekly'?'true':'false'}" class="btn-small ${teacherScheduleTab==='weekly'?'btn-primary':''}" onclick="teacherScheduleTab='weekly';render();">Weekly Pattern</button>
+      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='extra'?'true':'false'}" class="btn-small ${teacherScheduleTab==='extra'?'btn-primary':''}" onclick="teacherScheduleTab='extra';render();">Extra Class</button>
+    </div>
+    ${teacherScheduleTab==='timetable' ? scheduleListHtml + existingFutureClassesHtml + generatedClassesHtml : teacherScheduleTab==='extra' ? extraClassHtml : weeklyPatternHtml}
+  `;
   return `
-    ${isAdminCaller ? setupCardsHtml + scheduleListHtml : scheduleListHtml + setupCardsHtml}
-    ${markDoneModalHtml(isAdminCaller)}
-    ${markDoneSuccessPopupHtml()}
+    ${isAdminCaller ? weeklyPatternHtml + existingFutureClassesHtml + generatedClassesHtml + extraClassHtml + scheduleListHtml : teacherTabsHtml}
     ${reassignModalHtml()}
   `;
 }
@@ -22574,38 +22644,6 @@ function reassignModalHtml() {
         <div class="row-form" style="margin-top:10px">
           <button class="btn-small" onclick="cancelReassignSchedule()">Cancel</button>
           <button class="btn-primary" onclick="confirmReassignSchedule()">Reassign</button>
-        </div>
-      </div>
-    </div>`;
-}
-function markDoneModalHtml(isAdminCaller) {
-  if (!markDoneDraft) return '';
-  const entry = scheduledClasses.find(s=>s.id===markDoneDraft.scheduleId);
-  const student = entry ? data.students.find(s=>s.id===entry.studentId) : null;
-  const fromClosedMonth = entry && entry.date.slice(0,7) !== todayStr.slice(0,7);
-  return `
-    <div style="position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:999; display:flex; align-items:center; justify-content:center; padding:20px;">
-      <div class="card" style="max-width:380px; margin:0;">
-        <h2 style="margin-top:0">Mark class done</h2>
-        <div class="hint">${student?esc(student.name):''} — ${entry?esc(entry.date):''} at ${entry?esc(entry.time):''}</div>
-        ${fromClosedMonth && isAdminCaller ? `<div class="hint" style="color:var(--brick)">This class is from a previous month. The attendance record will be dated ${esc(dayDate(entry.date))} unless you set a different date below — this may affect that month's already-paid payroll.</div>` : ''}
-        <div class="row-form" style="margin-top:8px">
-          <select onchange="markDoneDraft.status=this.value">
-            <option value="Present" ${markDoneDraft.status==='Present'?'selected':''}>Present</option>
-            <option value="Absent" ${markDoneDraft.status==='Absent'?'selected':''}>Absent</option>
-          </select>
-          <label>Count <input type="number" min="0" step="0.5" value="${markDoneDraft.count}" onchange="markDoneDraft.count=this.value" style="width:70px"></label>
-          <select onchange="markDoneDraft.mode=this.value">
-            <option value="">Mode…</option>
-            <option value="Online" ${markDoneDraft.mode==='Online'?'selected':''}>Online</option>
-            <option value="Offline" ${markDoneDraft.mode==='Offline'?'selected':''}>Offline</option>
-          </select>
-        </div>
-        <div class="row-form"><input type="text" placeholder="Remarks (optional)" value="${escAttr(markDoneDraft.remarks)}" onchange="markDoneDraft.remarks=this.value" style="width:100%"></div>
-        ${isAdminCaller && fromClosedMonth ? `<div class="row-form"><label>Date to use (optional override) <input type="date" onchange="markDoneDraft.dateOverride=this.value"></label></div>` : ''}
-        <div class="row-form" style="margin-top:10px">
-          <button class="btn-small" onclick="cancelMarkDone()">Cancel</button>
-          <button class="btn-primary" onclick="confirmMarkDone(${isAdminCaller})">Confirm</button>
         </div>
       </div>
     </div>`;
@@ -22793,16 +22831,18 @@ function openScheduleSetupFrequency(studentId, subjectId) {
   render();
 }
 async function openScheduleSetupSchedule(studentId, subjectId, classType) {
-  weeklyPatternMsg = 'Loading saved Class Frequency…';
+  weeklyPatternMsg = 'Loading student schedule details…';
   weeklyGeneratedView = null;
-  weeklyPatternDraft = { studentId: studentId, subjectId: subjectId, classType: classType, startDate: todayStr, days: [] };
+  weeklyPatternDraft = { studentId, subjectId, classType:classType||'all', startDate:todayStr, frequencyCounts:null, days:[] };
   weeklyPatternPreview=null;
-  teacherPortalTab = 'schedule';
-  teacherMobileTabMenuOpen = false;
-  render();
+  teacherPortalTab = 'schedule'; teacherMobileTabMenuOpen = false; render();
   await Promise.all([loadClassFrequencyRows(), loadScheduledClasses()]);
+  const saved=frequencyRowFor(studentId,subjectId);
+  const availableTypes=scheduleTypeOptionsFor(studentId,subjectId);
+  if(weeklyPatternDraft.classType==='all'&&availableTypes.length===1) weeklyPatternDraft.classType=availableTypes[0];
+  weeklyPatternDraft.frequencyCounts=Object.fromEntries(FREQUENCY_DAYS.map(([key])=>[key,saved?Math.max(0,Number(saved[key])||0):0]));
   weeklyPatternLoadDaysFromFrequency();
-  weeklyPatternMsg = frequencyLoadError ? 'Could not load the saved Class Frequency. Refresh and try again.' : '';
+  weeklyPatternMsg = frequencyLoadError ? 'Could not load the saved Class Frequency. Refresh and try again.' : (!saved ? 'No weekly frequency is configured yet. Set weekday counts and class times below; they will be saved together.' : '');
   render();
 }
 
@@ -22864,7 +22904,7 @@ function teacherScheduleSetupHtml(teacher) {
   html+='<div class="table-scroll"><table><tr><th>Student</th><th>Subject</th><th>Class type</th><th>Issue</th><th>Remaining</th><th>Action</th></tr>';
   issues.forEach(function(item){
     var action = item.action==='frequency'
-      ? '<button class="btn-small btn-primary" onclick="openScheduleSetupFrequency(\''+item.student.id+'\',\''+item.subject.id+'\')">Set frequency</button>'
+      ? '<button class="btn-small btn-primary" onclick="openScheduleSetupSchedule(\''+item.student.id+'\',\''+item.subject.id+'\',\''+item.type+'\')">Set frequency &amp; timings</button>'
       : '<button class="btn-small btn-primary" onclick="openScheduleSetupSchedule(\''+item.student.id+'\',\''+item.subject.id+'\',\''+item.type+'\')">Set schedule</button>';
     html+='<tr><td>'+studentMaintenanceLink(item.student.id, studentLabel(item.student))+'</td><td>'+esc(item.subject.name)+'</td><td>'+esc(item.type)+'</td><td>'+esc(item.issue)+'</td><td>'+item.remaining+'</td><td>'+action+'</td></tr>';
   });
@@ -22933,8 +22973,13 @@ function teacherPendingItems(teacher) {
   const homework = homeworkData.filter(h => h.teacherId === tid && h.status === 'submitted').sort((a, b) => String(a.submittedAt || '').localeCompare(String(b.submittedAt || '')));
   const papers = teacherQbAccess && teacherPendingExtra.teacherId === tid ? teacherPendingExtra.papersToReview : [];
   const activeStudents = studentsForTeacher(tid).filter(s => !s.archived);
-  const withPlan = new Set((data.studyPlans || []).filter(p => p.teacherId === tid).map(p => p.studentId));
-  const noPlan = byName(activeStudents.filter(s => !withPlan.has(s.id)));
+  const noPlan = activeStudents.flatMap(student => subjectsForStudentAndTeacher(student.id, tid)
+    .filter(subject => {
+      const plan = (data.studyPlans || []).find(p => p.studentId === student.id && p.subjectId === subject.id);
+      return !plan || !Array.isArray(plan.items) || !plan.items.some(item => String(item.topic || '').trim());
+    })
+    .map(subject => ({ ...student, studentId: student.id, subjectId: subject.id, subjectName: subject.name })))
+    .sort((a, b) => studentLabel(a).localeCompare(studentLabel(b)) || String(a.subjectName).localeCompare(String(b.subjectName)));
   const chats = chatTotalUnread();
   const notifs = unreadNotificationCount();
   const announcements = unreadAnnouncementCount();
@@ -22967,7 +23012,7 @@ function teacherPendingItems(teacher) {
     ['pendDemos', demos.length, 'demo' + (demos.length === 1 ? '' : 's') + ' to mark done'],
     ['pendHomework', homework.length, 'homework to review'],
     ['pendPapers', papers.length, 'practice paper' + (papers.length === 1 ? '' : 's') + ' to review'],
-    ['pendNoPlan', noPlan.length, 'student' + (noPlan.length === 1 ? '' : 's') + ' without a study plan'],
+    ['pendNoPlan', noPlan.length, 'student–subject pair' + (noPlan.length === 1 ? '' : 's') + ' without a study plan'],
     ['pendChats', chats, 'unread chat' + (chats === 1 ? '' : 's')],
     ['pendNotifs', notifs, 'unread notification' + (notifs === 1 ? '' : 's')],
     ['pendAnnouncements', announcements, 'unread announcement' + (announcements === 1 ? '' : 's')],
@@ -22983,6 +23028,17 @@ function teacherPendingLateHomework() { setTeacherPortalTab('homework'); hwFilte
 function teacherPendingPapers() {
   setTeacherPortalTab('questionbank');
   qbSubTab = 'papers'; qbPaperView = 'list'; qbPaperId = null; qbReviewId = null; render();
+}
+function teacherPendingStudyPlan(studentId, subjectId) {
+  studyPlanViewMode = 'edit';
+  studyPlanTeacherStudentId = studentId;
+  studyPlanTeacherSubjectId = subjectId;
+  studyPlanMsg = '';
+  studyPlanSelectedItems.clear();
+  const existing = data.studyPlans.find(p => p.studentId === studentId && p.subjectId === subjectId);
+  studyPlanDraftItems = existing ? JSON.parse(JSON.stringify(existing.items || [])) : [];
+  setTeacherPortalTab('studyplans');
+  render();
 }
 function teacherPendingPrep(subjectId, studentId) {
   setTeacherPortalTab('research');
@@ -23002,7 +23058,7 @@ function teacherPendingBannerHtml(p) {
     pendDemos: 'Demo outcomes need updating',
     pendHomework: 'Homework waiting for review',
     pendPapers: 'Practice papers waiting for review',
-    pendNoPlan: 'Students need study plans',
+    pendNoPlan: 'Student–subject pairs need Study Plans',
     pendChats: 'Unread chats need a response',
     pendNotifs: 'Unread notifications',
     pendAnnouncements: 'Unread announcements',
@@ -23295,7 +23351,7 @@ function starEarnNow(teacher) {
     pts: p.homework.reduce((a, h) => a + 1 + (h.submittedAt && now - new Date(h.submittedAt) <= 48 * 3600000 ? 3 : 0), 0), go: 'teacherPendingHomework()' });
   if (p.papers.length) tips.push({ text: p.papers.length + ' practice paper' + (p.papers.length === 1 ? '' : 's') + ' waiting for review', pts: p.papers.length * 3, go: 'teacherPendingPapers()' });
   if (p.demos.length) tips.push({ text: p.demos.length + ' demo' + (p.demos.length === 1 ? '' : 's') + ' to mark done', pts: p.demos.length * 2, go: "setTeacherPortalTab('pendingactions')" });
-  if (p.noPlan.length) tips.push({ text: p.noPlan.slice(0, 3).map(s => s.name).join(', ') + (p.noPlan.length > 3 ? ' and ' + (p.noPlan.length - 3) + ' more' : '') + (p.noPlan.length === 1 ? ' has' : ' have') + ' no study plan',
+  if (p.noPlan.length) tips.push({ text: p.noPlan.slice(0, 3).map(s => s.name + ' · ' + s.subjectName).join(', ') + (p.noPlan.length > 3 ? ' and ' + (p.noPlan.length - 3) + ' more' : '') + (p.noPlan.length === 1 ? ' needs' : ' need') + ' a Study Plan',
     hint: 'gets you the Full house badge too', pts: p.noPlan.length * 3 + 10, go: "setTeacherPortalTab('studyplans')" });
   if (p.prep.length) tips.push({ text: 'Lesson prep for ' + p.prep.length + ' class' + (p.prep.length === 1 ? '' : 'es') + ' today or tomorrow', pts: p.prep.length * 2, go: "teacherPendingPrep('" + p.prep[0].subjectId + "','" + p.prep[0].studentId + "')" });
   if (!starSetupMissing) {
@@ -23818,7 +23874,7 @@ function renderTeacherDashboard(teacher) {
         timeCell+='<div class="hint" style="color:'+stateColor+';font-size:11px;margin-top:3px">'+esc(timeState.message)+'</div>';
       }
       var attCell=sc.status==='Done' ? '<span class="tag">✓ Given</span>'
-        : canMarkDone(sc,false) ? '<button class="btn-small btn-primary" onclick="teacherTodayGiveAttendance(\''+sc.id+'\')">✓ Give attendance</button>'
+        : (sc.status === 'Pending' && sc.date <= todayStr && sc.date.slice(0,7) === todayStr.slice(0,7)) ? '<button class="btn-small btn-primary" onclick="teacherTodayGiveAttendance(\''+sc.id+'\')">✓ Give attendance</button>'
         : '<span class="hint">—</span>';
       h+='<tr><td>'+timeCell+'</td><td>'+stName+'</td><td>'+subName+'</td><td>'+(sc.classType||'—')+'</td><td style="color:'+statusColor+'">'+esc(sc.status)+'</td><td>'+attCell+'</td></tr>';
     });
@@ -23894,8 +23950,8 @@ function renderTeacherDashboard(teacher) {
     if (p.papers.length) act.push(sec('pendPapers', '🧾 Practice papers to review' + starPill(p.papers.length * 3), p.papers.length, 'Practice papers your students have submitted. Mark the written answers and press Mark reviewed.',
       table(['Student', 'Paper', 'Submitted'], p.papers.map(a => '<tr>' + td(studentMaintenanceLink(a.student_id)) + td(esc(a.title)) + td(a.submitted_at ? esc(dayDate(String(a.submitted_at).slice(0, 10))) : '—') + '</tr>'))
       + '<button class="btn-small btn-primary" style="margin-top:8px" onclick="teacherPendingPapers()">Open Question Bank papers</button>'));
-    if (p.noPlan.length) act.push(sec('pendNoPlan', '🗺️ Students without a study plan' + starPill(p.noPlan.length * 3 + 10), p.noPlan.length, 'Make a study plan for each of your students so they and their parents can follow the work.',
-      '<div style="font-size:13px;margin:6px 0">' + p.noPlan.map(s => esc(studentLabel(s))).join(', ') + '</div><button class="btn-small btn-primary" onclick="setTeacherPortalTab(\'studyplans\')">Open Study Plans</button>'));
+    if (p.noPlan.length) act.push(sec('pendNoPlan', '🗺️ Student–subject pairs without a Study Plan' + starPill(p.noPlan.length * 3 + 10), p.noPlan.length, 'Create a topic roadmap for every subject you teach so students and parents can follow progress.',
+       '<div style="font-size:13px;margin:6px 0">' + p.noPlan.map(s => esc(studentLabel(s)) + ' · ' + esc(s.subjectName)).join('<br>') + '</div>' + `<button class="btn-small btn-primary" onclick="teacherPendingStudyPlan('${escAttr(p.noPlan[0].studentId)}','${escAttr(p.noPlan[0].subjectId)}')">Open first missing Study Plan</button>`));
     const quick = [];
     if (p.chats) quick.push(['pendChats', '💬 ' + p.chats + ' unread chat' + (p.chats === 1 ? '' : 's'), 'Open chat', 'toggleChatPanel()']);
     if (p.notifs) quick.push(['pendNotifs', '🔔 ' + p.notifs + ' unread notification' + (p.notifs === 1 ? '' : 's'), 'Open notifications', 'window.scrollTo(0,0);toggleNotifPanel()']);
@@ -24090,8 +24146,7 @@ function renderTeacherDashboard(teacher) {
     })()}
     ${teacherPrivateNoteCardHtml(teacher)}
     </details>
-    ${markDoneModalHtml(false)}
-    ${markDoneSuccessPopupHtml()}`;
+    `;
 }
 async function revealEarnings() {
   if (!earningsRevealPwd.trim()) return;
@@ -24370,33 +24425,33 @@ function renderTeacherPortal() {
   if (teacherFrameworkAccess === null && !teacherFrameworkAccessLoading) loadTeacherFrameworkAccess();
   // Menu groups (same page names as before, grouped by how often teachers use them).
   const teacherTabGroups = [
-    { label: 'Today', tabs: [
+    { label: 'My Classes', tabs: [
       ['attendance', 'Give Attendance'],
       ['schedule', 'Class Schedule'],
-      ['homework', 'Homework'],
+      ['myfrequency', 'My Weekly Frequency'],
+      ['frequency', 'Frequency Setup (Advanced)'],
+      ['report', 'My Attendance Report'],
+      ['availability', 'Availability'],
     ]},
-    { label: 'Students', tabs: [
+    { label: 'My Students', tabs: [
       ['students', 'My Students'],
-      ['studentworkspace', 'Student Workspace'],
+      ['studentworkspace', 'Student 360°'],
       ['studyplans', 'Study Plans'],
-      ['myfrequency', 'My Students Class Frequency'],
-      ['frequency', 'Class Frequency Setup'],
+      ['homework', 'Homework']
     ]},
-    { label: 'Teaching tools', tabs: [
+    { label: 'Teaching Resources', tabs: [
       ...(teacherQbAccess ? [['questionbank', 'Question Bank']] : []),
       ...(teacherResearchAccess && aiMasterEnabled ? [['research', 'Research']] : []),
       ['knowledgearena', 'Knowledge Arena'],
     ]},
-    { label: 'Me', tabs: [
-      ['report', 'My Attendance Report'],
-      ['availability', 'Availability'],
-      ['profile', 'My Profile'],
-      ...(teacherFrameworkAccess ? [['appraisalframework', 'My Appraisal Framework']] : []),
-    ]},
-    { label: 'Analytics', tabs: [
+    { label: 'Performance & Earnings', tabs: [
       ['demoanalysis', 'Demo Analysis'],
       ['classdelivery', 'Class Delivery Intelligence'],
       ['teacherperformance', 'Teacher Performance Intelligence'],
+      ...(teacherFrameworkAccess ? [['appraisalframework', 'My Appraisal Framework']] : []),
+    ]},
+    { label: 'My Account & Help', tabs: [
+      ['profile', 'My Profile'],
     ]},
   ];
   const pendingTotal = teacherPendingItems(teacher).total;
@@ -24682,7 +24737,7 @@ const HELP = {
   'payroll': { t:'Teacher payroll', b:'<ul><li>Each teacher\'s earnings for the selected month — classes given multiplied by their per-class rate.</li><li>A ₹100 demo bonus is added for each demo that was Converted to a student that month.</li><li>Rates are set in the Fees tab under Fee setup.</li><li>Toggle the breakdown by category and class type with the Show/Hide button.</li><li>📄 Salary Slip opens a printable slip for one teacher. With All Teachers picked, 📄 Print all salary slips puts every teacher\'s slip in one window, one per page, so you can save them as a single PDF.</li></ul>' },
   'weekly-setup': { t:'Set up weekly schedule', b:"<ul><li>All Students, All Subjects and All Types are selected by default. The filters can be narrowed to one student, subject and class type.</li><li>Bulk setup uses each matching student/subject Class Frequency, preserves existing times on matching dates and uses provisional defaults for new classes.</li><li>To enter specific times, select one student, one subject and one class type. An entered time overrides an existing Pending class time for that date; a blank time preserves it.</li><li>Done classes are never changed. Subscription limits, teacher leave and time-conflict rules continue to apply.</li></ul>" },
   'extra-class': { t:'Schedule an extra class', b:"<ul><li>Adds a single one-off class — useful for makeup or exam-time sessions.</li><li>Still counts within the student's subscribed limit.</li></ul>" },
-  'class-schedule': { t:'Class Schedule', b:'<ul><li><b>Pending</b> — upcoming or overdue (date passed, not yet marked done).</li><li><b>Done</b> — marked done; attendance is on record and counts toward the subscription limit.</li><li>Overdue Pending classes are excluded from the scheduling limit. They remain visible for historical reference unless removed by the existing attendance-sync cleanup rule. Click X to remove a Pending class manually.</li></ul>' },
+  'class-schedule': { t:'Class Schedule', b:'<ul><li><b>Pending</b> — upcoming or overdue; attendance has not yet been matched to this timetable entry.</li><li><b>Done</b> — attendance has been recorded through Give Attendance and linked to this class.</li><li>Always record a class through <b>Give Attendance</b>, not from the timetable. The timetable updates automatically when attendance matches the student, teacher, subject, date and class type.</li><li>Overdue Pending classes remain visible for reference unless removed by the existing attendance-sync cleanup rule. Click X to remove a Pending class manually.</li></ul>' },
   'my-attendance': { t:'My Attendance Report', b:'<ul><li>Your class-by-class record for the selected month.</li><li>The total is the basis for your payroll calculation.</li></ul>' },
   'my-details': { t:'My Details', b:'<ul><li>Your contact information as held by the institute.</li><li>Update parent name, email, address and phone numbers here.</li><li>Student name is set by the Admin and cannot be changed here.</li></ul>' },
   'student-dashboard': { t:'Your dashboard', b:'<ul><li>Classes remaining is your lowest balance across all subjects.</li><li>A red banner appears if any classes are expiring soon — use them before the date shown.</li><li>Pending fee requests shows payments the Admin has raised that are not yet paid.</li><li>Attended this month counts classes logged for you in the current calendar month.</li></ul>' },
@@ -24696,6 +24751,7 @@ const HELP = {
   'qb-papers': { t:'Practice Papers', b:'<ul><li><b>New paper</b>: pick a blueprint (e.g. CBSE 80 marks), then tick the sections you want. The paper total updates as you tick.</li><li><b>Lessons to include</b>: tick lessons for a lesson-only paper (none ticked = all). Ticking a lesson unticks Grammar, Writing, Unseen Passage and Translation; tick them back to add them, and they use all chapters.</li><li>Create and auto-fill picks approved questions spread across chapters. Use Swap or Remove on any question, or Re-run auto-fill. Your section and lesson choice is kept.</li><li>Mark ready, then Assign to students with a due date. You can change the due date or Remove a student later.</li><li><b>Marking</b>: under Needs marking, open a student, give marks for each written question and overall feedback, then Mark as reviewed. MCQs are marked automatically when the student submits, and you can change those marks too.</li><li>Download the question paper PDF, with answer key, or Word with answers.</li></ul>' },
   'qb-past': { t:'Past Papers', b:'<ul><li>The board papers and sample papers the questions were imported from.</li><li>Open a PDF to see the original paper.</li></ul>' },
   'my-students': { t:'My Students', b:'<ul><li>Every active student enrolled in one of your subjects.</li><li>Shows contact details, subjects, and classes subscribed, used and left, with the next expiry date.</li><li>New subscriptions at the top: students who bought classes in your subjects in the last 7 days, marked New student or Renewal. The dashboard box shows how many you have not seen yet.</li><li>Search by student name, parent, phone or email.</li><li>Fees and payments are not shown here; ask the Admin about those.</li></ul>' },
+  'studentworkspace': { t:'Student Workspace · Student 360°', b:'<ul><li>Choose a student and subject to review the learning and class context available to you.</li><li>Check shared class balance, upcoming classes, recent class records, study-plan progress, homework and lesson preparation.</li><li>Student Attendance History shows recorded Present and Absent entries for a selected period. Use the period filter or a custom date range; Export Excel downloads the history.</li><li>This is a teacher workspace, not Admin Student Maintenance. It only shows students mapped to your teaching assignments.</li><li>Attendance history is read-only. Existing month locks, attendance permissions and subscription-pool rules remain in force.</li><li>A scheduled class is not an attendance record. Only saved attendance entries contribute to Present/Absent totals and attendance rate.</li></ul>' },
   'study-plans': { t:'Study Plans', b:'<ul><li>A topic list per student and subject. + New plan, pick the student and subject, then + Add topic.</li><li>Set each topic to Not started, In progress or Done; the progress bar updates.</li><li>Tick several topics to change or delete them together.</li><li>Students and parents see the plan on their page. Export PDF to share it.</li><li>Topics also appear in the Homework form, so homework can be linked to a topic.</li><li><b>Add topics from textbook</b>: upload a book (PDF, TXT or a ZIP of several) or link one from the shared library, then Extract Topics. New books go into the library for every teacher of that subject, tagged with grade and board. <b>Unlink</b> takes a book off this student only; the book stays in the library.</li></ul>' },
   'hw-teacher': { t:'Homework', b:'<ul><li>+ Assign homework: pick the student and subject, add a title, due date and description, and optionally a study plan topic or an attached file.</li><li>The student uploads a photo (or marks it submitted). It then shows under Awaiting review.</li><li>Open it, give marks and feedback, then Mark reviewed. The student and parent see the feedback.</li><li>Late means the due date has passed and it is not submitted yet.</li></ul>' },
   'hw-admin': { t:'Homework (all teachers)', b:'<ul><li>Every homework set by every teacher.</li><li>Filter by teacher, student or status to follow up.</li><li>Teachers set and review homework from their own Homework tab.</li></ul>' },
@@ -29785,6 +29841,7 @@ function renderAdminHomework() {
     </table></div>
   </div>`;
 }
+
 
 function renderAdminStudyPlans() {
   const plans = data.studyPlans || [];

@@ -1,0 +1,50 @@
+name: Teacher Workspace quality checks
+# Keep this workflow path-filtered so an authenticated follow-up commit can re-run checks after guide PDFs are refreshed by CI.
+
+on:
+  pull_request:
+    paths:
+      - "index.html"
+      - "teacher-workspace-utils.js"
+      - "help-search.js"
+      - "teacher-login-redesign.js"
+      - "guides-src/teacher.py"
+      - "scripts/check-inline-js.mjs"
+      - "scripts/check-teacher-workspace.mjs"
+      - ".github/workflows/teacher-workspace-quality.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  teacher-workspace-checks:
+    name: Teacher Workspace syntax and source checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out pull request branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+          fetch-depth: 0
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check inline application JavaScript
+        run: node scripts/check-inline-js.mjs
+      - name: Check Help & Search JavaScript
+        run: node --check help-search.js
+      - name: Check Teacher Workspace utility JavaScript
+        run: node --check teacher-workspace-utils.js
+      - name: Check complete Teacher Login redesign JavaScript
+        run: node --check teacher-login-redesign.js
+      - name: Check teacher feature preservation
+        run: node scripts/check-teacher-workspace.mjs
+      - name: Check Teacher Guide source
+        run: python -m py_compile guides-src/teacher.py
+      - name: Check whitespace errors
+        run: git diff --check origin/main...HEAD

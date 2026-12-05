@@ -10,20 +10,24 @@ def guide():
 
     g.add('whatsnew', 'Start here', 'What’s new in this edition', 'The biggest additions since the last guide.', g2(
         box('Pending Action Items', 'One list of everything waiting for you, with a count on the menu and a gold strip on your Dashboard.'),
+        box('Teacher Home & navigation', 'A redesigned dashboard with quick actions, a live day summary and searchable navigation. A daily feature tip may appear on the dashboard when an eligible feature is available.'),
+        box('Student Workspace', 'A student-and-subject view of class balance, upcoming classes, attendance history, study plans and homework.'),
         box('Class Frequency', 'Set how many classes each student has on each weekday. The office uses it for fees and the schedule.'),
     ) + g2(
         box('Mark demos done', 'After a demo, press <b>✓ Mark done</b> and add a line on how it went.'),
         box('Class timings to correct', 'Classes at 00:00, 01:00 or 02:00 are placeholders: put in the real time.'),
-    ) + note('Where to find it', 'Pending Action Items is at the top of the menu, under Dashboard, with Star Teacher below it when it is on. Class Frequency is in the Teaching group. '
+    ) + note('Where to find it', 'Pending Action Items is at the top of the menu, under Dashboard, with Star Teacher below it when it is on. Class Frequency Setup is in the My Classes group. '
+             'Use the searchable left menu on desktop or open Menu and use its search field or the bottom navigation on mobile. A daily feature tip may appear on the dashboard when an eligible feature is available; Open Feature takes you to the related screen. '
              'Tap <b>?</b> next to a heading in the app for quick help on that screen.', 'tip'), new=True)
 
     g.add('portal', 'Overview', 'Your portal', 'Your available tabs depend on the access the admin has enabled for your account. Your student and class information is limited to your own teaching assignments.', table(
         ['Tab', 'What you do there'], [
-            ['Dashboard', 'Today’s classes, earnings, alerts and AI tools'],
+            ['Dashboard', 'Daily welcome, today’s classes, quick actions, earnings, alerts and AI tools'],
             ['Pending Action Items', 'Everything waiting for you, one tap to each'],
             ['Class Schedule', 'Create, run and export your timetable'],
             ['My Students Class Frequency / Class Frequency Setup', 'Review or update each student’s weekly classes per subject'],
             ['My Students', 'Contacts, subjects and class balances of your students'],
+            ['Student Workspace', 'A student-and-subject view of learning progress, class history and next actions'],
             ['Study Plans', 'Topic roadmap for each student and subject'],
             ['Homework', 'Assign, track and review homework'],
             ['Question Bank*', 'Review questions, build practice papers, mark attempts'],
@@ -80,26 +84,34 @@ def guide():
         ('Platinum', 'c-char', '700 points'),
     ]) + note('Trophy shelf', 'Badges you earn stay on your trophy shelf, even after the month ends.', 'tip'), new=True)
 
-    g.add('frequency', 'Classes', 'Class Frequency', 'How many classes each student has on each weekday.', steps([
-        ('Open Class Frequency', 'In the Teaching group. You see only your own students and subjects. Search by name or subject.'),
-        ('Tap Set or Edit', 'Next to the student and subject.'),
-        ('Tick the weekdays', 'And set how many classes on each day (each class is 60 minutes). Then Save.'),
-    ]) + note('Why it matters', ['The office works out each month’s fee from it.',
-                                 'The class schedule is rebuilt from it, so keep it up to date when a timetable changes.',
-                                 'Saving it does not change classes already scheduled.']) + h3('Placeholder class times') + bullets([
-        'When the office rebuilds the schedule, new classes get a placeholder time: <b>00:00</b> for Group, <b>01:00</b> or <b>02:00</b> for Individual.',
-        'They show under <b>Class timings to correct</b> in Pending Action Items. Open the class and set the real time.',
+    g.add('frequency', 'Classes', 'Class Frequency and class timings together', 'Configure the recurring weekly pattern and the actual time for every class in one guided workflow.', steps([
+        ('Open Student 360', 'Go to Student Workspace, select the student and subject, then choose <b>Set up frequency & timings</b>.'),
+        ('Choose class type', 'Select Individual or Group where both are available.'),
+        ('Set weekday frequency', 'Enter the number of classes on Monday through Sunday. Use zero for days with no class.'),
+        ('Enter each class time', 'A separate time field appears for every weekly occurrence. Enter a valid time for each one.'),
+        ('Preview the schedule', 'Review the dates, weekdays and times before confirming.'),
+        ('Confirm', 'The weekly frequency and times are saved together, then the app updates future Pending classes using the existing scheduling rules.'),
+    ]) + note('Important rules', ['Each class is 60 minutes.',
+                                 'Past, overdue and completed classes must be preserved.',
+                                 'Subscription limits, teacher leave, Group shared slots and Individual time conflicts still apply.',
+                                 'The standalone Class Frequency Setup remains available for frequency-only maintenance.']) + h3('Existing placeholder class times') + bullets([
+        'Older classes may still show placeholder times: <b>00:00</b> for Group, <b>01:00</b> or <b>02:00</b> for Individual.',
+        'Review the weekly pattern and correct the time for each occurrence before generating future classes.',
     ]), new=True)
 
-    g.add('schedule', 'Classes', 'Class schedule', 'Plan your classes and mark them done.', h3('Create') + bullets([
-        '<b>Weekly pattern:</b> pick days and times; it repeats until the subscribed count is filled.',
+    g.add('schedule', 'Classes', 'Class schedule', 'My Schedule has three separate tabs: Timetable, Weekly Pattern and Extra Class. Attendance is recorded in one place.', h3('Timetable') + bullets([
+        'Switch between <b>Today</b> and <b>By month</b>; filter by student and subject, review existing classes, edit permitted Pending classes and export.',
+    ]) + h3('Weekly Pattern') + bullets([
+        'Set recurring weekday frequency and the time for every occurrence, preview the generated timetable and confirm.',
         'Every class is 60 minutes.',
-        '<b>Extra class:</b> add a one-off class, for example a makeup.',
-        'A schedule never goes beyond the classes the student has subscribed to.',
-    ]) + h3('Run') + bullets([
-        'Switch between <b>Today</b> and <b>By month</b>; filter by student and subject.',
-        '<b>Mark done:</b> Present or Absent, count, mode and remarks.',
-        'Edit the date and time, or undo. Export to Excel.',
+    ]) + h3('Extra Class') + bullets([
+        'Use the separate <b>Extra Class</b> tab to add a one-off class, for example a makeup.',
+        'Choose the student, subject, Group / Individual type, date and time. The form displays the shared subscription-pool balance.',
+        'MY LIB checks the existing subscription pool and scheduled-class limit through the same server-side scheduling function. If no subscription credits are available or the limit is reached, scheduling is refused.',
+    ]) + h3('Attendance') + bullets([
+        'Record Present or Absent, count, mode and remarks only in <b>Give Attendance</b>.',
+        'When attendance is saved, the matching timetable entry changes to Done automatically. Do not record the same class again from the timetable.',
+        'Edit a pending class date and time, or undo a linked attendance record where permitted. Export to Excel.',
     ]) + note('Rules', ['Individual students never share a slot.', 'You cannot schedule on your own leave days.',
                         'Students and parents see the schedule read-only.']))
 
@@ -128,6 +140,16 @@ def guide():
         'Search by student name, parent, phone or email.',
         'Fees and payments are not shown. Ask the admin about those.',
     ]))
+
+    g.add('studentworkspace', 'Students', 'Student Workspace: the student 360° view',
+        'Use one student-and-subject view to prepare lessons and understand what needs attention.',
+        steps([
+            ('Choose the student', 'Open Student Workspace and select a student from your own teaching assignments.'),
+            ('Choose the subject', 'Select the subject you teach. The workspace is scoped to that student and subject.'),
+            ('Review the overview', 'Check the shared class balance, weekly class frequency, next class, recent class records, study-plan progress and homework status.'),
+            ('Take the next action', 'Use the section buttons to open the existing Study Plans, Homework, Attendance, Class Schedule, Class Frequency Setup or Lesson Prep workflow.'),
+            ('Review attendance history', 'Choose Last 3 months, Last 6 months, Current financial year, a specific calendar month, All available history or a custom date range in Student Attendance History, then Export Excel if needed. This is a teacher-only view of students mapped to your assignments—not Admin Student Maintenance. History is read-only; existing month-locks, permissions and shared-balance rules remain unchanged. Only saved attendance entries count, not scheduled classes.'),
+        ]))
 
     g.add('studyplans', 'Students', 'Study Plans', 'A topic roadmap for each student and subject.', steps([
         ('Open the plan', 'In the Study Plans tab (it opens in Report view), tap a student’s row, then pick the subject.'),
