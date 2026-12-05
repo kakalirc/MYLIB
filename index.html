@@ -3232,7 +3232,7 @@ function teacherMoreAction(what) {
   teacherMobileTabMenuOpen = false;
   if (what === 'logout') { logout(); return; }
   render();
-  if (what === 'refresh') refreshAllData();
+  if (what === 'refresh' || what === 'sync') refreshAllData();
   else if (what === 'help') toggleHelpAi();
   else if (what === 'support') openSupportModal();
   else if (what === 'find') {
@@ -4881,6 +4881,25 @@ const APP_REALTIME_TABLES = [
   'support_tickets', 'teacher_research_notes'
 ];
 let appDataRealtimeChannel = null;
+let appRealtimeStatus = 'reconnecting';
+function setAppRealtimeStatus(status, message) {
+  if (!['live','reconnecting','offline'].includes(status)) return;
+  const changed = appRealtimeStatus !== status || appRealtimeStatusMessage !== (message || '');
+  appRealtimeStatus = status; appRealtimeStatusMessage = message || '';
+  if (changed && isLoggedIn && document.visibilityState === 'visible') render();
+}
+let appRealtimeStatusMessage = '';
+function appConnectionStatusHtml() {
+  const label = appRealtimeStatus === 'live' ? 'Live' : appRealtimeStatus === 'offline' ? 'Offline' : 'Reconnecting';
+  const color = appRealtimeStatus === 'live' ? 'var(--forest)' : appRealtimeStatus === 'offline' ? 'var(--brick)' : '#a66a12';
+  const note = appRealtimeStatus === 'live' ? 'Automatic updates are working.' : 'Automatic updates are temporarily unavailable. Check your connection. You can still use Sync now.';
+  return `<span class="lib-connection-status" title="${note}" style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:${color};white-space:nowrap"><span aria-hidden="true">●</span>${label}</span>`;
+}
+function appSyncMenuHtml() {
+  return `<details class="lib-sync-menu" style="position:relative;display:inline-block"><summary style="list-style:none;cursor:pointer;padding:6px 9px;border:1px solid var(--line);border-radius:8px;font-size:13px;white-space:nowrap">⋯ <span style="margin-left:4px">Menu</span></summary><div style="position:absolute;right:0;top:calc(100% + 6px);z-index:1200;min-width:190px;padding:10px;background:var(--paper);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0002"><div style="padding:4px 6px 9px">${appConnectionStatusHtml()}</div><button type="button" class="btn-small" style="width:100%;text-align:left" ${isRefreshing?'disabled':''} onclick="this.closest('details').open=false;refreshAllData()">↻ Sync now${isRefreshing?'…':''}</button><div style="padding:8px 6px 2px;font-size:11px;color:var(--muted)">${appRealtimeStatus==='live'?'Automatic updates active':'Automatic updates temporarily unavailable'}</div></div></details>`;
+}
+window.addEventListener('online', () => setAppRealtimeStatus('reconnecting'));
+window.addEventListener('offline', () => setAppRealtimeStatus('offline', 'Browser reports offline'));
 let appDataRealtimeRefreshTimer = null;
 let appDataRealtimeRefreshPending = false;
 let appDataRealtimeRefreshRunning = false;
@@ -4926,12 +4945,15 @@ function setupAppDataRealtime() {
   APP_REALTIME_TABLES.forEach(table => {
     channel = channel.on('postgres_changes', { event: '*', schema: 'public', table }, handleAppDataRealtimeChange);
   });
+  setAppRealtimeStatus(navigator.onLine === false ? 'offline' : 'reconnecting');
   appDataRealtimeChannel = channel.subscribe((status, err) => {
     if (status === 'SUBSCRIBED') {
+      setAppRealtimeStatus('live');
       // Reconcile after initial connect and every reconnect to cover events missed offline.
       appDataRealtimeRefreshPending = true;
       scheduleAppDataRealtimeRefresh();
     } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+      setAppRealtimeStatus(navigator.onLine === false ? 'offline' : 'reconnecting', 'Realtime status: ' + status);
       console.warn('Shared-data live updates are temporarily unavailable:', err || status);
     }
   });
@@ -4942,6 +4964,7 @@ function teardownAppDataRealtime() {
   appDataRealtimeRefreshRunning = false;
   if (appDataRealtimeChannel && sb) sb.removeChannel(appDataRealtimeChannel);
   appDataRealtimeChannel = null;
+  setAppRealtimeStatus('reconnecting');
 }
 document.addEventListener('focusout', () => {
   if (appDataRealtimeRefreshPending) setTimeout(scheduleAppDataRealtimeRefresh, 150);
@@ -24752,7 +24775,7 @@ function renderTeacherPortal() {
           ${starOn ? moreItem('starteacher', '🏆 Star Teacher' + (starEarn ? ` (+${starEarn})` : '')) : ''}
           ${teacherTabGroups.map(g => `<div class="mobile-group-label">${esc(g.label)}</div>` + g.tabs.map(([key,label]) => moreItem(key, label + (key==='homework' && hwToReview ? ` (${hwToReview})` : ''))).join('')).join('')}
           <div class="mobile-group-label">Logged in as ${esc(currentUsername)}</div>
-          <div class="mobile-tab-item" onclick="teacherMoreAction('refresh')">↻ Refresh</div>
+          <div class="mobile-tab-item" onclick="teacherMoreAction('sync')">↻ Sync now · ${appRealtimeStatus==='live'?'Live':appRealtimeStatus==='offline'?'Offline':'Reconnecting'}</div>
           <div class="mobile-tab-item" onclick="teacherMoreAction('find')">🔎 Find a feature</div>
           <div class="mobile-tab-item" onclick="teacherMoreAction('help')">? Help</div>
           <div class="mobile-tab-item" onclick="teacherMoreAction('support')">Support${openSupport ? ` (${openSupport})` : ''}</div>
@@ -24763,7 +24786,7 @@ function renderTeacherPortal() {
   // Phone: the ☰ bar teachers know, showing the page name. On Home it sits under the Welcome back line; on other pages at the top.
   const tabLabels = { dashboard: 'Dashboard', pendingactions: 'Pending Action Items', starteacher: '🏆 Star Teacher', setup: 'My Profile' };
   teacherTabGroups.forEach(g => g.tabs.forEach(([key, label]) => { tabLabels[key] = label; }));
-  const teacherMenuBarHtml = `<div class="teacher-menu-row"><div class="teacher-menu-bar mobile-tab-toggle" onclick="toggleTeacherMobileTabMenu(true)"><span class="burger">☰</span> ${esc(tabLabels[teacherPortalTab] || 'Menu')}</div><button class="btn-small teacher-menu-refresh" ${isRefreshing?'disabled':''} onclick="refreshAllData()">${isRefreshing?'Refreshing…':'↻ Refresh'}</button></div>`;
+  const teacherMenuBarHtml = `<div class="teacher-menu-row"><div class="teacher-menu-bar mobile-tab-toggle" onclick="toggleTeacherMobileTabMenu(true)"><span class="burger">☰</span> ${esc(tabLabels[teacherPortalTab] || 'Menu')}</div></div>`;
   const bottomBtn = (key, icon, label, badge) => `<button class="${teacherPortalTab===key && !teacherMobileTabMenuOpen?'active':''}" onclick="setTeacherPortalTab('${key}')"><span class="nav-icon">${icon}</span><span>${label}</span>${badge ? `<span class="nav-badge">${badge}</span>` : ''}</button>`;
   const teacherBottomNavHtml = `
     <nav class="teacher-bottom-nav" aria-label="Teacher navigation">
@@ -24985,7 +25008,7 @@ function renderPortalShell(bodyHtml) {
       <div class="spacer"></div>
       <div class="who">Logged in as ${portalWhoLabel()} (${esc(currentRole)})</div>
       ${currentRole === 'Teacher' ? `<div class="who">Active students: <b>${studentsForTeacher(currentLinkedId).filter(s=>!s.archived).length}</b></div>` : ''}
-      <button class="btn-small tb-phone-more" ${isRefreshing?'disabled':''} onclick="refreshAllData()">${isRefreshing?'Refreshing…':'↻ Refresh'}</button>
+      ${appConnectionStatusHtml()} ${appSyncMenuHtml()}
       ${refreshMsg ? `<span style="font-size:12px;color:${refreshMsg.startsWith('Could not')?'#ff9d89':'var(--gold)'}">${esc(refreshMsg)}</span>` : ''}
       ${showInstallButton ? '<button class="btn-small" onclick="triggerInstall()">Install app</button>' : ''}
       <button class="btn-small" onclick="toggleChatPanel()" style="position:relative">${chatPanelOpen ? '← Back to menu' : '💬 Chat'}${(!chatPanelOpen && chatTotalUnread()) ? `<span style="position:absolute;top:-6px;right:-6px;background:var(--brick);color:#fff;border-radius:9px;padding:1px 5px;font-size:10px">${chatTotalUnread()}</span>` : ''}</button>
@@ -31099,7 +31122,7 @@ function render() {
         <div class="who">Active students: <b>${data.students.filter(s=>!s.archived).length}</b></div>
         <div class="who" style="cursor:pointer" title="Open the This Centre Students report" onclick="openCentreStudentsReport()">This Centre Students: <b>${centreStudents().length}</b></div>
       </div>
-      <button class="btn-small" ${isRefreshing?'disabled':''} onclick="refreshAllData()">${isRefreshing?'Refreshing…':'↻ Refresh'}</button>
+      ${appConnectionStatusHtml()} ${appSyncMenuHtml()}
       ${refreshMsg ? `<span style="font-size:12px;color:${refreshMsg.startsWith('Could not')?'#ff9d89':'var(--gold)'}">${esc(refreshMsg)}</span>` : ''}
       ${showInstallButton ? '<button class="btn-small" onclick="triggerInstall()">Install app</button>' : ''}
       ${notifBellHtml()}
