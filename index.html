@@ -20907,7 +20907,7 @@ function renderTeacherStudentWorkspace(teacher) {
   const sessions = allSessions.slice(0,5);
   const historyStart = (() => {
     const now = new Date(); const y = now.getFullYear(), m = now.getMonth();
-    if (teacherWorkspaceHistoryRange === 'all') return '0000-01-01';
+    if (teacherWorkspaceHistoryRange === 'all' || teacherWorkspaceHistoryRange === 'custom') return '0000-01-01';
     if (teacherWorkspaceHistoryRange === 'fy') return (m >= 3 ? y : y-1) + '-04-01';
     const months = teacherWorkspaceHistoryRange === '6m' ? 6 : 3;
     const d = new Date(y, m - months + 1, 1);
@@ -24436,33 +24436,33 @@ function renderTeacherPortal() {
   if (teacherFrameworkAccess === null && !teacherFrameworkAccessLoading) loadTeacherFrameworkAccess();
   // Menu groups (same page names as before, grouped by how often teachers use them).
   const teacherTabGroups = [
-    { label: 'Today', tabs: [
+    { label: 'My Classes', tabs: [
       ['attendance', 'Give Attendance'],
       ['schedule', 'Class Schedule'],
-      ['homework', 'Homework'],
+      ['myfrequency', 'My Students Class Frequency'],
+      ['frequency', 'Class Frequency Setup'],
+      ['report', 'My Attendance Report'],
+      ['availability', 'Availability'],
     ]},
-    { label: 'Students', tabs: [
+    { label: 'My Students', tabs: [
       ['students', 'My Students'],
       ['studentworkspace', 'Student Workspace'],
       ['studyplans', 'Study Plans'],
-      ['myfrequency', 'My Students Class Frequency'],
-      ['frequency', 'Class Frequency Setup'],
+      ['homework', 'Homework'],
     ]},
-    { label: 'Teaching tools', tabs: [
+    { label: 'Teaching & Learning', tabs: [
       ...(teacherQbAccess ? [['questionbank', 'Question Bank']] : []),
       ...(teacherResearchAccess && aiMasterEnabled ? [['research', 'Research']] : []),
       ['knowledgearena', 'Knowledge Arena'],
     ]},
-    { label: 'Me', tabs: [
-      ['report', 'My Attendance Report'],
-      ['availability', 'Availability'],
-      ['profile', 'My Profile'],
-      ...(teacherFrameworkAccess ? [['appraisalframework', 'My Appraisal Framework']] : []),
-    ]},
-    { label: 'Analytics', tabs: [
+    { label: 'My Performance', tabs: [
       ['demoanalysis', 'Demo Analysis'],
       ['classdelivery', 'Class Delivery Intelligence'],
       ['teacherperformance', 'Teacher Performance Intelligence'],
+      ...(teacherFrameworkAccess ? [['appraisalframework', 'My Appraisal Framework']] : []),
+    ]},
+    { label: 'My Account', tabs: [
+      ['profile', 'My Profile'],
     ]},
   ];
   const pendingTotal = teacherPendingItems(teacher).total;
