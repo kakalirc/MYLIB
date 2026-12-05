@@ -1,8 +1,12 @@
+import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 
 const app = readFileSync('index.html', 'utf8');
 const help = readFileSync('help-search.js', 'utf8');
 const guide = readFileSync('guides-src/teacher.py', 'utf8');
+const require = createRequire(import.meta.url);
+const workspaceUtils = require('../teacher-workspace-utils.js');
+
 
 const requiredTabs = [
   'attendance','schedule','myfrequency','frequency','report','availability',
@@ -24,10 +28,33 @@ const checks = [
   [app.includes('teacherFrameworkAccess'), 'Appraisal access guard'],
   [guide.includes('Student Workspace: the student 360° view'), 'Teacher PDF source section']
 ];
+const fixedNow = new Date(2026, 11, 5);
+const dateRows = [
+  { date: '2026-09-30', status: 'Present', count: 1 },
+  { date: '2026-10-01', status: 'Present', count: 2 },
+  { date: '2026-12-05', status: 'Absent', count: 1 },
+  { date: '2026-12-06', status: 'Present', count: 1 }
+];
+const lastThree = workspaceUtils.filterAttendanceSessions(dateRows, '3m', '', '', fixedNow);
+const lastSix = workspaceUtils.filterAttendanceSessions(dateRows, '6m', '', '', fixedNow);
+const fy = workspaceUtils.filterAttendanceSessions(dateRows, 'fy', '', '', fixedNow);
+const custom = workspaceUtils.filterAttendanceSessions(dateRows, 'custom', '2026-10-01', '2026-12-05', fixedNow);
+const summary = workspaceUtils.summarizeAttendanceSessions(custom);
+const rangeTests = [
+  [lastThree.length === 3, 'Last 3 months includes current month and previous two calendar months'],
+  [lastSix.length === 3, 'Last 6 months includes the matching six-calendar-month window'],
+  [fy.length === 3, 'Financial year starts on 1 April'],
+  [custom.length === 2, 'Custom date boundaries are inclusive'],
+  [summary.recordedClassCount === 3 && summary.presentCount === 2 && summary.absentCount === 1 && summary.attendancePct === 67,
+    'Attendance summary weights multi-class attendance rows correctly'],
+  [workspaceUtils.filterAttendanceSessions(dateRows, 'custom', '2026-12-06', '2026-10-01', fixedNow).length === 0,
+    'Invalid reversed custom date range returns no rows']
+];
+const failedRangeTests = rangeTests.filter(([ok]) => !ok).map(([,label]) => label);
 const failedChecks = checks.filter(([ok]) => !ok).map(([,label]) => label);
-if (missingTabs.length || missingFunctions.length || missingHelp.length || failedChecks.length) {
-  console.error(JSON.stringify({ missingTabs, missingFunctions, missingHelp, failedChecks }, null, 2));
+if (missingTabs.length || missingFunctions.length || missingHelp.length || failedChecks.length || failedRangeTests.length) {
+  console.error(JSON.stringify({ missingTabs, missingFunctions, missingHelp, failedChecks, failedRangeTests }, null, 2));
   process.exit(1);
 }
-console.log('Teacher feature-preservation checks passed: ' + requiredTabs.length + ' tab keys, ' +
-  requiredFunctions.length + ' core functions, Help topics and guide section.');
+console.log('Teacher Workspace checks passed: ' + requiredTabs.length + ' tab keys, ' +
+  requiredFunctions.length + ' core functions, Help topics, guide section and ' + rangeTests.length + ' attendance-history tests.');
