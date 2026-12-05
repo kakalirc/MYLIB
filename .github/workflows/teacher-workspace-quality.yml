@@ -1,0 +1,39 @@
+name: Teacher Workspace quality checks
+
+on:
+  pull_request:
+    paths:
+      - "index.html"
+      - "help-search.js"
+      - "guides-src/teacher.py"
+      - "scripts/check-inline-js.mjs"
+      - ".github/workflows/teacher-workspace-quality.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  teacher-workspace-checks:
+    name: Teacher Workspace syntax and source checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out pull request branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check inline application JavaScript
+        run: node scripts/check-inline-js.mjs
+      - name: Check Help & Search JavaScript
+        run: node --check help-search.js
+      - name: Check Teacher Guide source
+        run: python -m py_compile guides-src/teacher.py
+      - name: Check whitespace errors
+        run: git diff --check origin/main...HEAD
