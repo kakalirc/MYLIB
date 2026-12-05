@@ -20935,6 +20935,11 @@ function renderTeacherStudentWorkspace(teacher) {
     '<div style="padding:12px;border:1px solid var(--line);border-radius:10px"><b>6. Evaluate and improve</b><div class="hint" style="margin-top:5px">Review outcomes, identify gaps, update the Study Plan and record important observations.</div></div></div>' +
     '<div style="margin-top:14px;padding:12px;background:var(--soft);border-radius:9px"><b>Every class should have a learning outcome.</b><div class="hint" style="margin-top:4px">Teachers are expected to prepare, engage the student, record attendance accurately, review practice work and communicate important concerns.</div></div>' +
     '<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:12px"><button class="btn-small btn-primary" onclick="teacherWorkspaceSetTab(\'studyplan\')">Review Study Plan</button><button class="btn-small" onclick="teacherWorkspaceSetTab(\'lessonprep\')">Prepare Lesson</button><button class="btn-small" onclick="teacherWorkspaceSetTab(\'attendance\')">Attendance</button></div></section>';
+  const remainingHtml = subject ? TYPES.map(ty => {
+    const paid = studentPoolSubscribed(student.id, teacher.id, ty);
+    const used = studentPoolUsed(student.id, teacher.id, ty);
+    return `<span style="display:inline-block;padding:4px 8px;border:1px solid var(--line);border-radius:7px;margin:2px;font-size:12px">Shared ${ty}: <b style="color:${paid-used<=1?'var(--brick)':'var(--ink)'}">${paid-used}</b> left</span>`;
+  }).join('') : '';
   let extraTabHtml = '';
   if (activeTab === 'progress') extraTabHtml = '<section class="card"><h3 style="margin-top:0">Progress & Reviews</h3><div class="hint">Use the existing Research and Student Insights tools to review assessment performance, identify weak chapters and plan targeted practice. No duplicate progress records are created here.</div><button class="btn-small btn-primary" style="margin-top:10px" onclick="teacherWorkspaceGo(\'research\')">Open Research & Student Insights</button></section>';
   if (activeTab === 'notes') extraTabHtml = '<section class="card"><h3 style="margin-top:0">Student Notes & Follow-ups</h3><div class="hint">Open the existing Student Notes workspace to record observations and follow-ups. Notes remain in the existing teacher notes system.</div><button class="btn-small btn-primary" style="margin-top:10px" onclick="teacherDashboardActiveTab=\'notes\';setTeacherPortalTab(\'dashboard\')">Open Student Notes</button></section>';
@@ -20961,11 +20966,6 @@ function renderTeacherStudentWorkspace(teacher) {
   );
   const historySummary = window.libTeacherWorkspaceUtils.summarizeAttendanceSessions(historySessions);
   const { recordedClassCount, presentCount, absentCount, attendancePct: historyAttendancePct } = historySummary;
-  const remainingHtml = subject ? TYPES.map(ty => {
-    const paid = studentPoolSubscribed(student.id, teacher.id, ty);
-    const used = studentPoolUsed(student.id, teacher.id, ty);
-    return `<span style="display:inline-block;padding:4px 8px;border:1px solid var(--line);border-radius:7px;margin:2px;font-size:12px">Shared ${ty}: <b style="color:${paid-used<=1?'var(--brick)':'var(--ink)'}">${paid-used}</b> left</span>`;
-  }).join('') : '';
   const nextTopics = planItems.filter(i => i.status !== 'done').slice(0,4);
   const needsLessonPrep = lessonPrepEnabled && !!nextClass && recentBriefs.length === 0;
   const subjOptions = mySubjects.map(s => `<option value="${escAttr(s.id)}" ${subject && s.id===subject.id?'selected':''}>${esc(s.name)}</option>`).join('');
