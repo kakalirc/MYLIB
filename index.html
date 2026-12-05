@@ -21033,7 +21033,7 @@ function teacherWorkspaceGo(tab, action) {
   } else if (tab === 'attendance') {
     logDraft.studentId = student.id; logDraft.subjectId = subject ? subject.id : ''; logDraft.date = todayStr; logDraft.teacherId = currentLinkedId;
   } else if (tab === 'frequency') {
-    frequencyFilterStudentId = student.id; frequencyFilterSubjectId = subject ? subject.id : ''; frequencyFilterStatus = 'all';
+    frequencySearch = ''; frequencyFilterStudentId = student.id; frequencyFilterSubjectId = subject ? subject.id : ''; frequencyFilterTeacherId = ''; frequencyFilterStatus = 'all'; frequencyFilterDay = ''; frequencyMinWeekly = ''; frequencyMaxWeekly = '';
   } else if (tab === 'research') {
     researchDraft.studentId = student.id; researchDraft.subjectId = subject ? subject.id : '';
     researchDraft.gradeId = student.gradeId || ''; researchDraft.boardId = student.boardId || '';
