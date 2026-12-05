@@ -125,7 +125,7 @@ begin
 
   -- If Give Attendance already saved this class but its schedule sync failed,
   -- reuse that unlinked attendance row. Never create a second session for it.
-  select count(*)::integer, min(s.id)
+  select count(*)::integer, (array_agg(s.id order by s.id))[1]
   into existing_session_count, new_session_id
   from sessions s
   where s.date = final_date
