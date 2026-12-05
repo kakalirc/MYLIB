@@ -2598,6 +2598,13 @@ function setTeacherStudentsSubTab(tab) {
 }
 let teacherWorkspaceStudentId = '';
 let teacherWorkspaceSubjectId = '';
+let teacherWorkspaceActiveTab = 'methodology';
+function teacherWorkspaceSetTab(tab) {
+  const allowed = ['methodology','overview','studyplan','lessonprep','schedule','attendance','homework','progress','notes','subscription'];
+  if (!allowed.includes(tab)) return;
+  teacherWorkspaceActiveTab = tab;
+  render();
+}
 let studyPlanTeacherStudentId = '';
 let studyPlanTeacherSubjectId = '';
 let studyPlanMsg = '';
@@ -20904,6 +20911,25 @@ function renderTeacherStudentWorkspace(teacher) {
   const allSessions = data.sessions.filter(s => s.teacherId === teacher.id && s.studentId === student.id && (!subject || s.subjectId === subject.id)).sort((a,b) => b.date.localeCompare(a.date));
   const sessions = allSessions.slice(0,5);
   const lessonPrepEnabled = !!(teacherResearchAccess && aiMasterEnabled);
+  const activeTab = teacherWorkspaceActiveTab || 'methodology';
+  const workspaceTabs = [['methodology','LIB Methodology'],['overview','Overview'],['studyplan','Study Plan'],['lessonprep','Lesson Prep'],['schedule','Schedule'],['attendance','Attendance'],['homework','Homework'],['progress','Progress'],['notes','Notes'],['subscription','Subscription']];
+  const tabNavHtml = '<nav aria-label="Student 360 sections" style="display:flex;gap:7px;overflow-x:auto;padding:4px 0 12px;margin:0 0 8px;border-bottom:1px solid var(--line);-webkit-overflow-scrolling:touch">' + workspaceTabs.map(([key,label]) => '<button type="button" class="btn-small '+(activeTab===key?'btn-primary':'')+'" aria-pressed="'+(activeTab===key?'true':'false')+'" onclick="teacherWorkspaceSetTab(\''+key+'\')" style="white-space:nowrap;flex:0 0 auto">'+label+'</button>').join('') + '</nav>';
+  const methodologyHtml = '<section class="card" aria-label="LIB Teaching Methodology" style="display:'+(activeTab==='methodology'?'block':'none')+'">' +
+    '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div style="font-size:26px">📘</div><div><h2 style="margin:0">LIB Teaching Methodology</h2><div class="hint">Understand · Plan · Teach · Practise · Evaluate · Improve</div></div></div>' +
+    '<p style="margin:12px 0 14px">At LIB, a class is successful when the student understands the concept and can demonstrate that understanding independently — not merely when a class has been conducted.</p>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px">' +
+    '<div style="padding:12px;border:1px solid var(--line);border-radius:10px"><b>1. Understand the student</b><div class="hint" style="margin-top:5px">Review grade, board, current level, strengths, learning gaps and goals.</div></div>' +
+    '<div style="padding:12px;border:1px solid var(--line);border-radius:10px"><b>2. Plan the learning journey</b><div class="hint" style="margin-top:5px">Maintain a topic-wise Study Plan with clear objectives, sequence and milestones.</div></div>' +
+    '<div style="padding:12px;border:1px solid var(--line);border-radius:10px"><b>3. Prepare before every class</b><div class="hint" style="margin-top:5px">Review the next topics, prepare examples and exercises, and use LIB Lesson Prep where available.</div></div>' +
+    '<div style="padding:12px;border:1px solid var(--line);border-radius:10px"><b>4. Deliver an effective class</b><div class="hint" style="margin-top:5px">Recap, explain, demonstrate, encourage participation and check understanding through questions.</div></div>' +
+    '<div style="padding:12px;border:1px solid var(--line);border-radius:10px"><b>5. Practise and reinforce</b><div class="hint" style="margin-top:5px">Assign relevant homework, review submissions and give specific constructive feedback.</div></div>' +
+    '<div style="padding:12px;border:1px solid var(--line);border-radius:10px"><b>6. Evaluate and improve</b><div class="hint" style="margin-top:5px">Review outcomes, identify gaps, update the Study Plan and record important observations.</div></div></div>' +
+    '<div style="margin-top:14px;padding:12px;background:var(--soft);border-radius:9px"><b>Every class should have a learning outcome.</b><div class="hint" style="margin-top:4px">Teachers are expected to prepare, engage the student, record attendance accurately, review practice work and communicate important concerns.</div></div>' +
+    '<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:12px"><button class="btn-small btn-primary" onclick="teacherWorkspaceSetTab(\'studyplan\')">Review Study Plan</button><button class="btn-small" onclick="teacherWorkspaceSetTab(\'lessonprep\')">Prepare Lesson</button><button class="btn-small" onclick="teacherWorkspaceSetTab(\'attendance\')">Attendance</button></div></section>';
+  let extraTabHtml = '';
+  if (activeTab === 'progress') extraTabHtml = '<section class="card"><h3 style="margin-top:0">Progress & Reviews</h3><div class="hint">Use the existing Research and Student Insights tools to review assessment performance, identify weak chapters and plan targeted practice. No duplicate progress records are created here.</div><button class="btn-small btn-primary" style="margin-top:10px" onclick="teacherWorkspaceGo(\'research\')">Open Research & Student Insights</button></section>';
+  if (activeTab === 'notes') extraTabHtml = '<section class="card"><h3 style="margin-top:0">Student Notes & Follow-ups</h3><div class="hint">Open the existing Student Notes workspace to record observations and follow-ups. Notes remain in the existing teacher notes system.</div><button class="btn-small btn-primary" style="margin-top:10px" onclick="teacherDashboardActiveTab=\'notes\';setTeacherPortalTab(\'dashboard\')">Open Student Notes</button></section>';
+  if (activeTab === 'subscription') extraTabHtml = '<section class="card"><h3 style="margin-top:0">Subscription & Class Balance</h3><div class="hint">Review subscribed, used and remaining classes in the existing My Students area. Student 360° does not change subscription or deduction rules.</div>'+(remainingHtml ? '<div style="margin-top:10px"><b>Current class balance</b><div>'+remainingHtml+'</div></div>' : '<div class="hint" style="margin-top:10px">No class-balance summary is available for this selection.</div>')+'<button class="btn-small btn-primary" style="margin-top:10px" onclick="setTeacherPortalTab(\'students\')">Open My Students</button></section>';
   // Student Lifecycle reads recentBriefs, so calculate it before constructing lifecycleRows.
   const savedBriefs = Array.isArray(researchNotes) && subject ? researchNotes.filter(n => !n.hidden && n.student_id === student.id && String(n.subject_name||'').toLowerCase() === String(subject.name||'').toLowerCase()) : [];
   const prepSince = pendingDateOffset(-PENDING_PREP_DAYS);
@@ -20961,30 +20987,33 @@ function renderTeacherStudentWorkspace(teacher) {
       ${remainingHtml ? `<div style="margin-top:8px"><b style="font-size:12px">Class balance</b><div>${remainingHtml}</div></div>` : ''}
       <!-- Weekly frequency and timing setup are managed exclusively in Class Schedule. -->
     </div>
+    ${tabNavHtml}
+    ${methodologyHtml}
+    ${extraTabHtml}
     ${subject ? `
-    ${actionCard}
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:12px">
+    ${activeTab === 'overview' ? actionCard : ''}
+    <div style="display:${activeTab==="overview"?"grid":"none"};grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:12px">
       <div class="card" style="margin:0"><div class="hint">Study Plan</div><div style="font-size:24px;font-weight:700">${planItems.length?planProgress+'%':'—'}</div><div class="hint">${planDone}/${planItems.length} topics complete</div></div>
       <div class="card" style="margin:0"><div class="hint">Homework</div><div style="font-size:24px;font-weight:700">${myHw.length}</div><div class="hint">${awaitingReview} awaiting review</div></div>
       <div class="card" style="margin:0"><div class="hint">Upcoming classes</div><div style="font-size:24px;font-weight:700">${upcoming.length}</div><div class="hint">Next scheduled</div></div>
       <div class="card" style="margin:0"><div class="hint">Recent classes</div><div style="font-size:24px;font-weight:700">${sessions.length}</div><div class="hint">Latest records</div></div>
     </div>
-    <div class="card">
+    <div class="card" style="display:${activeTab==="studyplan"?"block":"none"}">
       <h3 style="margin:0 0 6px">📚 Study Plan</h3>${progress}${topicHtml}
       <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn-small btn-primary" onclick="teacherWorkspaceGo('studyplans')">Open / Update Study Plan</button><button class="btn-small" onclick="teacherWorkspaceGo('research')">✨ AI Lesson Prep</button></div>
     </div>
-    ${lifecycleHtml}
-    <div class="card">
+    ${activeTab === 'overview' ? lifecycleHtml : ''}
+    <div class="card" style="display:${activeTab==="homework"?"block":"none"}">
       <h3 style="margin:0 0 6px">✍️ Homework</h3>${hwSummary}
       ${myHw.length ? `<div style="margin-top:8px;font-size:13px">${prioritizedHw.slice(0,4).map(h=>`<div style="padding:7px 0;border-top:1px solid var(--line)"><b>${esc(h.title||'Homework')}</b> · <span style="color:${h.status==='submitted'?'var(--gold)':hwIsLate(h)?'var(--brick)':'var(--muted)'}">${esc(h.status||'')}</span> ${h.dueDate?'· Due '+esc(dayDate(h.dueDate)):''} ${h.status==='submitted'?'<span class="tag">Review</span>':hwIsLate(h)?'<span class="tag">Overdue</span>':''}</div>`).join('')}</div>` : '<div class="hint" style="margin-top:8px">No homework for this student in this subject yet.</div>'}
       <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn-small btn-primary" onclick="teacherWorkspaceGo('homework','assign')">Assign Homework</button><button class="btn-small" onclick="teacherWorkspaceGo('homework','review')">Review Homework</button></div>
     </div>
-    <div class="card">
+    <div class="card" style="display:${activeTab==="schedule"?"block":"none"}">
       <h3 style="margin:0 0 6px">🗓️ Upcoming Classes</h3>
       ${nextClass ? `<div style="padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--soft);margin-bottom:8px"><b>${nextClass.date===todayStr?'Today':esc(dayDate(nextClass.date))}</b> ${esc(nextClass.time||'Time not set')}<div class="hint">${esc(nextClass.status||'Scheduled')} ${nextClass.classType?'· '+esc(nextClass.classType):''}</div></div>` : '<div class="hint">No upcoming classes found for this student and subject.</div>'}${upcoming.length>1 ? `<div>${upcoming.slice(1).map(sc=>`<div style="padding:7px 0;border-top:1px solid var(--line);font-size:13px"><b>${esc(dayDate(sc.date))}</b> ${esc(sc.time||'')} · ${esc(sc.status||'Scheduled')} ${sc.classType?'· '+esc(sc.classType):''}</div>`).join('')}</div>` : ''}
       <button class="btn-small" style="margin-top:8px" onclick="teacherWorkspaceGo('schedule')">Open Class Schedule</button>
     </div>
-    <div class="card">
+    <div class="card" style="display:${activeTab==="attendance"?"block":"none"}">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <h3 style="margin:0;flex:1">📋 Student Attendance History ${helpBtn('studentworkspace')}</h3>
         <button class="btn-small" onclick="teacherWorkspaceExportAttendance()">Export Excel</button>
@@ -21013,7 +21042,7 @@ function renderTeacherStudentWorkspace(teacher) {
       ${historySessions.length ? `<div class="table-scroll"><table><tr><th>Date</th><th>Status</th><th>Class</th><th>Mode</th><th>Count</th><th>Remarks</th></tr>${historySessions.map(s=>`<tr><td>${esc(dayDate(s.date))}</td><td>${esc(s.status||'Not recorded')}</td><td>${esc(s.classType||'')}</td><td>${esc(s.mode||'')}</td><td>${esc(String(s.count ?? ''))}</td><td>${esc(s.remarks||'')}</td></tr>`).join('')}</table></div>` : '<div class="hint" style="margin-top:10px">No attendance records found for this period.</div>'}
       <button class="btn-small" style="margin-top:8px" onclick="teacherWorkspaceGo('attendance')">Open Attendance</button>
     </div>
-    <div class="card">
+    <div class="card" style="display:${activeTab==="lessonprep"?"block":"none"}">
       <h3 style="margin:0 0 6px">📝 Lesson Prep</h3>
       ${teacherResearchAccess && aiMasterEnabled ? `<div class="hint">${savedBriefs.length? savedBriefs.length+' saved brief(s) for this student and subject. '+(recentBriefs.length?'A brief was saved within the last '+PENDING_PREP_DAYS+' days.':'No brief has been saved in the last '+PENDING_PREP_DAYS+' days.'):'Prepare a lesson brief using the student, subject and study-plan topics.'}</div><button class="btn-small btn-primary" style="margin-top:8px" onclick="teacherWorkspaceGo('research')">Open Lesson Prep</button>` : '<div class="hint">Lesson Prep is not enabled for this teacher account.</div>'}
     </div>` : '<div class="card"><div class="empty">This student has no subject mapped to you. Select another student.</div></div>'}
