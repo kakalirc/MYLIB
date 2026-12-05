@@ -11,6 +11,14 @@
     const year = current.getFullYear();
     const month = current.getMonth();
     if (range === 'all') return { start: '0000-01-01', end: dateString(current) };
+    if (range === 'month') {
+      const requested = /^\\d{4}-\\d{2}$/.test(String(from || '')) ? String(from) : dateString(current).slice(0, 7);
+      const [monthYear, monthNumber] = requested.split('-').map(Number);
+      const start = requested + '-01';
+      const last = new Date(monthYear, monthNumber, 0);
+      const end = dateString(last) > dateString(current) ? dateString(current) : dateString(last);
+      return { start, end };
+    }
     if (range === 'custom') return { start: from || '0000-01-01', end: to && to < dateString(current) ? to : dateString(current) };
     if (range === 'fy') return { start: (month >= 3 ? year : year - 1) + '-04-01', end: dateString(current) };
     const months = range === '6m' ? 6 : 3;
