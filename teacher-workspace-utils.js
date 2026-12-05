@@ -11,7 +11,7 @@
     const year = current.getFullYear();
     const month = current.getMonth();
     if (range === 'all') return { start: '0000-01-01', end: dateString(current) };
-    if (range === 'custom') return { start: from || '0000-01-01', end: to || dateString(current) };
+    if (range === 'custom') return { start: from || '0000-01-01', end: to && to < dateString(current) ? to : dateString(current) };
     if (range === 'fy') return { start: (month >= 3 ? year : year - 1) + '-04-01', end: dateString(current) };
     const months = range === '6m' ? 6 : 3;
     const targetMonth = new Date(year, month - months, 1);
