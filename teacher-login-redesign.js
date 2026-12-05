@@ -14,7 +14,7 @@
   function styles() {
     if(document.getElementById(STYLE_ID)) return;
     const el=document.createElement('style'); el.id=STYLE_ID;
-    el.textContent = String.raw\`
+    el.textContent = String.raw`
       body.teacher-redesign-active{background:#f3f5f7;padding:0 0 36px;color:#202832}
       body.teacher-redesign-active #app{min-height:100vh}
       body.teacher-redesign-active .topbar.is-teacher{position:sticky;top:0;z-index:100;display:flex;gap:12px;min-height:66px;padding:10px clamp(14px,2.6vw,34px);margin:0;background:#202832;color:#f8fafc;border:0;border-radius:0;box-shadow:0 5px 18px rgba(15,23,42,.14)}
@@ -102,7 +102,7 @@
         body.teacher-redesign-active .sidebar-content table{min-width:620px}
       }
       @media(min-width:701px) and (max-width:1050px){body.teacher-redesign-active .teacher-home-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
-    \`;
+    `;
     document.head.appendChild(el);
   }
   function activeTab() {
