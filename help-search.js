@@ -529,3 +529,14 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
 })();
+
+
+/* Load the teacher-only visual redesign after the shared Help & Search module. */
+(function(){
+  if (window.__libTeacherLoginRedesignRequested) return;
+  window.__libTeacherLoginRedesignRequested = true;
+  const script = document.createElement('script');
+  script.src = 'teacher-login-redesign.js?v=20261205-full1';
+  script.async = true;
+  document.head.appendChild(script);
+})();
