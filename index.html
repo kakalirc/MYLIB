@@ -21786,7 +21786,6 @@ let teacherScheduleDate = todayStr;
 let teacherScheduleMonth = todayStr.slice(0,7);
 let scheduleDraft = { studentId: '', subjectId: '', classType: '', date: todayStr, time: '' };
 let scheduleMsg = '';
-let markDoneDraft = null; // { scheduleId, status, count, mode, remarks } or null
 let editingScheduleId = '';
 let editScheduleDraft = { date: '', time: '' };
 // Teacher Dashboard: inline time-only editor for today's Pending/Missed schedule rows.
@@ -21909,81 +21908,12 @@ function canEditSchedule(entry, isAdminCaller) {
   if (entry.status === 'Done') return false;
   return true;
 }
-function canMarkDone(entry, isAdminCaller) {
-  if (entry.status !== 'Pending') return false;
-  if (entry.date > todayStr) return false; // future-dated: blocked for everyone, no exceptions
-  if (entry.date.slice(0,7) !== todayStr.slice(0,7)) {
-    // overdue from an already-closed month
-    return isAdminCaller;
-  }
-  return true;
-}
 function canUndoSchedule(entry, isAdminCaller) {
   if (entry.status !== 'Done') return false;
   if (isAdminCaller) return true;
   // Teacher: only if the underlying attendance record itself is dated in the current month.
   const sess = data.sessions.find(s=>s.id===entry.linkedSessionId);
   return sess && sess.date.slice(0,7) === todayStr.slice(0,7);
-}
-function startMarkDone(id) { markDoneDraft = { scheduleId: id, status: 'Present', count: 1, mode: '', remarks: '', dateOverride: '' }; render(); }
-function cancelMarkDone() { markDoneDraft = null; render(); }
-// Teacher Home → Today's Classes: give attendance for one scheduled class in one tap.
-// Same as Class Schedule → Mark done, with Online/Offline filled in from the student's preference or the last class.
-function teacherTodayGiveAttendance(id) {
-  const entry = scheduledClasses.find(s => s.id === id);
-  if (!entry || currentRole !== 'Teacher' || entry.teacherId !== currentLinkedId || entry.status === 'Done') return;
-  const st = data.students.find(s => s.id === entry.studentId);
-  let mode = st && (st.modePreference === 'Online' || st.modePreference === 'Offline') ? st.modePreference : '';
-  if (!mode) {
-    const last = data.sessions.filter(s => s.studentId === entry.studentId && s.subjectId === entry.subjectId && s.teacherId === entry.teacherId)
-      .sort((a, b) => b.date.localeCompare(a.date))[0];
-    if (last && (last.mode === 'Online' || last.mode === 'Offline')) mode = last.mode;
-  }
-  // Use the single Give Attendance workflow. This only pre-fills the form; it does not save attendance.
-  logDraft = { ...logDraft, date: entry.date, teacherId: entry.teacherId, studentId: entry.studentId,
-    subjectId: entry.subjectId, classType: entry.classType, mode: mode || 'Offline', count: 1, status: 'Present', remarks: '' };
-  logMsg = '';
-  setTeacherPortalTab('attendance');
-  render();
-}
-async function confirmMarkDone(isAdminCaller) {
-  if (!markDoneDraft) return;
-  const { scheduleId, status, count, mode, remarks, dateOverride } = markDoneDraft;
-  if (!mode) { scheduleMsg = 'Pick a mode (Online/Offline) first.'; render(); return; }
-  const { data: result, error } = await sb.rpc('mark_scheduled_class_done', {
-    p_schedule_id: scheduleId, p_status: status, p_count: Number(count)||0, p_mode: mode,
-    p_remarks: remarks || null, p_admin_date_override: (isAdminCaller && dateOverride) ? dateOverride : null
-  });
-  if (error) { scheduleMsg = 'Could not mark done: ' + error.message; markDoneDraft = null; render(); return; }
-  if (!result || !result.ok) {
-    if (result && result.error === 'over_limit') {
-      scheduleMsg = `This would exceed the student's remaining subscribed classes (${result.remaining} remaining) — an Admin can override this.`;
-    } else if (result && result.error === 'future_date') {
-      scheduleMsg = 'This class has not happened yet — it cannot be marked done until its date arrives.';
-    } else if (result && result.error === 'must_reschedule') {
-      scheduleMsg = 'This class is from a previous month — reschedule it into the current month first, then mark it done.';
-    } else {
-      scheduleMsg = 'Could not mark done: ' + (result ? result.error : 'unknown error');
-    }
-    render(); return;
-  }
-  await loadScheduledClasses();
-  await loadSessions();
-  markDoneDraft = null;
-  markDoneSuccessPopup = { date: result.date_used };
-  render();
-}
-let markDoneSuccessPopup = null;
-function markDoneSuccessPopupHtml() {
-  if (!markDoneSuccessPopup) return '';
-  return `
-    <div style="position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:999; display:flex; align-items:center; justify-content:center; padding:20px;">
-      <div class="card" style="max-width:340px; margin:0; border-color:var(--forest)">
-        <h2 style="margin-top:0; color:var(--forest)">Marked done ✓</h2>
-        <div class="hint">Attendance recorded for ${esc(dayDate(markDoneSuccessPopup.date))}.</div>
-        <div class="row-form" style="margin-top:14px"><button class="btn-primary" onclick="markDoneSuccessPopup=null; render();">OK</button></div>
-      </div>
-    </div>`;
 }
 async function undoScheduledClassAction(id) {
   const { data: result, error } = await sb.rpc('undo_scheduled_class', { p_schedule_id: id });
@@ -22673,38 +22603,6 @@ function reassignModalHtml() {
         <div class="row-form" style="margin-top:10px">
           <button class="btn-small" onclick="cancelReassignSchedule()">Cancel</button>
           <button class="btn-primary" onclick="confirmReassignSchedule()">Reassign</button>
-        </div>
-      </div>
-    </div>`;
-}
-function markDoneModalHtml(isAdminCaller) {
-  if (!markDoneDraft) return '';
-  const entry = scheduledClasses.find(s=>s.id===markDoneDraft.scheduleId);
-  const student = entry ? data.students.find(s=>s.id===entry.studentId) : null;
-  const fromClosedMonth = entry && entry.date.slice(0,7) !== todayStr.slice(0,7);
-  return `
-    <div style="position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:999; display:flex; align-items:center; justify-content:center; padding:20px;">
-      <div class="card" style="max-width:380px; margin:0;">
-        <h2 style="margin-top:0">Mark class done</h2>
-        <div class="hint">${student?esc(student.name):''} — ${entry?esc(entry.date):''} at ${entry?esc(entry.time):''}</div>
-        ${fromClosedMonth && isAdminCaller ? `<div class="hint" style="color:var(--brick)">This class is from a previous month. The attendance record will be dated ${esc(dayDate(entry.date))} unless you set a different date below — this may affect that month's already-paid payroll.</div>` : ''}
-        <div class="row-form" style="margin-top:8px">
-          <select onchange="markDoneDraft.status=this.value">
-            <option value="Present" ${markDoneDraft.status==='Present'?'selected':''}>Present</option>
-            <option value="Absent" ${markDoneDraft.status==='Absent'?'selected':''}>Absent</option>
-          </select>
-          <label>Count <input type="number" min="0" step="0.5" value="${markDoneDraft.count}" onchange="markDoneDraft.count=this.value" style="width:70px"></label>
-          <select onchange="markDoneDraft.mode=this.value">
-            <option value="">Mode…</option>
-            <option value="Online" ${markDoneDraft.mode==='Online'?'selected':''}>Online</option>
-            <option value="Offline" ${markDoneDraft.mode==='Offline'?'selected':''}>Offline</option>
-          </select>
-        </div>
-        <div class="row-form"><input type="text" placeholder="Remarks (optional)" value="${escAttr(markDoneDraft.remarks)}" onchange="markDoneDraft.remarks=this.value" style="width:100%"></div>
-        ${isAdminCaller && fromClosedMonth ? `<div class="row-form"><label>Date to use (optional override) <input type="date" onchange="markDoneDraft.dateOverride=this.value"></label></div>` : ''}
-        <div class="row-form" style="margin-top:10px">
-          <button class="btn-small" onclick="cancelMarkDone()">Cancel</button>
-          <button class="btn-primary" onclick="confirmMarkDone(${isAdminCaller})">Confirm</button>
         </div>
       </div>
     </div>`;
