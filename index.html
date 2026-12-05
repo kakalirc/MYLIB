@@ -24562,8 +24562,9 @@ function teacherPortalBodyHtml(teacher) {
   }
   const monthSessions = data.sessions.filter(s=>s.teacherId===teacher.id && s.date.startsWith(teacherViewMonth));
   const reportFilters = teacherAttendanceReportFilters;
-  const reportStudents = byName(studentsForTeacher(teacher.id).filter(st => monthSessions.some(s => s.studentId === st.id)));
-  const reportSubjects = [...new Map(monthSessions.map(s => [s.subjectId, { id: s.subjectId, name: subjectName(s.subjectId) }])).values()].sort((a,b)=>a.name.localeCompare(b.name));
+  const teacherSessions = data.sessions.filter(s => s.teacherId === teacher.id);
+  const reportStudents = byName(studentsForTeacher(teacher.id).filter(st => teacherSessions.some(s => s.studentId === st.id)));
+  const reportSubjects = [...new Map(teacherSessions.map(s => [s.subjectId, { id: s.subjectId, name: subjectName(s.subjectId) }])).values()].sort((a,b)=>a.name.localeCompare(b.name));
   const filteredMonthSessions = monthSessions.filter(s =>
     (!reportFilters.studentId || s.studentId === reportFilters.studentId) &&
     (!reportFilters.subjectId || s.subjectId === reportFilters.subjectId) &&
