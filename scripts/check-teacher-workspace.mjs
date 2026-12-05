@@ -34,7 +34,7 @@ const checks = [
   [app.includes("sb.rpc('schedule_new_class'") && app.includes("result.error === 'not_subscribed'") && app.includes("result.error === 'over_limit'"), 'Extra Class uses existing server-side subscription and scheduled-limit validation'],
   [app.includes("studentPoolRemainingForSubject(scheduleDraft.studentId,scheduleDraft.subjectId,ty)"), 'Extra Class displays the existing shared subscription-pool balance'],
   [app.includes("upsert(payload,{onConflict:'student_id,subject_id'})"), 'Combined setup can create a missing frequency row'],
-  [app.includes('Set up frequency &amp; timings'), 'Student 360 has a direct combined schedule action'],
+  [app.includes("onclick=\"teacherWorkspaceGo('schedule')\">Open Class Schedule</button>") && app.includes('Weekly frequency and timing setup are managed exclusively in Class Schedule'), 'Student 360 links to the single Class Schedule workflow without duplicating frequency setup'],
   [app.includes("teacherWorkspaceHistoryRange==='month'"), 'Student 360 has a specific-month attendance selector'],
   [guide.includes('Student Workspace: the student 360° view'), 'Teacher PDF source section'],
   [guide.includes('Class Frequency and class timings together'), 'Teacher Guide explains the combined scheduling workflow'],
