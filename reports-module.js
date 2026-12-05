@@ -369,6 +369,15 @@ function renderReports(only) {
           ? `<div style="display:flex;flex-direction:column;gap:3px">
               <span class="tag" style="background:var(--forest);color:#fff;white-space:nowrap">${r.paidAmount != null && r.paidAmount + 0.005 < r.net ? '◒ Part-paid' : '✓ Paid'}${r.paidDate?' '+r.paidDate:''}</span>
               ${r.paidReference?`<span style="font-size:11px;color:var(--hint)">${esc(r.paidReference)}</span>`:''}
+                            ${payrollPaymentEditId === tid
+                ? `<div style="display:flex;flex-direction:column;gap:5px;padding:7px 0;min-width:170px;border-top:1px solid var(--line)">
+                    <b style="font-size:11px">Edit payment details</b>
+                    <label style="font-size:11px">Payment date <input type="date" id="prEditPaidDate_${tid}" value="${escAttr(r.paidDate || '')}" max="${todayStr}" style="width:145px"></label>
+                    <label style="font-size:11px">Mode / reference <input type="text" id="prEditPaidRef_${tid}" value="${escAttr(r.paidReference || '')}" maxlength="160" placeholder="UPI / cash / cheque…" style="width:160px"></label>
+                    <span style="font-size:10px;color:var(--hint)">Actual amount paid: ₹${r.paidAmount != null ? r.paidAmount.toFixed(2) : r.net.toFixed(2)} · locked</span>
+                    <div style="display:flex;gap:5px"><button class="btn-small btn-primary" onclick="savePayrollPaymentDetails('${tid}')">Save</button><button class="btn-small" onclick="cancelPayrollPaymentEdit()">Cancel</button></div>
+                  </div>`
+                : `<button class="btn-small" style="font-size:10px" onclick="startPayrollPaymentEdit('${tid}')">Edit payment</button>`}
               ${r.paidAmount != null && Math.abs(r.paidAmount - r.net) > 0.005 ? `<span style="font-size:11px;color:var(--brick)">⚠ Actual paid ₹${r.paidAmount.toFixed(2)}; current payable ₹${r.net.toFixed(2)}; difference ₹${Math.abs(r.net-r.paidAmount).toFixed(2)} pending / review</span>` : ''}
               <button class="btn-small" style="font-size:10px" onclick="printSalarySlip('${tid}','${payrollMonth}')">📄 Salary Slip</button>
               ${payrollUndoPaidId === tid
