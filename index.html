@@ -2600,7 +2600,7 @@ let teacherWorkspaceStudentId = '';
 let teacherWorkspaceSubjectId = '';
 let teacherWorkspaceActiveTab = 'methodology';
 function teacherWorkspaceSetTab(tab) {
-  const allowed = ['methodology','overview','studyplan','lessonprep','schedule','attendance','homework','progress','notes','subscription'];
+  const allowed = ['methodology','overview','lifecycle','studyplan','lessonprep','schedule','attendance','homework','progress','notes','subscription'];
   if (!allowed.includes(tab)) return;
   teacherWorkspaceActiveTab = tab;
   render();
