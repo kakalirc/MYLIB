@@ -10,14 +10,14 @@ def guide():
 
     g.add('whatsnew', 'Start here', 'What’s new in this edition', 'The biggest additions since the last guide.', g2(
         box('Pending Action Items', 'One list of everything waiting for you, with a count on the menu and a gold strip on your Dashboard.'),
-        box('Teacher Home & navigation', 'A redesigned dashboard with quick actions, a live day summary and searchable navigation. A daily feature tip may appear on the dashboard when an eligible feature is available.'),
-        box('Student Workspace', 'A student-and-subject view of class balance, upcoming classes, attendance history, study plans and homework.'),
+        box('Teacher Home & navigation', 'A redesigned dashboard with quick actions, a live day summary and searchable navigation. First login includes a one-time LIB Teaching Methodology and student lifecycle walkthrough; daily feature tips remain separate.'),
+        box('Student 360°', 'A student-and-subject view of class balance, upcoming classes, attendance history, study plans and homework.'),
         box('Class Frequency', 'Set how many classes each student has on each weekday. The office uses it for fees and the schedule.'),
     ) + g2(
         box('Mark demos done', 'After a demo, press <b>✓ Mark done</b> and add a line on how it went.'),
         box('Class timings to correct', 'Classes at 00:00, 01:00 or 02:00 are placeholders: put in the real time.'),
     ) + note('Where to find it', 'Pending Action Items is at the top of the menu, under Dashboard, with Star Teacher below it when it is on. Class Frequency Setup is in the My Classes group. '
-             'Use the searchable left menu on desktop or open Menu and use its search field or the bottom navigation on mobile. A daily feature tip may appear on the dashboard when an eligible feature is available; Open Feature takes you to the related screen. '
+             'Use the searchable left menu on desktop or open Menu and use its search field or the bottom navigation on mobile. The first-login teaching-methodology walkthrough is shown once per teacher account; choose Continue later to save your place and resume on a later login. Revisit the guidance at any time through Help & Search. Daily feature tips are separate and may appear when an eligible feature is available; Open Feature takes you to the related screen. '
              'Tap <b>?</b> next to a heading in the app for quick help on that screen.', 'tip'), new=True)
 
     g.add('portal', 'Overview', 'Your portal', 'Your available tabs depend on the access the admin has enabled for your account. Your student and class information is limited to your own teaching assignments.', table(
@@ -27,7 +27,7 @@ def guide():
             ['Class Schedule', 'Create, run and export your timetable'],
             ['My Students Class Frequency / Class Frequency Setup', 'Review or update each student’s weekly classes per subject'],
             ['My Students', 'Contacts, subjects and class balances of your students'],
-            ['Student Workspace', 'A student-and-subject view of learning progress, class history and next actions'],
+            ['Student 360°', 'A student-and-subject view of learning progress, class history and next actions'],
             ['Study Plans', 'Topic roadmap for each student and subject'],
             ['Homework', 'Assign, track and review homework'],
             ['Question Bank*', 'Review questions, build practice papers, mark attempts'],
@@ -40,6 +40,15 @@ def guide():
             ['My Profile', 'Contact details, bank and UPI, online class link, photo'],
             ['Setup', 'Change your password'],
         ]))
+
+    g.add('methodology', 'Start here', 'LIB Teaching Methodology and the student lifecycle', 'Follow this continuous teaching cycle for every student and subject.', steps([
+        ('Understand the learner', 'Open Student 360°, choose the student and subject, and review the learner context, current progress, attendance, homework and class balance. Identify strengths, gaps and the immediate learning need.'),
+        ('Create or update the Study Plan', 'Maintain a topic-wise roadmap for the student and subject. Organise topics and update each as Not started, In progress or Done. Revisit the plan as learning progresses.'),
+        ('Prepare the lesson', 'Use Research → Lesson Prep where available to prepare the chapter flow, explanations, examples, common mistakes and practice questions. Check generated material against the prescribed textbook and the Study Plan.'),
+        ('Teach and record the class', 'Deliver the lesson against the planned topic. Record attendance promptly in Give Attendance and add useful, factual remarks where appropriate.'),
+        ('Assign and review practice', 'Give relevant homework or practice. Review submissions, enter marks and feedback, and use the results to identify what needs reinforcement.'),
+        ('Review progress and plan the next step', 'Return to Student 360°, attendance history and the Study Plan. Update topic progress, adjust upcoming lessons, communicate important updates through approved channels and flag low balances or renewal needs early.'),
+    ]) + note('The LIB teaching cycle', 'Understand → Plan → Prepare → Teach → Review → Improve. This is a continuous cycle, not a one-time checklist. Student 360° is the central workspace; the other tabs support each stage.', 'tip') + note('First-login walkthrough', 'The guided introduction appears once per teacher account. Continue later saves your place for the next login. After completion, it does not appear automatically again; this guide and Help & Search remain available whenever you need a refresher.', 'tip'), new=True)
 
     g.add('dashboard', 'Overview', 'Dashboard', 'Everything you need at the start of the day.', g3(
         '<div class="stat"><div class="big">Given</div><div class="s">Classes given today</div></div>',
@@ -85,7 +94,7 @@ def guide():
     ]) + note('Trophy shelf', 'Badges you earn stay on your trophy shelf, even after the month ends.', 'tip'), new=True)
 
     g.add('frequency', 'Classes', 'Class Frequency and class timings together', 'Configure the recurring weekly pattern and the actual time for every class in one guided workflow.', steps([
-        ('Open Student 360', 'Go to Student Workspace, select the student and subject, then choose <b>Set up frequency & timings</b>.'),
+        ('Open Student 360', 'Go to Student 360°, select the student and subject, then choose <b>Set up frequency & timings</b>.'),
         ('Choose class type', 'Select Individual or Group where both are available.'),
         ('Set weekday frequency', 'Enter the number of classes on Monday through Sunday. Use zero for days with no class.'),
         ('Enter each class time', 'A separate time field appears for every weekly occurrence. Enter a valid time for each one.'),
@@ -141,10 +150,10 @@ def guide():
         'Fees and payments are not shown. Ask the admin about those.',
     ]))
 
-    g.add('studentworkspace', 'Students', 'Student Workspace: the student 360° view',
+    g.add('studentworkspace', 'Students', 'Student 360°: the student 360° view',
         'Use one student-and-subject view to prepare lessons and understand what needs attention.',
         steps([
-            ('Choose the student', 'Open Student Workspace and select a student from your own teaching assignments.'),
+            ('Choose the student', 'Open Student 360° and select a student from your own teaching assignments.'),
             ('Choose the subject', 'Select the subject you teach. The workspace is scoped to that student and subject.'),
             ('Review the overview', 'Check the shared class balance, weekly class frequency, next class, recent class records, study-plan progress and homework status.'),
             ('Take the next action', 'Use the section buttons to open the existing Study Plans, Homework, Attendance, Class Schedule, Class Frequency Setup or Lesson Prep workflow.'),
