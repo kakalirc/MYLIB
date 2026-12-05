@@ -4953,7 +4953,25 @@ async function confirmPayrollMarkPaid(teacherId) {
   render();
 }
 
+let payrollPaymentEditId = null; // paid payroll row currently being edited
 let payrollUndoPaidId = null; // teacher_id currently confirming unpaid reversal
+function startPayrollPaymentEdit(teacherId) { payrollPaymentEditId = teacherId; payrollUndoPaidId = null; payrollMsg = ''; render(); }
+function cancelPayrollPaymentEdit() { payrollPaymentEditId = null; payrollMsg = ''; render(); }
+async function savePayrollPaymentDetails(teacherId) {
+  const existing = payrollRecord(teacherId, payrollMonth);
+  if (!existing || !existing.paid) { payrollMsg = 'Only a paid payroll record can be edited here.'; payrollPaymentEditId = null; render(); return; }
+  const dateEl = document.getElementById('prEditPaidDate_' + teacherId);
+  const refEl = document.getElementById('prEditPaidRef_' + teacherId);
+  const paidDate = dateEl ? dateEl.value : existing.paidDate;
+  const paidReference = refEl ? refEl.value.trim() : existing.paidReference;
+  if (paidDate && !/^\\d{4}-\\d{2}-\\d{2}$/.test(paidDate)) { payrollMsg = 'Enter a valid payment date.'; render(); return; }
+  if (paidDate && paidDate > todayStr) { payrollMsg = 'Payment date cannot be in the future.'; render(); return; }
+  if (paidReference.length > 160) { payrollMsg = 'Payment mode / reference must be 160 characters or fewer.'; render(); return; }
+  const { error } = await sb.from('teacher_payroll_records').update({ paid_date: paidDate || null, paid_reference: paidReference, updated_at: new Date().toISOString() }).eq('id', existing.id).eq('paid', true);
+  if (error) payrollMsg = 'Payment details could not be saved: ' + (error.message || error.code || 'Unknown error');
+  else { existing.paidDate = paidDate; existing.paidReference = paidReference; payrollMsg = 'Payment details updated. Paid status and calculated amount were not changed.'; }
+  payrollPaymentEditId = null; render();
+}
 function startPayrollUndoPaid(teacherId) { payrollUndoPaidId = teacherId; render(); }
 function cancelPayrollUndoPaid() { payrollUndoPaidId = null; render(); }
 async function markPayrollUnpaid(teacherId) {
