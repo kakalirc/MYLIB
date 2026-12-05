@@ -2594,6 +2594,9 @@ let teacherWorkspaceSubjectId = '';
 let studyPlanTeacherStudentId = '';
 let studyPlanTeacherSubjectId = '';
 let studyPlanMsg = '';
+let lessonPlanStudentId = ''; let lessonPlanSubjectId = ''; let lessonPlanTopicId = '';
+let lessonPlanEditingId = ''; let lessonPlanDraft = { title:'', objectives:'', steps:'', materials:'', homework:'', assessment:'' };
+let lessonPlanMsg = ''; let lessonPlanSaving = false; let lessonPlanExceptionReason = '';
 let studyPlanSaving = false;
 let studyPlanDraftItems = []; // { id, topic, status: 'not_started'|'in_progress'|'done', notes }
 let studyPlanViewMode = 'report'; // 'report' | 'edit'
@@ -3118,6 +3121,7 @@ function setTeacherPortalTab(t) {
   if (t === 'attendance') { logDraft.teacherId = currentLinkedId; logDraft.date = todayStr; logMsg = ''; }
   if (t === 'report') { loadTeacherPayrollRecords().then(() => render()); return; }
   if (t === 'studyplans') { studyPlanTeacherStudentId = ''; studyPlanTeacherSubjectId = ''; studyPlanDraftItems = []; studyPlanMsg = ''; studyPlanViewMode = 'report'; studyPlanFilterStatus = 'all'; studyPlanFilterSubjectId = ''; studyPlanFilterStudent = ''; studyPlanPendingSubjectId = ''; loadStudyPlans().then(() => render()); return; }
+  if (t === 'lessonplans') { lessonPlanStudentId=''; lessonPlanSubjectId=''; lessonPlanTopicId=''; lessonPlanEditingId=''; lessonPlanMsg=''; Promise.all([loadStudyPlans(),loadTeacherLessonPlans()]).then(()=>render()); return; }
   if (t === 'homework') {
     // Open on handed-in work when there is any to review, otherwise on Assigned (as before).
     const hasToReview = () => homeworkData.some(h => h.teacherId === currentLinkedId && h.status === 'submitted');
@@ -21098,6 +21102,101 @@ function renderTeacherStudents(teacher) {
     ${cards.join('')}
     <div id="teacherStudentsNone" class="card" style="${anyShown ? 'display:none' : ''}"><div class="empty">No student matches this search.</div></div>`;
 }
+
+async function loadTeacherLessonPlans() {
+  if (!sb || currentRole !== 'Teacher' || !currentLinkedId) return;
+  const { data: rows, error } = await sb.from('lesson_plans').select('*').eq('teacher_id', currentLinkedId).order('created_at', {ascending:false});
+  if (!error) data.lessonPlans = rows || [];
+  else lessonPlanMsg = 'Could not load Lesson Plans: ' + error.message;
+}
+function lessonPlanSetStudent(id) {
+  lessonPlanStudentId=id; lessonPlanSubjectId=''; lessonPlanTopicId=''; lessonPlanEditingId='';
+  lessonPlanDraft={title:'',objectives:'',steps:'',materials:'',homework:'',assessment:''}; lessonPlanMsg=''; render();
+}
+function lessonPlanSetSubject(id) {
+  lessonPlanSubjectId=id; lessonPlanTopicId=''; lessonPlanEditingId='';
+  lessonPlanDraft={title:'',objectives:'',steps:'',materials:'',homework:'',assessment:''}; lessonPlanMsg=''; render();
+}
+function lessonPlanEdit(id) {
+  const p=(data.lessonPlans||[]).find(x=>x.id===id); if(!p) return;
+  lessonPlanEditingId=id; lessonPlanStudentId=p.student_id; lessonPlanSubjectId=p.subject_id;
+  lessonPlanTopicId=p.study_plan_item_id||'';
+  lessonPlanDraft={title:p.title||'',objectives:p.learning_objectives||'',steps:Array.isArray(p.teaching_steps)?p.teaching_steps.join('\n'):'',materials:p.materials||'',homework:p.homework_notes||'',assessment:p.assessment_notes||''};
+  lessonPlanMsg=''; render();
+}
+async function saveTeacherLessonPlan(makeReady) {
+  if(!lessonPlanStudentId||!lessonPlanSubjectId||!lessonPlanTopicId){lessonPlanMsg='Select a student, subject and Study Plan topic.';render();return;}
+  const plan=(data.studyPlans||[]).find(p=>p.studentId===lessonPlanStudentId&&p.subjectId===lessonPlanSubjectId);
+  const item=plan&&(plan.items||[]).find(i=>String(i.id)===String(lessonPlanTopicId));
+  if(!plan||!item){lessonPlanMsg='The selected topic is no longer in this Study Plan. Refresh and select it again.';render();return;}
+  if(!lessonPlanDraft.title.trim()){lessonPlanMsg='Enter a Lesson Plan title.';render();return;}
+  lessonPlanSaving=true;lessonPlanMsg='';render();
+  const payload={teacher_id:currentLinkedId,student_id:lessonPlanStudentId,subject_id:lessonPlanSubjectId,study_plan_id:plan.id,study_plan_item_id:String(item.id),topic_snapshot:item.topic,planned_for:null,title:lessonPlanDraft.title.trim(),learning_objectives:lessonPlanDraft.objectives.trim()||null,teaching_steps:lessonPlanDraft.steps.split('\n').map(x=>x.trim()).filter(Boolean),materials:lessonPlanDraft.materials.trim()||null,homework_notes:lessonPlanDraft.homework.trim()||null,assessment_notes:lessonPlanDraft.assessment.trim()||null,status:'draft',created_by:currentUserId};
+  let result;
+  if(lessonPlanEditingId) result=await sb.from('lesson_plans').update(payload).eq('id',lessonPlanEditingId).select().single();
+  else result=await sb.from('lesson_plans').insert(payload).select().single();
+  lessonPlanSaving=false;
+  if(result.error){lessonPlanMsg='Save failed: '+result.error.message;render();return;}
+  const saved=result.data;
+  if(makeReady){
+    const ready=await sb.from('lesson_plans').update({status:'ready'}).eq('id',saved.id).select().single();
+    if(ready.error){lessonPlanMsg='Saved as draft. It could not be marked Ready: '+ready.error.message;}
+    else lessonPlanMsg='Lesson Plan saved and marked Ready ✓';
+  } else lessonPlanMsg='Lesson Plan saved as draft ✓';
+  await loadTeacherLessonPlans(); render();
+}
+async function markTeacherLessonPlanReady(id) {
+  const {error}=await sb.from('lesson_plans').update({status:'ready'}).eq('id',id);
+  if(error) lessonPlanMsg='Cannot mark Ready: '+error.message;
+  else lessonPlanMsg='Lesson Plan marked Ready ✓';
+  await loadTeacherLessonPlans(); render();
+}
+async function requestLessonPlanException() {
+  const reason=(lessonPlanExceptionReason||'').trim();
+  if(reason.length<10){lessonPlanMsg='Please explain the reason (at least 10 characters).';render();return;}
+  if(!lessonPlanStudentId||!lessonPlanSubjectId){lessonPlanMsg='Select the student and subject first.';render();return;}
+  const {error}=await sb.from('student_lifecycle_exceptions').insert({teacher_id:currentLinkedId,student_id:lessonPlanStudentId,subject_id:lessonPlanSubjectId,stage:'lesson_plan_ready',reason,requested_by:currentUserId});
+  if(error) lessonPlanMsg='Exception request failed: '+error.message;
+  else {lessonPlanMsg='Exception request sent to Admin for review.';lessonPlanExceptionReason='';}
+  render();
+}
+function renderTeacherLessonPlans(teacher) {
+  const students=byName(data.students.filter(s=>!s.archived&&subjectsForStudentAndTeacher(s.id,teacher.id).length));
+  const subjects=lessonPlanStudentId?byName(subjectsForStudentAndTeacher(lessonPlanStudentId,teacher.id)):[];
+  const plan=(data.studyPlans||[]).find(p=>p.studentId===lessonPlanStudentId&&p.subjectId===lessonPlanSubjectId);
+  const topics=plan?(plan.items||[]).filter(i=>(i.topic||'').trim()):[];
+  const existing=(data.lessonPlans||[]).filter(p=>p.teacher_id===teacher.id);
+  const studentOptions='<option value="">Select student…</option>'+students.map(s=>'<option value="'+s.id+'" '+(lessonPlanStudentId===s.id?'selected':'')+'>'+esc(studentLabel(s))+'</option>').join('');
+  const subjectOptions='<option value="">Select subject…</option>'+subjects.map(x=>'<option value="'+x.id+'" '+(lessonPlanSubjectId===x.id?'selected':'')+'>'+esc(x.name)+'</option>').join('');
+  const topicOptions='<option value="">Select Study Plan topic…</option>'+topics.map(x=>'<option value="'+escAttr(String(x.id))+'" '+(String(lessonPlanTopicId)===String(x.id)?'selected':'')+'>'+esc(x.topic)+'</option>').join('');
+  const canCreate=!!(lessonPlanStudentId&&lessonPlanSubjectId);
+  const statusTag=p=>p.status==='ready'?'<span class="tag" style="color:var(--forest)">✓ Ready</span>':'<span class="tag">Draft</span>';
+  const cards=existing.map(p=>{
+    const st=data.students.find(x=>x.id===p.student_id), su=data.subjects.find(x=>x.id===p.subject_id);
+    return '<div class="card" style="margin-bottom:8px"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>'+esc(p.title)+'</b>'+statusTag(p)+'<span style="margin-left:auto;font-size:12px;color:var(--muted)">'+esc(st?studentLabel(st):'Student')+' · '+esc(su?su.name:'Subject')+'</span></div><div class="hint" style="margin-top:5px">Topic: '+esc(p.topic_snapshot||'—')+'</div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn-small" onclick="lessonPlanEdit(\''+p.id+'\')">Edit</button>'+(p.status!=='ready'?'<button class="btn-small btn-primary" onclick="markTeacherLessonPlanReady(\''+p.id+'\')">Mark Ready</button>':'')+'</div></div>';
+  }).join('');
+  let form='<div class="card"><h2>Lesson Plans '+helpBtn('lesson-plans')+'</h2><div class="hint" style="margin-bottom:12px">Create a class-level teaching plan from a Study Plan topic. AI Lesson Prep remains a separate preparation aid.</div>';
+  form+='<div class="row-form"><select onchange="lessonPlanSetStudent(this.value)" style="max-width:240px">'+studentOptions+'</select><select onchange="lessonPlanSetSubject(this.value)" '+(!lessonPlanStudentId?'disabled':'')+' style="max-width:200px">'+subjectOptions+'</select></div>';
+  if(canCreate){
+    form+='<div style="margin-top:12px">'+(plan&&plan.approvalStatus==='approved'?'<span class="tag" style="color:var(--forest)">Study Plan approved</span>':'<span class="tag" style="color:var(--brick)">Study Plan approval required</span>');
+    form+='<select onchange="lessonPlanTopicId=this.value;render()" style="width:100%;margin-top:8px">'+topicOptions+'</select>';
+    if(!plan||plan.approvalStatus!=='approved'){
+      form+='<div class="hint" style="margin-top:8px">Save a draft now; marking it Ready requires an approved Study Plan. Genuine exceptions require Admin approval.</div><textarea rows="2" placeholder="Reason for exception request (minimum 10 characters)" oninput="lessonPlanExceptionReason=this.value" style="width:100%;margin-top:8px">'+esc(lessonPlanExceptionReason)+'</textarea><button class="btn-small" style="margin-top:6px" onclick="requestLessonPlanException()">Request Admin exception</button>';
+    }
+    form+='<input value="'+escAttr(lessonPlanDraft.title)+'" oninput="lessonPlanDraft.title=this.value" placeholder="Lesson Plan title" style="width:100%;margin-top:10px">';
+    form+='<textarea rows="2" oninput="lessonPlanDraft.objectives=this.value" placeholder="Learning objectives" style="width:100%;margin-top:8px">'+esc(lessonPlanDraft.objectives)+'</textarea>';
+    form+='<textarea rows="4" oninput="lessonPlanDraft.steps=this.value" placeholder="Teaching steps / activities (one per line)" style="width:100%;margin-top:8px">'+esc(lessonPlanDraft.steps)+'</textarea>';
+    form+='<textarea rows="2" oninput="lessonPlanDraft.materials=this.value" placeholder="Teaching materials / resources" style="width:100%;margin-top:8px">'+esc(lessonPlanDraft.materials)+'</textarea>';
+    form+='<textarea rows="2" oninput="lessonPlanDraft.homework=this.value" placeholder="Homework / practice (if applicable)" style="width:100%;margin-top:8px">'+esc(lessonPlanDraft.homework)+'</textarea>';
+    form+='<textarea rows="2" oninput="lessonPlanDraft.assessment=this.value" placeholder="Assessment / understanding check (if applicable)" style="width:100%;margin-top:8px">'+esc(lessonPlanDraft.assessment)+'</textarea>';
+    form+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn-primary" onclick="saveTeacherLessonPlan(false)" '+(lessonPlanSaving?'disabled':'')+'>Save draft</button><button class="btn-secondary" onclick="saveTeacherLessonPlan(true)" '+(lessonPlanSaving||!plan||plan.approvalStatus!=='approved'?'disabled':'')+'>Save & Mark Ready</button><button class="btn-small" onclick="lessonPlanEditingId=\'\';lessonPlanDraft={title:\'\',objectives:\'\',steps:\'\',materials:\'\',homework:\'\',assessment:\'\'};lessonPlanTopicId=\'\';render()">Clear</button></div>';
+    form+='</div>';
+  }
+  if(lessonPlanMsg) form+='<div class="hint" style="margin-top:8px;color:var(--brick)">'+esc(lessonPlanMsg)+'</div>';
+  form+='</div>';
+  return form+'<div class="card"><h2>Saved Lesson Plans</h2>'+(cards||'<div class="empty">No Lesson Plans created yet.</div>')+'</div>';
+}
+
 function renderTeacherStudyPlans(teacher) {
   const myStudents = byName(data.students.filter(s=>!s.archived && subjectsForStudentAndTeacher(s.id,teacher.id).length));
   if (!myStudents.length) return `<div class="card"><div class="empty">No students are mapped to you yet. Once a student is enrolled in your subjects, they will appear here.</div></div>`;
@@ -24421,7 +24520,8 @@ function renderTeacherPortal() {
       ['students', 'My Students'],
       ['studentworkspace', 'Student 360°'],
       ['studyplans', 'Study Plans'],
-      ['homework', 'Homework'],
+      ['lessonplans', 'Lesson Plans'],
+      ['homework', 'Homework']
     ]},
     { label: 'Teaching Resources', tabs: [
       ...(teacherQbAccess ? [['questionbank', 'Question Bank']] : []),
@@ -24540,6 +24640,9 @@ function teacherPortalBodyHtml(teacher) {
   }
   if (teacherPortalTab === 'studyplans') {
     return renderTeacherStudyPlans(teacher);
+  }
+  if (teacherPortalTab === 'lessonplans') {
+    return renderTeacherLessonPlans(teacher);
   }
   if (teacherPortalTab === 'homework') {
     return renderTeacherHomework(teacher);
@@ -30935,7 +31038,7 @@ window.addEventListener('hashchange', function () {
     if (currentTab !== requested) setTab(requested);
     return;
   }
-  if (currentRole === 'Teacher' && ['dashboard','pendingactions','myfrequency','schedule','frequency','students','studyplans','homework',
+  if (currentRole === 'Teacher' && ['dashboard','pendingactions','myfrequency','schedule','frequency','students','studyplans','lessonplans','homework',
     'questionbank','research','availability','attendance','report','appraisalframework','profile','setup','starteacher',
     'teacherperformance','demoanalysis','classdelivery','knowledgearena'].includes(requested)) {
     if (teacherPortalTab !== requested) setTeacherPortalTab(requested);
