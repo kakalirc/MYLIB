@@ -24036,35 +24036,12 @@ function renderTeacherDashboard(teacher) {
     </div>
     </section>
     <section class="teacher-dashboard-panel" data-dashboard-panel="actions" ${teacherDashboardActiveTab!=='actions'?'hidden':''}>
-
-    ${todayCardHtml}
     ${teacherPendingBannerHtml(pend)}
       ${timingReviewHtml}
       ${expiryListHtml}
     </section>
     <section class="teacher-dashboard-panel" data-dashboard-panel="students" ${teacherDashboardActiveTab!=='students'?'hidden':''}>
     ${milestonesHtml}
-    <div class="stat-grid">
-      ${cards.map(c=>`
-        <div class="stat-card" onclick="${c.action ? c.action : (c.tab==='chat' ? 'toggleChatPanel()' : `setTeacherPortalTab('${c.tab}')`)}">
-          <div class="num ${(c.num===0 || c.zero)?'zero':''}">${c.num}</div>
-          <div class="label">${c.label}</div>
-        </div>
-      `).join('')}
-    </div>
-    <div class="card" style="margin-bottom:12px">
-      <h2 style="margin-top:0">⚡ Quick Actions</h2>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn-primary" onclick="setTeacherPortalTab('attendance')">Give Attendance</button>
-        <button class="btn-small" onclick="setTeacherPortalTab('schedule')">Class Schedule</button>
-        <button class="btn-small" onclick="setTeacherPortalTab('students')">My Students</button>
-        <button class="btn-small" onclick="setTeacherPortalTab('studentworkspace')">Student Workspace</button>
-        <button class="btn-small" onclick="setTeacherPortalTab('studyplans')">Study Plans</button>
-        <button class="btn-small" onclick="teacherOpenHomeworkReview()">Homework Review ${awaitingReview ? '· '+awaitingReview+' pending' : ''}</button>
-        ${teacherQbAccess ? `<button class="btn-small" onclick="setTeacherPortalTab('questionbank')">Question Bank</button>` : ''}
-        ${teacherResearchAccess && aiMasterEnabled ? `<button class="btn-small" onclick="setTeacherPortalTab('research')">Research</button>` : ''}
-      </div>
-    </div>
     ${(()=>{
       const tRenewalRows = renewalRows(teacher.id);
       if (!tRenewalRows.length) return '';
