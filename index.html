@@ -215,6 +215,11 @@ if (location.hostname !== 'app.libeducation.com') {
   .teacher-bottom-nav { display:none; }
   .teacher-menu-row { display: none; }
   .teacher-home-hello { margin: 0 2px 12px; font-size: 15px; }
+  .teacher-dashboard-tabs { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 16px; padding:8px; background:var(--paper); border:1px solid var(--line); border-radius:10px; }
+  .teacher-dashboard-tab { border:1px solid var(--line); border-radius:8px; background:transparent; color:var(--ink); padding:9px 13px; font:600 13px 'Work Sans',sans-serif; cursor:pointer; white-space:nowrap; }
+  .teacher-dashboard-tab.active { background:var(--forest); border-color:var(--forest); color:#fff; }
+  .teacher-dashboard-panel[hidden] { display:none !important; }
+  @media(max-width:600px) { .teacher-dashboard-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } .teacher-dashboard-tab { white-space:normal; min-height:42px; } }
   .teacher-home-more > summary { cursor: pointer; list-style: none; padding: 2px 0; font-size: 15px; }
   .teacher-home-more > summary::-webkit-details-marker { display: none; }
   .teacher-home-more > summary::before { content: '▸ '; color: var(--muted); }
@@ -2573,6 +2578,12 @@ let studentViewMonth = monthStr;
 let teacherViewMonth = monthStr;
 let teacherPortalTab = 'dashboard';
 let teacherHomeMoreOpen = true; // Dashboard helpers and student notes are visible by default.
+let teacherDashboardActiveTab = 'myday';
+function setTeacherDashboardTab(tab) {
+  if (!['myday','actions','students','demos','performance','support'].includes(tab)) return;
+  teacherDashboardActiveTab = tab;
+  render();
+}
 let teacherFrameworkAccess = null;
 let teacherFrameworkAccessLoading = false;
 async function loadTeacherFrameworkAccess() {
@@ -23996,8 +24007,39 @@ function renderTeacherDashboard(teacher) {
   return `
     <div class="teacher-home-hello">Welcome back, <b>${esc(teacher.name)}</b> <span class="hint"><span class="nav-hint-desktop">· Use the menu on the left for everything else.</span><span class="nav-hint-mobile">· Tap ☰ below for every page.</span></span></div>
     <!--TEACHER-MENU-BAR-->
-    ${todayCardHtml}
-    ${teacherPendingBannerHtml(pend)}
+    <nav class="teacher-dashboard-tabs" aria-label="Teacher dashboard sections">
+      <button type="button" class="teacher-dashboard-tab ${teacherDashboardActiveTab==='myday'?'active':''}" aria-pressed="${teacherDashboardActiveTab==='myday'}" onclick="setTeacherDashboardTab('myday')">🗓️ My Day</button>
+      <button type="button" class="teacher-dashboard-tab ${teacherDashboardActiveTab==='actions'?'active':''}" aria-pressed="${teacherDashboardActiveTab==='actions'}" onclick="setTeacherDashboardTab('actions')">📌 Action Centre</button>
+      <button type="button" class="teacher-dashboard-tab ${teacherDashboardActiveTab==='students'?'active':''}" aria-pressed="${teacherDashboardActiveTab==='students'}" onclick="setTeacherDashboardTab('students')">👩‍🎓 Student Care</button>
+      <button type="button" class="teacher-dashboard-tab ${teacherDashboardActiveTab==='demos'?'active':''}" aria-pressed="${teacherDashboardActiveTab==='demos'}" onclick="setTeacherDashboardTab('demos')">🎯 My Demos</button>
+      <button type="button" class="teacher-dashboard-tab ${teacherDashboardActiveTab==='performance'?'active':''}" aria-pressed="${teacherDashboardActiveTab==='performance'}" onclick="setTeacherDashboardTab('performance')">💰 My Performance</button>
+      <button type="button" class="teacher-dashboard-tab ${teacherDashboardActiveTab==='support'?'active':''}" aria-pressed="${teacherDashboardActiveTab==='support'}" onclick="setTeacherDashboardTab('support')">✨ AI & Teaching Support</button>
+    </nav>
+    <section class="teacher-dashboard-panel" data-dashboard-panel="myday" ${teacherDashboardActiveTab!=='myday'?'hidden':''}>
+      ${todayCardHtml}
+      ${teacherPendingBannerHtml(pend)}
+
+    <div class="card" style="margin-bottom:12px">
+      <h2 style="margin-top:0">⚡ Quick Actions</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn-primary" onclick="setTeacherPortalTab('attendance')">Give Attendance</button>
+        <button class="btn-small" onclick="setTeacherPortalTab('schedule')">Class Schedule</button>
+        <button class="btn-small" onclick="setTeacherPortalTab('students')">My Students</button>
+        <button class="btn-small" onclick="setTeacherPortalTab('studentworkspace')">Student Workspace</button>
+        <button class="btn-small" onclick="setTeacherPortalTab('studyplans')">Study Plans</button>
+        <button class="btn-small" onclick="teacherOpenHomeworkReview()">Homework Review ${awaitingReview ? '· '+awaitingReview+' pending' : ''}</button>
+        ${teacherQbAccess ? `<button class="btn-small" onclick="setTeacherPortalTab('questionbank')">Question Bank</button>` : ''}
+        ${teacherResearchAccess && aiMasterEnabled ? `<button class="btn-small" onclick="setTeacherPortalTab('research')">Research</button>` : ''}
+      </div>
+    </div>
+    <div class="stat-grid">
+      ${cards.map(c=>`
+        <div class="stat-card" onclick="${c.action ? c.action : (c.tab==='chat' ? 'toggleChatPanel()' : `setTeacherPortalTab('${c.tab}')`)}">
+          <div class="num ${(c.num===0 || c.zero)?'zero':''}">${c.num}</div>
+          <div class="label">${c.label}</div>
+        </div>
+       </section>
+    <section class="teacher-dashboard-panel" data-dashboard-panel="performance" ${teacherDashboardActiveTab!=='performance'?'hidden':''}>
     <div class="card" id="teacherEarningsCard">
       <h2 style="margin-top:0">💰 My Earnings</h2>
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
@@ -24024,27 +24066,17 @@ function renderTeacherDashboard(teacher) {
     </div>
     ${starSafe(() => starDashLineHtml(teacher), 'dashboard')}
     ${celebHtml}
+    ${starSafe(() => starDashLineHtml(teacher), 'dashboard')}
+    ${celebHtml}
+    </section>
+    <section class="teacher-dashboard-panel" data-dashboard-panel="actions" ${teacherDashboardActiveTab!=='actions'?'hidden':''}>
+      ${timingReviewHtml}
+      ${expiryListHtml}
+    </section>
+    <section class="teacher-dashboard-panel" data-dashboard-panel="myday-summary" hidden>
+    <section class="teacher-dashboard-panel" data-dashboard-panel="students" ${teacherDashboardActiveTab!=='students'?'hidden':''}>
     ${milestonesHtml}
-    <div class="stat-grid">
-      ${cards.map(c=>`
-        <div class="stat-card" onclick="${c.action ? c.action : (c.tab==='chat' ? 'toggleChatPanel()' : `setTeacherPortalTab('${c.tab}')`)}">
-          <div class="num ${(c.num===0 || c.zero)?'zero':''}">${c.num}</div>
-          <div class="label">${c.label}</div>
-        </div>
-      `).join('')}
-    </div>
-    <div class="card" style="margin-bottom:12px">
-      <h2 style="margin-top:0">⚡ Quick Actions</h2>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn-primary" onclick="setTeacherPortalTab('attendance')">Give Attendance</button>
-        <button class="btn-small" onclick="setTeacherPortalTab('schedule')">Class Schedule</button>
-        <button class="btn-small" onclick="setTeacherPortalTab('students')">My Students</button>
-        <button class="btn-small" onclick="setTeacherPortalTab('studentworkspace')">Student Workspace</button>
-        <button class="btn-small" onclick="setTeacherPortalTab('studyplans')">Study Plans</button>
-        <button class="btn-small" onclick="teacherOpenHomeworkReview()">Homework Review ${awaitingReview ? '· '+awaitingReview+' pending' : ''}</button>
-        ${teacherQbAccess ? `<button class="btn-small" onclick="setTeacherPortalTab('questionbank')">Question Bank</button>` : ''}
-        ${teacherResearchAccess && aiMasterEnabled ? `<button class="btn-small" onclick="setTeacherPortalTab('research')">Research</button>` : ''}
-      </div>
+   `).join('')}
     </div>
     ${(()=>{
       const tRenewalRows = renewalRows(teacher.id);
@@ -24053,6 +24085,7 @@ function renderTeacherDashboard(teacher) {
          + tRenewalRows.map(r=>'<tr><td>'+studentMaintenanceLink(r.studentId, r.studentName)+'</td><td>'+esc(r.subjectName)+'</td><td>'+(r.neverSubscribed?'<span class="hint">Never subscribed</span>':r.type)+'</td><td>'+r.subscribed+'</td><td>'+r.used+'</td><td class="low">'+r.remaining+'</td></tr>').join('')
         + '</table></div></div>';
     })()}
+    <section class="teacher-dashboard-panel" data-dashboard-panel="demos" ${teacherDashboardActiveTab!=='demos'?'hidden':''}>
     ${(()=>{
       const myDemos = data.demoLogs.filter(d => d.teacherId === teacher.id);
       if (!myDemos.length) return '';
@@ -24083,6 +24116,7 @@ function renderTeacherDashboard(teacher) {
         + (totalBonus > 0 ? `<div style="margin-top:8px;font-size:13px;color:var(--forest)"><b>Total bonus earned (all time): ₹${totalBonus.toFixed(0)}</b></div>` : '')
         + '</div>';
     })()}
+    </section>
     ${(()=>{
       if (!lowBalStudents.length) return '';
       var h='<div class="card" style="border-left:4px solid #e67e22">';
@@ -24111,6 +24145,8 @@ function renderTeacherDashboard(teacher) {
       h+='</table></div></div>';
       return h;
     })()}
+    </section>
+    <section class="teacher-dashboard-panel" data-dashboard-panel="support" ${teacherDashboardActiveTab!=='support'?'hidden':''}>
     <section class="card teacher-home-more" aria-label="AI helpers and student notes">
       <h2>${aiOn() ? '✨ AI helpers and student notes' : '📝 Student notes'}</h2>
       ${aiOn() ? aiTeacherMonthCardHtml(teacher) : ''}
@@ -24145,6 +24181,7 @@ function renderTeacherDashboard(teacher) {
       return h;
     })()}
     ${teacherPrivateNoteCardHtml(teacher)}
+    </section>
     </section>
     `;
 }
