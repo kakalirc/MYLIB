@@ -99,15 +99,16 @@ def guide():
         'Review the weekly pattern and correct the time for each occurrence before generating future classes.',
     ]), new=True)
 
-    g.add('schedule', 'Classes', 'Class schedule', 'Plan your classes and mark them done.', h3('Create') + bullets([
+    g.add('schedule', 'Classes', 'Class schedule', 'View and manage your timetable; attendance is recorded in one place.', h3('Create') + bullets([
         '<b>Weekly pattern:</b> pick days and times; it repeats until the subscribed count is filled.',
         'Every class is 60 minutes.',
         '<b>Extra class:</b> add a one-off class, for example a makeup.',
         'A schedule never goes beyond the classes the student has subscribed to.',
     ]) + h3('Run') + bullets([
         'Switch between <b>Today</b> and <b>By month</b>; filter by student and subject.',
-        '<b>Mark done:</b> Present or Absent, count, mode and remarks.',
-        'Edit the date and time, or undo. Export to Excel.',
+        'Record Present or Absent, count, mode and remarks only in <b>Give Attendance</b>.',
+        'When attendance is saved, the matching timetable entry changes to Done automatically. Do not record the same class again from the timetable.',
+        'Edit a pending class date and time, or undo a linked attendance record where permitted. Export to Excel.',
     ]) + note('Rules', ['Individual students never share a slot.', 'You cannot schedule on your own leave days.',
                         'Students and parents see the schedule read-only.']))
 
