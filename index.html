@@ -2590,6 +2590,12 @@ async function loadTeacherFrameworkAccess() {
   }
 }
 let teacherStudentSearch = '';
+let teacherStudentsSubTab = 'students';
+function setTeacherStudentsSubTab(tab) {
+  if (!['students', 'newsubs'].includes(tab)) return;
+  teacherStudentsSubTab = tab;
+  render();
+}
 let teacherWorkspaceStudentId = '';
 let teacherWorkspaceSubjectId = '';
 let studyPlanTeacherStudentId = '';
@@ -21088,18 +21094,26 @@ function teacherSharedPoolLookupHtml(teacher, students) {
 }
 function renderTeacherStudents(teacher) {
   const list = byName(studentsForTeacher(teacher.id).filter(s=>!s.archived));
-  if (!list.length) return `<div class="card"><h2>My Students</h2><div class="empty">No students are enrolled in your subjects yet.</div></div>`;
   const cards = list.map(s => teacherStudentCardHtml(s, teacher));
   const anyShown = cards.some(c => !c.includes(';display:none"'));
+  const active = teacherStudentsSubTab === 'newsubs' ? 'newsubs' : 'students';
   return `
-    <div class="card">
-      <h2>My Students <span class="hint" style="font-weight:400">(${list.length})</span> ${helpBtn('my-students')}</h2>
-      <div class="hint" style="margin:0 0 8px">Student contact details, subject balances, attendance history and shared subscription deduction sources.</div>
-      <input type="search" placeholder="Search name, parent, phone or email…" value="${escAttr(teacherStudentSearch)}" oninput="teacherStudentsFilter(this.value)" style="width:100%;max-width:360px">
+    <div class="tabs" role="tablist" aria-label="My Students sections">
+      <div class="tab ${active === 'students' ? 'active' : ''}" role="tab" aria-selected="${active === 'students'}" onclick="setTeacherStudentsSubTab('students')">Students &amp; Subscription Balances (${list.length})</div>
+      <div class="tab ${active === 'newsubs' ? 'active' : ''}" role="tab" aria-selected="${active === 'newsubs'}" onclick="setTeacherStudentsSubTab('newsubs')">New Subscriptions</div>
     </div>
-    ${cards.join('')}
-    <div id="teacherStudentsNone" class="card" style="${anyShown ? 'display:none' : ''}"><div class="empty">No student matches this search.</div></div>
-    ${teacherNewSubsHtml(teacher)}`;
+    <section id="teacherStudentsPanel" ${active === 'students' ? '' : 'hidden'}>
+      <div class="card">
+        <h2>My Students <span class="hint" style="font-weight:400">(${list.length})</span> ${helpBtn('my-students')}</h2>
+        <div class="hint" style="margin:0 0 8px">Student contact details, subject balances, attendance history and shared subscription deduction sources.</div>
+        <input type="search" placeholder="Search name, parent, phone or email…" value="${escAttr(teacherStudentSearch)}" oninput="teacherStudentsFilter(this.value)" style="width:100%;max-width:360px">
+      </div>
+      ${list.length ? cards.join('') : '<div class="card"><div class="empty">No students are enrolled in your subjects yet.</div></div>'}
+      <div id="teacherStudentsNone" class="card" style="${anyShown ? 'display:none' : ''}"><div class="empty">No student matches this search.</div></div>
+    </section>
+    <section id="teacherNewSubscriptionsPanel" ${active === 'newsubs' ? '' : 'hidden'}>
+      ${teacherNewSubsHtml(teacher)}
+    </section>`;
 }
 function renderTeacherStudyPlans(teacher) {
   const myStudents = byName(data.students.filter(s=>!s.archived && subjectsForStudentAndTeacher(s.id,teacher.id).length));
