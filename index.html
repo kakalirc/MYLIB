@@ -22955,7 +22955,7 @@ function teacherScheduleSetupHtml(teacher) {
   html+='<div class="table-scroll"><table><tr><th>Student</th><th>Subject</th><th>Class type</th><th>Issue</th><th>Remaining</th><th>Action</th></tr>';
   issues.forEach(function(item){
     var action = item.action==='frequency'
-      ? '<button class="btn-small btn-primary" onclick="openScheduleSetupFrequency(\''+item.student.id+'\',\''+item.subject.id+'\')">Set frequency</button>'
+      ? '<button class="btn-small btn-primary" onclick="openScheduleSetupSchedule(\''+item.student.id+'\',\''+item.subject.id+'\',\''+item.type+'\')">Set frequency &amp; timings</button>'
       : '<button class="btn-small btn-primary" onclick="openScheduleSetupSchedule(\''+item.student.id+'\',\''+item.subject.id+'\',\''+item.type+'\')">Set schedule</button>';
     html+='<tr><td>'+studentMaintenanceLink(item.student.id, studentLabel(item.student))+'</td><td>'+esc(item.subject.name)+'</td><td>'+esc(item.type)+'</td><td>'+esc(item.issue)+'</td><td>'+item.remaining+'</td><td>'+action+'</td></tr>';
   });
@@ -24464,29 +24464,29 @@ function renderTeacherPortal() {
     { label: 'My Classes', tabs: [
       ['attendance', 'Give Attendance'],
       ['schedule', 'Class Schedule'],
-      ['myfrequency', 'My Students Class Frequency'],
-      ['frequency', 'Class Frequency Setup'],
+      ['myfrequency', 'My Weekly Frequency'],
+      ['frequency', 'Frequency Setup (Advanced)'],
       ['report', 'My Attendance Report'],
       ['availability', 'Availability'],
     ]},
     { label: 'My Students', tabs: [
       ['students', 'My Students'],
-      ['studentworkspace', 'Student Workspace'],
+      ['studentworkspace', 'Student 360°'],
       ['studyplans', 'Study Plans'],
       ['homework', 'Homework'],
     ]},
-    { label: 'Teaching & Learning', tabs: [
+    { label: 'Teaching Resources', tabs: [
       ...(teacherQbAccess ? [['questionbank', 'Question Bank']] : []),
       ...(teacherResearchAccess && aiMasterEnabled ? [['research', 'Research']] : []),
       ['knowledgearena', 'Knowledge Arena'],
     ]},
-    { label: 'My Performance', tabs: [
+    { label: 'Performance & Earnings', tabs: [
       ['demoanalysis', 'Demo Analysis'],
       ['classdelivery', 'Class Delivery Intelligence'],
       ['teacherperformance', 'Teacher Performance Intelligence'],
       ...(teacherFrameworkAccess ? [['appraisalframework', 'My Appraisal Framework']] : []),
     ]},
-    { label: 'My Account', tabs: [
+    { label: 'My Account & Help', tabs: [
       ['profile', 'My Profile'],
     ]},
   ];
