@@ -4683,6 +4683,93 @@ function setupPayrollRealtime() {
 function teardownPayrollRealtime() {
   if (payrollRealtimeChannel) { sb.removeChannel(payrollRealtimeChannel); payrollRealtimeChannel = null; }
 }
+
+// App-wide shared-data realtime. These are operational tables already protected by
+// table RLS; callbacks deliberately ignore row payloads and re-fetch through the
+// current user's normal RLS-filtered loaders.
+const APP_REALTIME_TABLES = [
+  'profiles', 'teachers', 'students', 'subjects', 'student_subjects',
+  'subscriptions', 'sessions', 'scheduled_classes', 'teacher_availability',
+  'teacher_leave', 'homework', 'study_plans', 'parent_students',
+  'student_fee_rates', 'student_subject_frequency', 'teacher_notes',
+  'teacher_resources', 'teacher_private_notes', 'qb_student_assignments',
+  'qb_student_attempts', 'notifications', 'announcements',
+  'announcement_dismissals', 'fee_settings', 'categories', 'boards',
+  'grades', 'category_grades', 'subject_names', 'expenses',
+  'registrations', 'demo_logs', 'wix_demo_bookings', 'razorpay_payments',
+  'teacher_appraisal_configs', 'teacher_appraisal_periods', 'teacher_appraisals',
+  'teacher_appraisal_frequency_history', 'teacher_appraisal_framework_visibility',
+  'teacher_appraisal_framework_teacher_access'
+];
+let appDataRealtimeChannel = null;
+let appDataRealtimeRefreshTimer = null;
+let appDataRealtimeRefreshPending = false;
+let appDataRealtimeRefreshRunning = false;
+function scheduleAppDataRealtimeRefresh() {
+  if (!isLoggedIn || !appDataRealtimeRefreshPending || appDataRealtimeRefreshTimer) return;
+  if (document.visibilityState !== 'visible' || hasUnsavedEditInProgress() || isRefreshing || appDataRealtimeRefreshRunning) return;
+  appDataRealtimeRefreshTimer = setTimeout(async () => {
+    appDataRealtimeRefreshTimer = null;
+    if (!isLoggedIn || document.visibilityState !== 'visible') return;
+    if (hasUnsavedEditInProgress() || isRefreshing || appDataRealtimeRefreshRunning) return;
+    appDataRealtimeRefreshPending = false;
+    appDataRealtimeRefreshRunning = true;
+    const scrollY = window.scrollY;
+    try {
+      await refreshAllData(true);
+      // Rebuild the current portal/report from the newly loaded, RLS-filtered data.
+      // Do not rebuild the student game surface while a game is open.
+      if (isLoggedIn && !(currentRole === 'Student' && studentSection === 'fun')) {
+        render();
+        window.scrollTo(0, scrollY);
+      }
+    } catch (error) {
+      console.warn('Shared-data live refresh failed:', error);
+      appDataRealtimeRefreshPending = true;
+    } finally {
+      appDataRealtimeRefreshRunning = false;
+      if (appDataRealtimeRefreshPending && !hasUnsavedEditInProgress()) {
+        appDataRealtimeRefreshTimer = setTimeout(() => {
+          appDataRealtimeRefreshTimer = null;
+          scheduleAppDataRealtimeRefresh();
+        }, 500);
+      }
+    }
+  }, 300);
+}
+function handleAppDataRealtimeChange() {
+  appDataRealtimeRefreshPending = true;
+  scheduleAppDataRealtimeRefresh();
+}
+function setupAppDataRealtime() {
+  if (appDataRealtimeChannel || !sb || !isLoggedIn) return;
+  let channel = sb.channel('app-shared-data-realtime');
+  APP_REALTIME_TABLES.forEach(table => {
+    channel = channel.on('postgres_changes', { event: '*', schema: 'public', table }, handleAppDataRealtimeChange);
+  });
+  appDataRealtimeChannel = channel.subscribe((status, err) => {
+    if (status === 'SUBSCRIBED') {
+      // Reconcile after initial connect and every reconnect to cover events missed offline.
+      appDataRealtimeRefreshPending = true;
+      scheduleAppDataRealtimeRefresh();
+    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+      console.warn('Shared-data live updates are temporarily unavailable:', err || status);
+    }
+  });
+}
+function teardownAppDataRealtime() {
+  if (appDataRealtimeRefreshTimer) { clearTimeout(appDataRealtimeRefreshTimer); appDataRealtimeRefreshTimer = null; }
+  appDataRealtimeRefreshPending = false;
+  appDataRealtimeRefreshRunning = false;
+  if (appDataRealtimeChannel && sb) sb.removeChannel(appDataRealtimeChannel);
+  appDataRealtimeChannel = null;
+}
+document.addEventListener('focusout', () => {
+  if (appDataRealtimeRefreshPending) setTimeout(scheduleAppDataRealtimeRefresh, 150);
+});
+document.addEventListener('click', () => {
+  if (appDataRealtimeRefreshPending) setTimeout(scheduleAppDataRealtimeRefresh, 900);
+}, true);
 async function loadSupportTickets() {
   const isAdmin = currentRole === 'Admin';
   let q = sb.from('support_tickets').select('*').order('created_at', { ascending: false });
@@ -8930,6 +9017,9 @@ async function loadAfterLogin() {
     currentRole === 'Teacher' ? loadClassFrequencyRows() : Promise.resolve(),
   ]);
   await loadMyPhoto();
+  // One role-aware channel keeps the shared portal data in sync for Admin,
+  // Teacher, Parent and Student sessions. RLS remains the authority for rows.
+  setupAppDataRealtime();
   // Student and Parent portals do not use the Admin/Teacher tab handlers.
   // Record their portal entry after the authenticated profile and portal data are ready.
   if (currentRole === 'Student') trackUse('tab:student-portal', true);
@@ -9053,11 +9143,18 @@ async function refreshAllData(silent) {
       loadChatConversations(),
       loadExpiryConfig(),
       loadHomework(),
+      loadStudyPlans(),
+      loadTeacherNotes(),
+      currentRole === 'Admin' || currentRole === 'Teacher' ? loadTeacherPrivateNotes() : Promise.resolve(),
+      currentRole === 'Teacher' ? loadClassFrequencyRows() : Promise.resolve(),
       loadPracticeAssignments(),
       // Picks up an admin switching this teacher's Question Bank on/off without a fresh login.
       currentRole === 'Teacher' ? loadTeacherQbAccess() : Promise.resolve(),
       currentRole === 'Teacher' ? loadTeacherResearchAccess() : Promise.resolve(),
-      currentRole === 'Student' || currentRole === 'Parent' ? loadResources() : Promise.resolve(),
+      ['Teacher', 'Student', 'Parent'].includes(currentRole) ? loadResources() : Promise.resolve(),
+      currentRole === 'Admin' || currentRole === 'Teacher' ? loadDemoLogs() : Promise.resolve(),
+      currentRole === 'Admin' && currentTab === 'registrations' ? loadRegistrations() : Promise.resolve(),
+      currentRole === 'Admin' && currentTab === 'wixbookings' ? loadWixBookings() : Promise.resolve(),
       currentRole === 'Admin' ? loadUsersAndParents() : Promise.resolve(),
       currentRole === 'Admin' || currentRole === 'Teacher' ? loadStarSettings() : Promise.resolve(),
       loadMyAnnouncements(),
@@ -9097,6 +9194,7 @@ async function refreshAllData(silent) {
         if (refreshMsg) refreshMsgTimer = setTimeout(() => { refreshMsg = ''; refreshMsgTimer = null; render(); }, 4000);
       }
     }
+    if (appDataRealtimeRefreshPending) scheduleAppDataRealtimeRefresh();
   }
 }
 // Only auto-refresh when nobody's in the middle of an edit flow with unsaved typed
@@ -9330,6 +9428,7 @@ async function logout(options = {}) {
   expenseDraft = { date: todayStr, category: '', amount: '', notes: '' };
   teardownChatRealtime();
   teardownPayrollRealtime();
+  teardownAppDataRealtime();
   teardownChatOnlinePresence();
   chatConversations = []; selectedConversationId = ''; chatMessages = []; chatGroupMembersCache = {};
   chatDraft = ''; chatMsg = ''; chatNewMode = ''; chatNewTargetId = ''; chatNewSearch = ''; chatGroupNameDraft = ''; chatGroupPreset = ''; chatGroupCustomIds = [];
