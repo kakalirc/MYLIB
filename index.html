@@ -22308,7 +22308,7 @@ async function submitWeeklyPattern(teacherId) {
   if(!targets.length){weeklyPatternMsg='No matching student/subject/class-type combinations with a saved Class Frequency and subscription were found. Check the filters and Class Frequency setup.';render();return;}
   const isSingleExplicit=studentId!=='all'&&subjectId!=='all'&&classType!=='all'&&targets.length===1;
   if(isSingleExplicit&&!weeklyPatternDraft.days.length){weeklyPatternMsg='Set at least one class per week before generating a schedule.';render();return;}
-  if(isSingleExplicit&&weeklyPatternDraft.days.some(d=>!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(String(d.time||'')))){weeklyPatternMsg='Enter a valid time for every weekly class before previewing the schedule.';render();return;}
+  if(isSingleExplicit&&weeklyPatternDraft.days.some(d=>!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(d.time||'')))){weeklyPatternMsg='Enter a valid time for every weekly class before previewing the schedule.';render();return;}
   let previewTargets=[];
   try {
     for(const target of targets){
