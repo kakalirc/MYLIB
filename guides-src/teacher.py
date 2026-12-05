@@ -10,6 +10,7 @@ def guide():
 
     g.add('whatsnew', 'Start here', 'What’s new in this edition', 'The biggest additions since the last guide.', g2(
         box('Pending Action Items', 'One list of everything waiting for you, with a count on the menu and a gold strip on your Dashboard.'),
+        box('Student Workspace', 'A student-and-subject view of class balance, upcoming classes, attendance history, study plans and homework.'),
         box('Class Frequency', 'Set how many classes each student has on each weekday. The office uses it for fees and the schedule.'),
     ) + g2(
         box('Mark demos done', 'After a demo, press <b>✓ Mark done</b> and add a line on how it went.'),
@@ -24,6 +25,7 @@ def guide():
             ['Class Schedule', 'Create, run and export your timetable'],
             ['My Students Class Frequency / Class Frequency Setup', 'Review or update each student’s weekly classes per subject'],
             ['My Students', 'Contacts, subjects and class balances of your students'],
+            ['Student Workspace', 'A student-and-subject view of learning progress, class history and next actions'],
             ['Study Plans', 'Topic roadmap for each student and subject'],
             ['Homework', 'Assign, track and review homework'],
             ['Question Bank*', 'Review questions, build practice papers, mark attempts'],
