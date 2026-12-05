@@ -14,7 +14,9 @@
     if (range === 'custom') return { start: from || '0000-01-01', end: to || dateString(current) };
     if (range === 'fy') return { start: (month >= 3 ? year : year - 1) + '-04-01', end: dateString(current) };
     const months = range === '6m' ? 6 : 3;
-    const start = new Date(year, month - months + 1, 1);
+    const targetMonth = new Date(year, month - months, 1);
+    const lastDay = new Date(targetMonth.getFullYear(), targetMonth.getMonth() + 1, 0).getDate();
+    const start = new Date(targetMonth.getFullYear(), targetMonth.getMonth(), Math.min(current.getDate(), lastDay));
     return { start: dateString(start), end: dateString(current) };
   }
 
