@@ -21069,13 +21069,15 @@ function teacherWorkspaceGo(tab, action) {
   const student = data.students.find(s => s.id === teacherWorkspaceStudentId);
   const subject = student ? subjectsForStudentAndTeacher(student.id, currentLinkedId).find(s => s.id === teacherWorkspaceSubjectId) : null;
   if (!student) return;
-  // Save the exact Student 360 context before opening a separate teacher menu.
   teacherWorkspaceReturnContext = {
     studentId: student.id,
     subjectId: subject ? subject.id : '',
     activeTab: 'lifecycle',
     scrollY: window.scrollY || 0
   };
+  const destination = tab === 'notes' ? 'dashboard' : tab;
+  setTeacherPortalTab(destination);
+  // Apply contextual filters after setTeacherPortalTab, because some destinations reset their filters on entry.
   if (tab === 'studyplans') {
     studyPlanFilterStudent = student.name || studentLabel(student);
     studyPlanFilterSubjectId = subject ? subject.id : '';
@@ -21085,11 +21087,10 @@ function teacherWorkspaceGo(tab, action) {
   } else if (tab === 'homework') {
     hwFilterStudentId = student.id;
     hwFilterStatus = action === 'review' ? 'submitted' : '';
+    hwShowForm = action === 'assign';
     if (action === 'assign') {
-      hwShowForm = true; hwTeacherStudentId = student.id; hwTeacherSubjectId = subject ? subject.id : '';
+      hwTeacherStudentId = student.id; hwTeacherSubjectId = subject ? subject.id : '';
       hwEditId = null; hwMsg = ''; hwDraft = { title:'', description:'', study_plan_topic:'', due_date:'', teacher_file_url:'' };
-    } else {
-      hwShowForm = false;
     }
   } else if (tab === 'attendance') {
     logDraft.studentId = student.id; logDraft.subjectId = subject ? subject.id : ''; logDraft.date = todayStr; logDraft.teacherId = currentLinkedId;
@@ -21101,14 +21102,13 @@ function teacherWorkspaceGo(tab, action) {
     teacherStudentSearch = student.name || studentLabel(student);
   } else if (tab === 'notes') {
     teacherDashboardActiveTab = 'notes';
-    tab = 'dashboard';
   } else if (tab === 'research') {
     researchDraft.studentId = student.id; researchDraft.subjectId = subject ? subject.id : '';
     researchDraft.gradeId = student.gradeId || ''; researchDraft.boardId = student.boardId || '';
     researchDraft.chapter = ''; researchDraft.focus = '';
     researchBrief = { loading:false, text:'', error:'', savedId:'', ask:null }; researchBankQs = [];
   }
-  setTeacherPortalTab(tab);
+  render();
 }
 function teacherWorkspaceReturn() {
   const context = teacherWorkspaceReturnContext;
