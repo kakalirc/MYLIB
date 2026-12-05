@@ -2572,7 +2572,7 @@ let resettingUserId = null;
 let studentViewMonth = monthStr;
 let teacherViewMonth = monthStr;
 let teacherPortalTab = 'dashboard';
-let teacherHomeMoreOpen = false; // Home: AI helpers and student notes folded away until opened
+let teacherHomeMoreOpen = true; // Dashboard helpers and student notes are visible by default.
 let teacherFrameworkAccess = null;
 let teacherFrameworkAccessLoading = false;
 async function loadTeacherFrameworkAccess() {
@@ -24111,8 +24111,8 @@ function renderTeacherDashboard(teacher) {
       h+='</table></div></div>';
       return h;
     })()}
-    <details class="card teacher-home-more" ${teacherHomeMoreOpen ? 'open' : ''} ontoggle="teacherHomeMoreOpen=this.open">
-      <summary><b>${aiOn() ? '✨ AI helpers and student notes' : '📝 Student notes'}</b> <span class="hint">tap to open</span></summary>
+    <section class="card teacher-home-more" aria-label="AI helpers and student notes">
+      <h2>${aiOn() ? '✨ AI helpers and student notes' : '📝 Student notes'}</h2>
       ${aiOn() ? aiTeacherMonthCardHtml(teacher) : ''}
     ${(()=>{
       if (!_myStudents.length) return '';
@@ -24145,7 +24145,7 @@ function renderTeacherDashboard(teacher) {
       return h;
     })()}
     ${teacherPrivateNoteCardHtml(teacher)}
-    </details>
+    </section>
     `;
 }
 async function revealEarnings() {
