@@ -1,4 +1,5 @@
 name: Teacher Workspace quality checks
+# Keep this workflow path-filtered so an authenticated follow-up commit can re-run checks after guide PDFs are refreshed by CI.
 
 on:
   pull_request:
