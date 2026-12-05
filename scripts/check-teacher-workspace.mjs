@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 const app = readFileSync('index.html', 'utf8');
 const help = readFileSync('help-search.js', 'utf8');
 const guide = readFileSync('guides-src/teacher.py', 'utf8');
+const attendanceMigration = readFileSync('supabase/migrations/20261205120000_attendance_single_source_schedule_reconciliation.sql', 'utf8');
 const require = createRequire(import.meta.url);
 const workspaceUtils = require('../teacher-workspace-utils.js');
 
@@ -33,7 +34,13 @@ const checks = [
   [app.includes('Set up frequency &amp; timings'), 'Student 360 has a direct combined schedule action'],
   [app.includes("teacherWorkspaceHistoryRange==='month'"), 'Student 360 has a specific-month attendance selector'],
   [guide.includes('Student Workspace: the student 360° view'), 'Teacher PDF source section'],
-  [guide.includes('Class Frequency and class timings together'), 'Teacher Guide explains the combined scheduling workflow']
+  [guide.includes('Class Frequency and class timings together'), 'Teacher Guide explains the combined scheduling workflow'],
+  [app.includes('function teacherTodayGiveAttendance(id)') && app.includes("setTeacherPortalTab('attendance')"), 'Dashboard class shortcut opens the single Give Attendance form'],
+  [!app.includes('function confirmMarkDone(') && !app.includes('mark_scheduled_class_done'), 'Class Schedule has no second attendance-writing action'],
+  [!app.includes('canMarkDone('), 'No legacy Mark done action remains in schedule/dashboard UI'],
+  [guide.includes('Record Present or Absent, count, mode and remarks only in <b>Give Attendance</b>'), 'Teacher Guide identifies Give Attendance as the sole attendance workflow'],
+  [attendanceMigration.includes("'already_linked'") && attendanceMigration.includes('pg_advisory_xact_lock'), 'Attendance schedule reconciliation is idempotent for retried session IDs'],
+  [attendanceMigration.includes('reused_existing_attendance') && attendanceMigration.includes('multiple_matching_attendance_records'), 'Legacy completion RPC reuses one existing attendance row and rejects ambiguous matches']
 ];
 const fixedNow = new Date(2026, 11, 5);
 const dateRows = [
