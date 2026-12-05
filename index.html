@@ -22403,7 +22403,7 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
   const viewList = teacherScheduleViewMode === 'day' ? scheduleEntriesFor(teacher.id, 'day', teacherScheduleDate) : scheduleEntriesFor(teacher.id, 'month', teacherScheduleMonth);
   const groups = groupScheduleBySlot(viewList);
 
-  const setupCardsHtml = `
+  const weeklyPatternHtml = `
     <div class="card" id="weeklySetupCard">
       <h2>Set up weekly schedule <button class="help-btn" onclick="openHelp('weekly-setup',event)">?</button></h2>
       ${weeklyPatternMsg ? `<div class="hint" style="color:${/^(Generated|Updated|Updating|Preview ready|Removed|Class date|Saving|Loading)/.test(weeklyPatternMsg)&&!/ failed:/.test(weeklyPatternMsg)?'var(--forest)':'var(--brick)'}">${esc(weeklyPatternMsg)}</div>` : ''}
@@ -22439,8 +22439,8 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
       </div>
       <div class="hint">Group classes may share a time with other Group classes. Individual classes cannot share a teacher time slot with any other class.</div>
     </div>
-
-    ${!(weeklyGeneratedView && weeklyGeneratedView.teacherId===teacher.id) ? (()=>{
+  `;
+  const existingFutureClassesHtml = `    ${!(weeklyGeneratedView && weeklyGeneratedView.teacherId===teacher.id) ? (()=>{
       const pendingRows=scheduledClasses.filter(c=>c.teacherId===teacher.id&&c.status==='Pending'&&c.date>=todayStr&&
         (weeklyPatternDraft.studentId==='all'||c.studentId===weeklyPatternDraft.studentId)&&
         (weeklyPatternDraft.subjectId==='all'||c.subjectId===weeklyPatternDraft.subjectId)&&
@@ -22451,8 +22451,8 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
         return `<tr><td>${esc(st?st.name:'?')}</td><td>${esc(sub?sub.name:'?')}</td><td>${esc(c.classType)}</td><td>${editing?`<input type="date" value="${esc(editScheduleDraft.date)}" onchange="editScheduleDraft.date=this.value">`:esc(c.date)}</td><td>${WEEKDAY_LABELS[new Date((editing?editScheduleDraft.date:c.date)+'T00:00:00').getDay()]}</td><td>${editing?`<input type="time" value="${esc(editScheduleDraft.time)}" onchange="editScheduleDraft.time=this.value">`:esc(c.time)}</td><td>${editing?`<button class="btn-small btn-primary" onclick="saveWeeklyPendingClassEdit('${c.id}')">Save</button> <button class="btn-small" onclick="cancelEditSchedule();weeklyPatternMsg='';">Cancel</button>`:`<button class="btn-small" onclick="startEditSchedule('${c.id}')">Edit date &amp; time</button>`}</td></tr>`;
       }).join('')}</tbody></table></div>`:'<div class="empty">No future Pending classes match the selected filters.</div>'}</div>`;
     })() : ''}
-
-    ${weeklyGeneratedView && weeklyGeneratedView.teacherId===teacher.id ? (()=>{
+  `;
+  const generatedClassesHtml = `    ${weeklyGeneratedView && weeklyGeneratedView.teacherId===teacher.id ? (()=>{
       const v = weeklyGeneratedView;
       const student = data.students.find(s=>s.id===v.studentId);
       const subj = data.subjects.find(s=>s.id===v.subjectId);
@@ -22466,8 +22466,8 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
           </tbody></table></div>`}
       </div>`;
     })() : ''}
-
-    <div class="card">
+  `;
+  const extraClassHtml = `    <div class="card">
       <h2>Schedule an extra class <button class="help-btn" onclick="openHelp('extra-class',event)">?</button></h2>
       <div class="hint">For a one-off, like an exam-time makeup class — still counted within the subscribed limit.</div>
       ${scheduleMsg ? `<div class="hint" style="color:${scheduleMsg==='Scheduled.'?'var(--forest)':'var(--brick)'}">${esc(scheduleMsg)}</div>` : ''}
@@ -22549,10 +22549,10 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
       <button type="button" role="tab" aria-selected="${teacherScheduleTab==='timetable'?'true':'false'}" class="btn-small ${teacherScheduleTab==='timetable'?'btn-primary':''}" onclick="teacherScheduleTab='timetable';render();">Timetable</button>
       <button type="button" role="tab" aria-selected="${teacherScheduleTab==='weekly'?'true':'false'}" class="btn-small ${teacherScheduleTab==='weekly'?'btn-primary':''}" onclick="teacherScheduleTab='weekly';render();">Weekly Pattern</button>
     </div>
-    ${teacherScheduleTab==='timetable' ? scheduleListHtml : setupCardsHtml}
+    ${teacherScheduleTab==='timetable' ? scheduleListHtml + existingFutureClassesHtml + generatedClassesHtml + extraClassHtml : weeklyPatternHtml}
   `;
   return `
-    ${isAdminCaller ? setupCardsHtml + scheduleListHtml : teacherTabsHtml}
+    ${isAdminCaller ? weeklyPatternHtml + existingFutureClassesHtml + generatedClassesHtml + extraClassHtml + scheduleListHtml : teacherTabsHtml}
     ${markDoneModalHtml(isAdminCaller)}
     ${markDoneSuccessPopupHtml()}
     ${reassignModalHtml()}
