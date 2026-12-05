@@ -20855,6 +20855,35 @@ function teacherNewSubsHtml(teacher) {
       </table></div>` : `<div class="hint">No new subscriptions in your subjects in the last ${NEW_SUBS_DAYS} days.</div>`}
     </div>`;
 }
+let teacherWorkspaceHistoryRange = '3m';
+let teacherWorkspaceHistoryFrom = '';
+let teacherWorkspaceHistoryTo = '';
+function teacherWorkspaceSetHistoryRange(value) {
+  teacherWorkspaceHistoryRange = value;
+  if (value !== 'custom') { teacherWorkspaceHistoryFrom = ''; teacherWorkspaceHistoryTo = ''; }
+  render();
+}
+function teacherWorkspaceSetHistoryDates(from, to) {
+  if (from !== null) teacherWorkspaceHistoryFrom = from;
+  if (to !== null) teacherWorkspaceHistoryTo = to;
+  render();
+}
+function teacherWorkspaceExportAttendance() {
+  const teacherId = currentLinkedId, studentId = teacherWorkspaceStudentId, subjectId = teacherWorkspaceSubjectId;
+  const student = (data.students || []).find(x => x.id === studentId);
+  const subject = (data.subjects || []).find(x => x.id === subjectId);
+  if (typeof XLSX === 'undefined' || !XLSX.utils) { alert('Excel export is not available right now. Please refresh and try again.'); return; }
+  const rows = (data.sessions || []).filter(x => x.teacherId === teacherId && x.studentId === studentId && (!subjectId || x.subjectId === subjectId))
+    .filter(x => teacherWorkspaceHistoryRange === 'all' ||
+      (teacherWorkspaceHistoryRange === 'custom' ? (!teacherWorkspaceHistoryFrom || x.date >= teacherWorkspaceHistoryFrom) && (!teacherWorkspaceHistoryTo || x.date <= teacherWorkspaceHistoryTo) :
+      teacherWorkspaceHistoryRange === 'fy' ? x.date >= ((new Date().getMonth() >= 3 ? new Date().getFullYear() : new Date().getFullYear()-1) + '-04-01') :
+      x.date >= (() => { const d = new Date(); const n = teacherWorkspaceHistoryRange === '6m' ? 6 : 3; const x = new Date(d.getFullYear(),d.getMonth()-n+1,1); return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-01'; })()))
+    .sort((a,b) => a.date.localeCompare(b.date))
+    .map(x => ({Date:x.date, Student:student ? studentLabel(student) : '', Subject:subject ? subject.name : '', Status:x.status||'', Class:x.classType||'', Mode:x.mode||'', Count:x.count??'', Remarks:x.remarks||''}));
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Attendance');
+  XLSX.writeFile(wb,'Student-Attendance-History.xlsx');
+}
 function renderTeacherStudentWorkspace(teacher) {
   const myStudents = byName(studentsForTeacher(teacher.id).filter(s => !s.archived));
   if (!myStudents.length) return `<div class="card"><h2>Student Workspace</h2><div class="empty">No students are enrolled in your subjects yet.</div></div>`;
@@ -20874,7 +20903,22 @@ function renderTeacherStudentWorkspace(teacher) {
   const overdueHw = myHw.filter(h => hwIsLate(h)).length;
   const upcoming = (scheduledClasses || []).filter(sc => sc.teacherId === teacher.id && sc.studentId === student.id && (!subject || sc.subjectId === subject.id) && sc.date >= todayStr && sc.status !== 'Cancelled').sort((a,b) => (a.date + (a.time||'')).localeCompare(b.date + (b.time||''))).slice(0,5);
   const nextClass = upcoming[0] || null;
-  const sessions = data.sessions.filter(s => s.teacherId === teacher.id && s.studentId === student.id && (!subject || s.subjectId === subject.id)).sort((a,b) => b.date.localeCompare(a.date)).slice(0,5);
+  const allSessions = data.sessions.filter(s => s.teacherId === teacher.id && s.studentId === student.id && (!subject || s.subjectId === subject.id)).sort((a,b) => b.date.localeCompare(a.date));
+  const sessions = allSessions.slice(0,5);
+  const historyStart = (() => {
+    const now = new Date(); const y = now.getFullYear(), m = now.getMonth();
+    if (teacherWorkspaceHistoryRange === 'all') return '0000-01-01';
+    if (teacherWorkspaceHistoryRange === 'fy') return (m >= 3 ? y : y-1) + '-04-01';
+    const months = teacherWorkspaceHistoryRange === '6m' ? 6 : 3;
+    const d = new Date(y, m - months + 1, 1);
+    return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-01';
+  })();
+  const historySessions = allSessions.filter(s => s.date >= historyStart &&
+    (teacherWorkspaceHistoryRange !== 'custom' || (!teacherWorkspaceHistoryFrom || s.date >= teacherWorkspaceHistoryFrom) &&
+      (!teacherWorkspaceHistoryTo || s.date <= teacherWorkspaceHistoryTo)));
+  const presentCount = historySessions.filter(s => String(s.status||'').toLowerCase() === 'present').length;
+  const absentCount = historySessions.filter(s => String(s.status||'').toLowerCase() === 'absent').length;
+  const historyAttendancePct = (presentCount + absentCount) ? Math.round(presentCount / (presentCount + absentCount) * 100) : null;
   const remainingHtml = subject ? TYPES.map(ty => {
     const paid = studentPoolSubscribed(student.id, teacher.id, ty);
     const used = studentPoolUsed(student.id, teacher.id, ty);
@@ -20935,9 +20979,31 @@ function renderTeacherStudentWorkspace(teacher) {
       <button class="btn-small" style="margin-top:8px" onclick="teacherWorkspaceGo('schedule')">Open Class Schedule</button>
     </div>
     <div class="card">
-      <h3 style="margin:0 0 6px">📋 Recent Class History</h3>
-      ${sessions.length ? `<div class="table-scroll"><table><tr><th>Date</th><th>Status</th><th>Class</th><th>Mode</th><th>Count</th></tr>${sessions.map(s=>`<tr><td>${esc(dayDate(s.date))}</td><td>${esc(s.status||'')}</td><td>${esc(s.classType||'')}</td><td>${esc(s.mode||'')}</td><td>${s.count}</td></tr>`).join('')}</table></div>` : '<div class="hint">No class records found for this student and subject.</div>'}
-      <button class="btn-small" style="margin-top:8px" onclick="teacherWorkspaceGo('attendance')">Give Attendance / View Records</button>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <h3 style="margin:0;flex:1">📋 Student Attendance History</h3>
+        <button class="btn-small" onclick="teacherWorkspaceExportAttendance()">Export Excel</button>
+      </div>
+      <div class="hint" style="margin:5px 0 10px">A read-only history of attendance records for the selected student and subject. Historical records remain view-only.</div>
+      <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
+        <label style="font-size:12px">Period
+          <select onchange="teacherWorkspaceSetHistoryRange(this.value)" style="display:block;min-width:145px">
+            <option value="3m" ${teacherWorkspaceHistoryRange==='3m'?'selected':''}>Last 3 months</option>
+            <option value="6m" ${teacherWorkspaceHistoryRange==='6m'?'selected':''}>Last 6 months</option>
+            <option value="fy" ${teacherWorkspaceHistoryRange==='fy'?'selected':''}>Current financial year</option>
+            <option value="all" ${teacherWorkspaceHistoryRange==='all'?'selected':''}>All available history</option>
+            <option value="custom" ${teacherWorkspaceHistoryRange==='custom'?'selected':''}>Custom date range</option>
+          </select>
+        </label>
+        ${teacherWorkspaceHistoryRange==='custom' ? `<label style="font-size:12px">From <input type="date" value="${escAttr(teacherWorkspaceHistoryFrom)}" onchange="teacherWorkspaceSetHistoryDates(this.value, null)"></label><label style="font-size:12px">To <input type="date" value="${escAttr(teacherWorkspaceHistoryTo)}" onchange="teacherWorkspaceSetHistoryDates(null, this.value)"></label>` : ''}
+      </div>
+      <div class="j-stats" style="margin:10px 0">
+        <div class="j-stat"><div class="v">${historySessions.length}</div><div class="l">Recorded classes</div></div>
+        <div class="j-stat"><div class="v">${presentCount}</div><div class="l">Present</div></div>
+        <div class="j-stat"><div class="v">${absentCount}</div><div class="l">Absent</div></div>
+        <div class="j-stat"><div class="v">${historyAttendancePct===null?'—':historyAttendancePct+'%'}</div><div class="l">Attendance rate</div></div>
+      </div>
+      ${historySessions.length ? `<div class="table-scroll"><table><tr><th>Date</th><th>Status</th><th>Class</th><th>Mode</th><th>Count</th><th>Remarks</th></tr>${historySessions.map(s=>`<tr><td>${esc(dayDate(s.date))}</td><td>${esc(s.status||'Not recorded')}</td><td>${esc(s.classType||'')}</td><td>${esc(s.mode||'')}</td><td>${esc(String(s.count ?? ''))}</td><td>${esc(s.remarks||'')}</td></tr>`).join('')}</table></div>` : '<div class="hint" style="margin-top:10px">No attendance records found for this period.</div>'}
+      <button class="btn-small" style="margin-top:8px" onclick="teacherWorkspaceGo('attendance')">Open Attendance</button>
     </div>
     <div class="card">
       <h3 style="margin:0 0 6px">📝 Lesson Prep</h3>
