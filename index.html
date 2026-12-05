@@ -1167,7 +1167,7 @@ function isDesktopSidebarCollapsed(role) { return !!desktopSidebarCollapsed[role
 function desktopSidebarRailIcon(key) {
   const normalized = String(key || '').toLowerCase();
   const map = {
-    dashboard:'⌂', pendingactions:'◷', starteacher:'★', myfrequency:'▦', schedule:'▤', frequency:'↻',
+    dashboard:'⌂', pendingactions:'◷', starteacher:'★', myfrequency:'▤', schedule:'▤', frequency:'▤',
     students:'♙', studyplans:'▥', homework:'✓', questionbank:'?', research:'⌕', attendance:'✓', report:'▤',
     availability:'◷', profile:'♙', setup:'⚙', log:'▤', registrations:'＋', chat:'✉', wixbookings:'▣',
     support:'?', rebuildclasses:'↻', qbmonitoring:'▦', fees:'₹', payroll:'▦', expenses:'−', reports:'▥', onboarding:'✉',
@@ -1520,28 +1520,12 @@ function appUsageFeatureLabel(f) {
 // Screen visits and meaningful actions are both considered where the app already tracks them.
 const TEACHER_DAILY_TIPS = [
   {
-    id: 'myfrequency', tab: 'myfrequency', usageKeys: ['tab:myfrequency'],
-    title: 'My Students Class Frequency',
-    lead: 'See your weekly teaching pattern and the classes scheduled over the next 7 days.',
-    what: 'This screen groups your recurring class frequency by weekday. Switch to Next 7 Days to review the actual upcoming scheduled classes, their timings and statuses.',
-    points: ['Weekly Pattern groups your recurring teaching by weekday.', 'Next 7 Days shows upcoming scheduled classes and their current status.', 'Refresh reloads the frequency and schedule information.'],
-    benefit: 'Use it as a weekly reference to understand your teaching commitments and spot timings that need attention.'
-  },
-  {
     id: 'schedule', tab: 'schedule', usageKeys: ['tab:schedule', 'class.schedule'],
     title: 'Class Schedule',
-    lead: 'Set up and review the weekly timetable for the students assigned to you.',
-    what: 'Choose a student (or all students), subject and class type, then define the weekly days and times for classes. You can also review the schedule by day or month.',
-    points: ['Set a recurring weekly pattern for the relevant students and subjects.', 'Review scheduled classes in day or month view.', 'Check class times before making schedule changes.'],
-    benefit: 'A maintained weekly schedule makes your upcoming teaching commitments easier to review.'
-  },
-  {
-    id: 'frequency', tab: 'frequency', usageKeys: ['tab:frequency'],
-    title: 'Class Frequency Setup',
-    lead: 'Record how many classes each of your assigned students has in a typical week.',
-    what: 'Set weekly class counts for each student and subject. You can filter the list by student, subject, configured status and weekday.',
-    points: ['Find entries that are configured or still missing.', 'Filter by weekday or weekly class-count range.', 'Only students and subjects assigned to you are shown.'],
-    benefit: 'This stores the recurring weekly frequency separately; changing it does not change the actual scheduled classes.'
+    lead: 'Manage your timetable, weekly frequency, class timings and upcoming classes from one place.',
+    what: 'Use the tabs inside Class Schedule: Timetable for dated classes, Weekly Setup for recurring frequency and timings, Frequency & Timing for detailed student/subject records, Weekly Overview for your teaching pattern and next 7 days, and Extra Class for one-off scheduling.',
+    points: ['Set weekly frequency and class times together in Weekly Setup.', 'Use Frequency & Timing for detailed filters and edits across assigned student–subject pairs.', 'Review actual scheduled classes in Timetable and Weekly Overview.', 'Schedule a one-off class from Extra Class; subscription checks remain in place.'],
+    benefit: 'One workspace keeps the related class-planning tasks together without mixing up the weekly requirement with the actual timetable.'
   },
   {
     id: 'students', tab: 'students', usageKeys: ['tab:students'],
@@ -3104,19 +3088,14 @@ function teacherMoreAction(what) {
 }
 function setTeacherPortalTab(t) {
   window.libHelpKeepOpen = false;
+  // Legacy bookmarks and in-app links remain valid, but open the consolidated workspace.
+  if (t === 'myfrequency') { t = 'schedule'; teacherScheduleTab = 'overview'; }
+  else if (t === 'frequency') { t = 'schedule'; teacherScheduleTab = 'frequency'; }
   teacherPortalTab = t;
   if (t === 'dashboard' || t === 'pendingactions') { loadClassFrequencyRows().then(() => render()); loadTeacherPendingExtras(true); }
-  if (t === 'frequency') { frequencyMsg = ''; loadClassFrequencyRows().then(() => render()); }
-  if (t === 'myfrequency') {
-    teacherMyFrequencyLoading = true;
-    teacherMyFrequencyError = '';
+  if (t === 'schedule') {
     Promise.all([loadClassFrequencyRows(), loadScheduledClasses()]).then(() => {
-      teacherMyFrequencyLoading = false;
-      if (teacherPortalTab === 'myfrequency') render();
-    }).catch(e => {
-      teacherMyFrequencyLoading = false;
-      teacherMyFrequencyError = (e && e.message) ? e.message : 'Could not load your timetable.';
-      if (teacherPortalTab === 'myfrequency') render();
+      if (teacherPortalTab === 'schedule') render();
     });
   }
   trackUse('tab:' + t, true);
@@ -22366,6 +22345,26 @@ async function submitWeeklyPattern(teacherId) {
   else weeklyGeneratedView=null;
   weeklyPatternMsg=parts.join(' '); weeklyPatternPreview=null; render();
 }
+function setTeacherScheduleSection(section) {
+  const allowed = ['timetable','weekly','frequency','overview','extra'];
+  teacherScheduleTab = allowed.includes(section) ? section : 'timetable';
+  if (teacherScheduleTab === 'frequency') {
+    frequencyMsg = '';
+    loadClassFrequencyRows().then(() => { if (teacherPortalTab === 'schedule' && teacherScheduleTab === 'frequency') render(); });
+  }
+  if (teacherScheduleTab === 'overview') {
+    teacherMyFrequencyLoading = true; teacherMyFrequencyError = '';
+    Promise.all([loadClassFrequencyRows(), loadScheduledClasses()]).then(() => {
+      teacherMyFrequencyLoading = false;
+      if (teacherPortalTab === 'schedule' && teacherScheduleTab === 'overview') render();
+    }).catch(e => {
+      teacherMyFrequencyLoading = false;
+      teacherMyFrequencyError = (e && e.message) ? e.message : 'Could not load your timetable.';
+      if (teacherPortalTab === 'schedule' && teacherScheduleTab === 'overview') render();
+    });
+  }
+  render();
+}
 function renderTeacherSchedule(teacher, isAdminCaller) {
   if (weeklyPatternTeacherId !== teacher.id) {
     // A different teacher's card: start from a clean draft so another teacher's student is never carried over.
@@ -22524,12 +22523,18 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
   // Teacher view separates the live timetable from recurring weekly-pattern configuration.
   // Admin retains the existing combined layout and ordering.
   const teacherTabsHtml = `
-    <div class="row-form" role="tablist" aria-label="Class schedule views" style="gap:8px;margin-bottom:12px">
-      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='timetable'?'true':'false'}" class="btn-small ${teacherScheduleTab==='timetable'?'btn-primary':''}" onclick="teacherScheduleTab='timetable';render();">Timetable</button>
-      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='weekly'?'true':'false'}" class="btn-small ${teacherScheduleTab==='weekly'?'btn-primary':''}" onclick="teacherScheduleTab='weekly';render();">Weekly Pattern</button>
-      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='extra'?'true':'false'}" class="btn-small ${teacherScheduleTab==='extra'?'btn-primary':''}" onclick="teacherScheduleTab='extra';render();">Extra Class</button>
+    <div class="row-form" role="tablist" aria-label="Class schedule workspace" style="gap:8px;margin-bottom:12px;flex-wrap:wrap">
+      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='timetable'?'true':'false'}" class="btn-small ${teacherScheduleTab==='timetable'?'btn-primary':''}" onclick="setTeacherScheduleSection('timetable')">Timetable</button>
+      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='weekly'?'true':'false'}" class="btn-small ${teacherScheduleTab==='weekly'?'btn-primary':''}" onclick="setTeacherScheduleSection('weekly')">Weekly Setup</button>
+      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='frequency'?'true':'false'}" class="btn-small ${teacherScheduleTab==='frequency'?'btn-primary':''}" onclick="setTeacherScheduleSection('frequency')">Frequency &amp; Timing</button>
+      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='overview'?'true':'false'}" class="btn-small ${teacherScheduleTab==='overview'?'btn-primary':''}" onclick="setTeacherScheduleSection('overview')">Weekly Overview</button>
+      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='extra'?'true':'false'}" class="btn-small ${teacherScheduleTab==='extra'?'btn-primary':''}" onclick="setTeacherScheduleSection('extra')">Extra Class</button>
     </div>
-    ${teacherScheduleTab==='timetable' ? scheduleListHtml + existingFutureClassesHtml + generatedClassesHtml : teacherScheduleTab==='extra' ? extraClassHtml : weeklyPatternHtml}
+    ${teacherScheduleTab==='timetable' ? scheduleListHtml + existingFutureClassesHtml + generatedClassesHtml
+      : teacherScheduleTab==='extra' ? extraClassHtml
+      : teacherScheduleTab==='frequency' ? renderClassFrequencyTeacher(teacher)
+      : teacherScheduleTab==='overview' ? renderTeacherMyStudentsClassFrequency(teacher)
+      : weeklyPatternHtml}
   `;
   return `
     ${isAdminCaller ? weeklyPatternHtml + existingFutureClassesHtml + generatedClassesHtml + extraClassHtml + scheduleListHtml : teacherTabsHtml}
@@ -22828,7 +22833,8 @@ function openScheduleSetupFrequency(studentId, subjectId) {
   frequencyConfirmPending = false;
   frequencyNewPickerOpen = false;
   frequencyMsg = '';
-  teacherPortalTab = 'frequency';
+  teacherPortalTab = 'schedule';
+  teacherScheduleTab = 'frequency';
   teacherMobileTabMenuOpen = false;
   loadClassFrequencyRows().then(function(){
     var saved = frequencyRowFor(studentId, subjectId);
@@ -24383,7 +24389,7 @@ async function refreshTeacherMyFrequency() {
     teacherMyFrequencyError = (e && e.message) ? e.message : 'Could not refresh the timetable.';
   } finally {
     teacherMyFrequencyLoading = false;
-    if (teacherPortalTab === 'myfrequency') render();
+    if (teacherPortalTab === 'schedule' && teacherScheduleTab === 'overview') render();
   }
 }
 function renderTeacherMyStudentsClassFrequency(teacher) {
@@ -24458,8 +24464,6 @@ function renderTeacherPortal() {
     { label: 'My Classes', tabs: [
       ['attendance', 'Give Attendance'],
       ['schedule', 'Class Schedule'],
-      ['myfrequency', 'My Weekly Frequency'],
-      ['frequency', 'Frequency Setup (Advanced)'],
       ['report', 'My Attendance Report'],
       ['availability', 'Availability'],
     ]},
@@ -24556,9 +24560,6 @@ function renderTeacherPortal() {
 function teacherPortalBodyHtml(teacher) {
   if (teacherPortalTab === 'dashboard' || teacherPortalTab === 'pendingactions') {
     return renderTeacherDashboard(teacher);
-  }
-  if (teacherPortalTab === 'myfrequency') {
-    return renderTeacherMyStudentsClassFrequency(teacher);
   }
   if (teacherPortalTab === 'teacherperformance') {
     return `<div class="card" style="padding:0;overflow:hidden"><iframe src="teacher-performance-intelligence/index.html" title="Teacher Performance Intelligence" style="display:block;width:100%;height:calc(100vh - 150px);min-height:820px;border:0;background:var(--paper)" loading="lazy" referrerpolicy="same-origin"></iframe></div>`;
