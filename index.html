@@ -3205,6 +3205,7 @@ async function load() {
 
   loaded = true;
   setupChatRealtime();
+  setupPayrollRealtime();
   setupChatOnlinePresence();
   render();
   runExpirySweep(false);   // not awaited: applies any expiry that is due, then refreshes if something changed
@@ -3765,6 +3766,7 @@ let chatDraft = '';
 let chatSending = false;
 let chatMsg = '';
 let chatRealtimeChannel = null;
+let payrollRealtimeChannel = null;
 let chatNewMode = ''; // '' | 'direct' | 'group'
 let chatNewTargetId = '';
 let chatNewSearch = '';
@@ -4636,6 +4638,51 @@ async function loadTeacherPayrollRecords() {
   }
 }
 
+function payrollRecordFromDbRow(r) {
+  return {
+    id: r.id, teacherId: r.teacher_id, month: r.month,
+    adjustment: Number(r.adjustment) || 0,
+    adjustmentNote: r.adjustment_note || '',
+    paid: !!r.paid, paidDate: r.paid_date || '', paidReference: r.paid_reference || '',
+    paidAmount: r.paid_amount == null ? null : Number(r.paid_amount),
+    paidRemarks: r.paid_remarks || ''
+  };
+}
+function handlePayrollRealtimeChange(payload) {
+  const row = payload.eventType === 'DELETE' ? payload.old : payload.new;
+  if (!row || !row.id) return;
+  const index = data.teacherPayrollRecords.findIndex(r => r.id === row.id);
+  if (payload.eventType === 'DELETE') {
+    if (index !== -1) data.teacherPayrollRecords.splice(index, 1);
+  } else {
+    const next = payrollRecordFromDbRow(row);
+    if (index === -1) data.teacherPayrollRecords.push(next);
+    else data.teacherPayrollRecords[index] = next;
+  }
+  const payrollVisible = (currentRole === 'Admin' && currentTab === 'payroll') ||
+    (currentRole === 'Teacher' && teacherPortalTab === 'report');
+  if (payrollVisible) render();
+}
+function setupPayrollRealtime() {
+  if (payrollRealtimeChannel || !sb || !isLoggedIn || !['Admin', 'Teacher'].includes(currentRole)) return;
+  payrollRealtimeChannel = sb.channel('teacher-payroll-records')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'teacher_payroll_records' }, handlePayrollRealtimeChange)
+    .subscribe((status, err) => {
+      if (status === 'SUBSCRIBED') {
+        // Reconcile once after connecting/reconnecting so no update is missed during a disconnect.
+        loadTeacherPayrollRecords().then(() => {
+          const payrollVisible = (currentRole === 'Admin' && currentTab === 'payroll') ||
+            (currentRole === 'Teacher' && teacherPortalTab === 'report');
+          if (payrollVisible) render();
+        });
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        console.warn('Payroll live updates are temporarily unavailable:', err || status);
+      }
+    });
+}
+function teardownPayrollRealtime() {
+  if (payrollRealtimeChannel) { sb.removeChannel(payrollRealtimeChannel); payrollRealtimeChannel = null; }
+}
 async function loadSupportTickets() {
   const isAdmin = currentRole === 'Admin';
   let q = sb.from('support_tickets').select('*').order('created_at', { ascending: false });
@@ -9002,6 +9049,7 @@ async function refreshAllData(silent) {
       loadSubjectNames(),
       loadFeeRates(),
       loadExpenses(),
+      (currentRole === 'Admin' || currentRole === 'Teacher') ? loadTeacherPayrollRecords() : Promise.resolve(),
       loadChatConversations(),
       loadExpiryConfig(),
       loadHomework(),
@@ -9281,6 +9329,7 @@ async function logout(options = {}) {
   expiryIndexCache = null;
   expenseDraft = { date: todayStr, category: '', amount: '', notes: '' };
   teardownChatRealtime();
+  teardownPayrollRealtime();
   teardownChatOnlinePresence();
   chatConversations = []; selectedConversationId = ''; chatMessages = []; chatGroupMembersCache = {};
   chatDraft = ''; chatMsg = ''; chatNewMode = ''; chatNewTargetId = ''; chatNewSearch = ''; chatGroupNameDraft = ''; chatGroupPreset = ''; chatGroupCustomIds = [];
