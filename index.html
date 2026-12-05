@@ -24736,9 +24736,6 @@ function renderTeacherPortal() {
       ['teacherperformance', 'Teacher Performance Intelligence'],
       ...(teacherFrameworkAccess ? [['appraisalframework', 'My Appraisal Framework']] : []),
     ]},
-    { label: 'My Account & Help', tabs: [
-      ['profile', 'My Profile'],
-    ]},
   ];
   const pendingTotal = teacherPendingItems(teacher).total;
   const pendingBadge = pendingTotal ? ` <span style="color:var(--gold-dark,#b8860b)">(${pendingTotal})</span>` : '';
@@ -24747,7 +24744,7 @@ function renderTeacherPortal() {
   const hwToReview = homeworkData.filter(h => h.teacherId === teacher.id && h.status === 'submitted').length;
   // Help & Search (help-search.js) uses this list of the teacher's pages as its destinations.
   window.libTeacherNavItems = [['dashboard', 'Dashboard'], ['pendingactions', 'Pending Action Items'], ...(starOn ? [['starteacher', 'Star Teacher']] : []),
-    ...teacherTabGroups.flatMap(g => g.tabs)].map(([key, label]) => ({ key, label, handler: `setTeacherPortalTab('${key}')` }));
+    ...teacherTabGroups.flatMap(g => g.tabs), ['profile', 'My Profile']].map(([key, label]) => ({ key, label, handler: `setTeacherPortalTab('${key}')` }));
   const openSupport = data.supportTickets.filter(t => t.status !== 'resolved').length;
   const sidebarHtml = `
     <div class="sidebar-nav">
@@ -24765,6 +24762,7 @@ function renderTeacherPortal() {
           ${isCollapsed ? '' : g.tabs.map(([key,label])=>`<div class="sidebar-item ${teacherPortalTab===key?'active':''}" data-rail="${desktopSidebarRailIcon(key)}" title="${esc(label)}" aria-label="${esc(label)}" onclick="setTeacherPortalTab('${key}')">${label}${key==='homework' && hwToReview ? ` <span style="color:var(--gold-dark,#b8860b)">(${hwToReview})</span>` : ''}</div>`).join('')}
         </div>`;
       }).join('')}
+      <div class="sidebar-item ${teacherPortalTab==='profile'?'active':''}" data-rail="${desktopSidebarRailIcon('profile')}" title="My Profile" aria-label="My Profile" onclick="setTeacherPortalTab('profile')">My Profile</div>
     </div>`;
   // Phone: the ☰ Menu button at the bottom opens one grouped menu. It also holds Refresh, Help, Support and Log out,
   // which are hidden from the phone header to keep it to one row.
@@ -24778,6 +24776,7 @@ function renderTeacherPortal() {
           ${moreItem('pendingactions', 'Pending Action Items' + (pendingTotal ? ` (${pendingTotal})` : ''))}
           ${starOn ? moreItem('starteacher', '🏆 Star Teacher' + (starEarn ? ` (+${starEarn})` : '')) : ''}
           ${teacherTabGroups.map(g => `<div class="mobile-group-label">${esc(g.label)}</div>` + g.tabs.map(([key,label]) => moreItem(key, label + (key==='homework' && hwToReview ? ` (${hwToReview})` : ''))).join('')).join('')}
+          ${moreItem('profile', 'My Profile')}
           <div class="mobile-group-label">Logged in as ${esc(currentUsername)}</div>
           <div class="mobile-tab-item" onclick="teacherMoreAction('sync')">↻ Sync now · ${appRealtimeStatus==='live'?'Live':appRealtimeStatus==='offline'?'Offline':'Reconnecting'}</div>
           <div class="mobile-tab-item" onclick="teacherMoreAction('find')">🔎 Find a feature</div>
