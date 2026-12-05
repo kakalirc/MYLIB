@@ -20936,6 +20936,7 @@ function renderTeacherStudentWorkspace(teacher) {
   const nextClass = upcoming[0] || null;
   const allSessions = data.sessions.filter(s => s.teacherId === teacher.id && s.studentId === student.id && (!subject || s.subjectId === subject.id)).sort((a,b) => b.date.localeCompare(a.date));
   const sessions = allSessions.slice(0,5);
+  const lessonPrepEnabled = !!(teacherResearchAccess && aiMasterEnabled);
   const lifecycleRows = [
     ['Student assigned', 'done', 'Assigned'],
     ['Weekly schedule', frequencyRow ? 'done' : 'pending', frequencyRow ? frequencyCountTotal(frequencyRow) + ' classes/week' : 'Needs setup'],
@@ -20958,7 +20959,6 @@ function renderTeacherStudentWorkspace(teacher) {
   }).join('') : '';
   const nextTopics = planItems.filter(i => i.status !== 'done').slice(0,4);
   const savedBriefs = Array.isArray(researchNotes) && subject ? researchNotes.filter(n => !n.hidden && n.student_id === student.id && String(n.subject_name||'').toLowerCase() === String(subject.name||'').toLowerCase()) : [];
-  const lessonPrepEnabled = !!(teacherResearchAccess && aiMasterEnabled);
   const prepSince = pendingDateOffset(-PENDING_PREP_DAYS);
   const recentBriefs = savedBriefs.filter(n => String(n.created_at || '').slice(0, 10) >= prepSince);
   const needsLessonPrep = lessonPrepEnabled && !!nextClass && recentBriefs.length === 0;
