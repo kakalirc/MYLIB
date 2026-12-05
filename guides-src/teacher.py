@@ -139,12 +139,9 @@ def guide():
             ('Review the overview', 'Check the shared class balance, next class, recent class records, study-plan progress and homework status.'),
             ('Take the next action', 'Use the section buttons to open the existing Study Plans, Homework, Attendance, Class Schedule or Lesson Prep workflow.'),
             ('Review attendance history', 'Choose a period in Student Attendance History: Last 3 months, Last 6 months, Current financial year, All available history or a custom date range. Export the displayed student attendance history to Excel when needed.'),
-        ]) + note('Important safeguards', [
-            'This is a teacher view of students mapped to your own teaching assignments; it is not Admin Student Maintenance.',
-            'Attendance history is read-only. Historical attendance remains subject to the existing month-lock and permission rules.',
-            'Present and Absent counts are based on recorded attendance entries only. A scheduled class is not automatically counted as attendance.',
-            'Shared class balances continue to follow the existing subscription-pool rules. Do not calculate or adjust balances manually.',
-        ], 'warn'))
+        ]) + note('Important safeguards',
+            'This is a teacher-only view of students mapped to your teaching assignments, not Admin Student Maintenance. Attendance history is read-only and keeps the existing month-lock and permission rules. Present/Absent totals use saved attendance only—not scheduled classes—and class balances continue to follow the shared subscription-pool rules.',
+            'warn'))
 
     g.add('studyplans', 'Students', 'Study Plans', 'A topic roadmap for each student and subject.', steps([
         ('Open the plan', 'In the Study Plans tab (it opens in Report view), tap a student’s row, then pick the subject.'),
