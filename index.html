@@ -23995,9 +23995,6 @@ function renderTeacherDashboard(teacher) {
     if (p.prep.length) watch.push(sec('pendPrep', '🧠 Lesson prep not done' + starPill(p.prep.length * 2), p.prep.length, 'Classes today and tomorrow where you have no saved Lesson prep brief for the student in the last ' + PENDING_PREP_DAYS + ' days.',
       table(['Date', 'Time', 'Student', 'Subject', ''], p.prep.map(sc => '<tr>' + td(esc(dayDate(sc.date))) + td(esc(sc.time || '—')) + td(scStudent(sc)) + td(scSubject(sc)) + td('<button class="btn-small" onclick="teacherPendingPrep(\'' + sc.subjectId + '\',\'' + sc.studentId + '\')">Prepare</button>') + '</tr>')), 'var(--line)'));
     if (expiryListHtml) watch.push(expiryListHtml);
-    if (notSeenList.length) watch.push(sec('pendNotSeen', '👀 Students not seen in 10+ days', notSeenList.length, 'Your students whose last class with you was more than 10 days ago.',
-      table(['Student', 'Last class', 'Days ago'], notSeenList.map(n => '<tr>' + td(studentMaintenanceLink(n.student.id)) + td(esc(dayDate(n.lastDate))) + td(n.days) + '</tr>'))
-      + '<button class="btn-small" style="margin-top:8px" onclick="setTeacherPortalTab(\'students\')">Open My Students</button>', 'var(--line)'));
     if (p.hwLate.length) watch.push(sec('pendHwLate', '⏰ Homework overdue from students', p.hwLate.length, 'Homework past its due date that the student has not handed in yet. Remind the student, or mark it complete if they showed it to you.',
       table(['Student', 'Homework', 'Due'], p.hwLate.map(h => '<tr>' + td(studentMaintenanceLink(h.studentId)) + td(esc(h.title || '—')) + td(esc(dayDate(h.dueDate))) + '</tr>'))
       + '<button class="btn-small" style="margin-top:8px" onclick="teacherPendingLateHomework()">Open Homework</button>', 'var(--line)'));
