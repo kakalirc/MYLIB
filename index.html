@@ -39,6 +39,7 @@ if (location.hostname !== 'app.libeducation.com') {
 <link href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&family=Work+Sans:wght@400;500;600;700&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" onerror="window.__cdnFailed=true"></script>
+<script src="teacher-workspace-utils.js?v=20261205-teacher1"></script>
 <style>
   :root {
     --bg: #f4f0e6; --paper: #fbf9f3; --ink: #232a24; --muted: #7c7461;
@@ -20873,12 +20874,10 @@ function teacherWorkspaceExportAttendance() {
   const student = (data.students || []).find(x => x.id === studentId);
   const subject = (data.subjects || []).find(x => x.id === subjectId);
   if (typeof XLSX === 'undefined' || !XLSX.utils) { alert('Excel export is not available right now. Please refresh and try again.'); return; }
-  const rows = (data.sessions || []).filter(x => x.teacherId === teacherId && x.studentId === studentId && (!subjectId || x.subjectId === subjectId))
-    .filter(x => teacherWorkspaceHistoryRange === 'all' ||
-      (teacherWorkspaceHistoryRange === 'custom' ? (!teacherWorkspaceHistoryFrom || x.date >= teacherWorkspaceHistoryFrom) && (!teacherWorkspaceHistoryTo || x.date <= teacherWorkspaceHistoryTo) :
-      teacherWorkspaceHistoryRange === 'fy' ? x.date >= ((new Date().getMonth() >= 3 ? new Date().getFullYear() : new Date().getFullYear()-1) + '-04-01') :
-      x.date >= (() => { const d = new Date(); const n = teacherWorkspaceHistoryRange === '6m' ? 6 : 3; const x = new Date(d.getFullYear(),d.getMonth()-n+1,1); return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-01'; })()))
-    .sort((a,b) => a.date.localeCompare(b.date))
+  const scopedSessions = (data.sessions || []).filter(x => x.teacherId === teacherId && x.studentId === studentId && (!subjectId || x.subjectId === subjectId));
+  const rows = window.libTeacherWorkspaceUtils.filterAttendanceSessions(
+    scopedSessions, teacherWorkspaceHistoryRange, teacherWorkspaceHistoryFrom, teacherWorkspaceHistoryTo
+  ).sort((a,b) => a.date.localeCompare(b.date))
     .map(x => ({Date:x.date, Student:student ? studentLabel(student) : '', Subject:subject ? subject.name : '', Status:x.status||'', Class:x.classType||'', Mode:x.mode||'', Count:x.count??'', Remarks:x.remarks||''}));
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Attendance');
@@ -20907,21 +20906,11 @@ function renderTeacherStudentWorkspace(teacher) {
   const nextClass = upcoming[0] || null;
   const allSessions = data.sessions.filter(s => s.teacherId === teacher.id && s.studentId === student.id && (!subject || s.subjectId === subject.id)).sort((a,b) => b.date.localeCompare(a.date));
   const sessions = allSessions.slice(0,5);
-  const historyStart = (() => {
-    const now = new Date(); const y = now.getFullYear(), m = now.getMonth();
-    if (teacherWorkspaceHistoryRange === 'all' || teacherWorkspaceHistoryRange === 'custom') return '0000-01-01';
-    if (teacherWorkspaceHistoryRange === 'fy') return (m >= 3 ? y : y-1) + '-04-01';
-    const months = teacherWorkspaceHistoryRange === '6m' ? 6 : 3;
-    const d = new Date(y, m - months + 1, 1);
-    return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-01';
-  })();
-  const historySessions = allSessions.filter(s => s.date >= historyStart &&
-    (teacherWorkspaceHistoryRange !== 'custom' || (!teacherWorkspaceHistoryFrom || s.date >= teacherWorkspaceHistoryFrom) &&
-      (!teacherWorkspaceHistoryTo || s.date <= teacherWorkspaceHistoryTo)));
-  const recordedClassCount = historySessions.reduce((sum,s) => sum + Math.max(1, Number(s.count)||1), 0);
-  const presentCount = historySessions.filter(s => String(s.status||'').toLowerCase() === 'present').reduce((sum,s) => sum + Math.max(1, Number(s.count)||1), 0);
-  const absentCount = historySessions.filter(s => String(s.status||'').toLowerCase() === 'absent').reduce((sum,s) => sum + Math.max(1, Number(s.count)||1), 0);
-  const historyAttendancePct = (presentCount + absentCount) ? Math.round(presentCount / (presentCount + absentCount) * 100) : null;
+  const historySessions = window.libTeacherWorkspaceUtils.filterAttendanceSessions(
+    allSessions, teacherWorkspaceHistoryRange, teacherWorkspaceHistoryFrom, teacherWorkspaceHistoryTo
+  );
+  const historySummary = window.libTeacherWorkspaceUtils.summarizeAttendanceSessions(historySessions);
+  const { recordedClassCount, presentCount, absentCount, attendancePct: historyAttendancePct } = historySummary;
   const remainingHtml = subject ? TYPES.map(ty => {
     const paid = studentPoolSubscribed(student.id, teacher.id, ty);
     const used = studentPoolUsed(student.id, teacher.id, ty);
