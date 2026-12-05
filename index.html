@@ -24010,6 +24010,7 @@ function renderTeacherDashboard(teacher) {
       <button type="button" class="teacher-dashboard-tab ${teacherDashboardActiveTab==='demos'?'active':''}" aria-pressed="${teacherDashboardActiveTab==='demos'}" onclick="setTeacherDashboardTab('demos')">🎯 My Demos</button>
       <button type="button" class="teacher-dashboard-tab ${teacherDashboardActiveTab==='performance'?'active':''}" aria-pressed="${teacherDashboardActiveTab==='performance'}" onclick="setTeacherDashboardTab('performance')">💰 My Performance</button>
       <button type="button" class="teacher-dashboard-tab ${teacherDashboardActiveTab==='support'?'active':''}" aria-pressed="${teacherDashboardActiveTab==='support'}" onclick="setTeacherDashboardTab('support')">✨ AI & Teaching Support</button>
+      <button type="button" class="teacher-dashboard-tab ${teacherDashboardActiveTab==='notes'?'active':''}" aria-pressed="${teacherDashboardActiveTab==='notes'}" onclick="setTeacherDashboardTab('notes')">📝 Student Notes</button>
     </nav>
     <section class="teacher-dashboard-panel" data-dashboard-panel="myday" ${teacherDashboardActiveTab!=='myday'?'hidden':''}>
       ${todayCardHtml}
@@ -24139,41 +24140,42 @@ function renderTeacherDashboard(teacher) {
     ${celebHtml}
     </section>
     <section class="teacher-dashboard-panel" data-dashboard-panel="support" ${teacherDashboardActiveTab!=='support'?'hidden':''}>
-    <section class="card teacher-home-more" aria-label="AI helpers and student notes">
-      <h2>${aiOn() ? '✨ AI helpers and student notes' : '📝 Student notes'}</h2>
-      ${aiOn() ? aiTeacherMonthCardHtml(teacher) : ''}
-    ${(()=>{
-      if (!_myStudents.length) return '';
-      var h='<div class="card">';
-      h+='<h2>📝 Student Notes</h2>';
-      h+='<div class="hint">One note per student — saved to your account and visible to the student in their portal.</div>';
-      // Search box
-      h+='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">';
-      h+='<input type="text" id="teacherNoteSearchBox" autocomplete="off" value="'+esc(teacherNoteSearchTerm)+'" placeholder="Search by name, ID, parent, or mobile…" oninput="filterTeacherNotePicker()" style="flex:1;min-width:160px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px">';
-      if (teacherNoteSearchTerm) { h+='<button class="btn-small" onclick="teacherNoteSearchTerm=\'\';teacherNotePickId=\'\';render()">✕ Clear</button>'; }
-      h+='</div>';
-      // Select (populated by filterTeacherNotePicker on input; pre-populated here for initial render)
-      var noteSelectOpts = '<option value="">Choose a student…</option>';
-      byName(_teacherNoteStudentPool.filter(function(s){ return !s.archived && studentMatchesSearch(s, teacherNoteSearchTerm); })).forEach(function(s){
-        var hasNote = teacherNotes.some(function(n){ return n.teacherId===teacher.id && n.studentId===s.id && n.note; });
-        noteSelectOpts += '<option value="'+s.id+'"'+(teacherNotePickId===s.id?' selected':'')+'>'+esc(studentLabel(s))+(hasNote?' ✎':'')+'</option>';
-      });
-      byName(_teacherNoteStudentPool.filter(function(s){ return s.archived && studentMatchesSearch(s, teacherNoteSearchTerm) && teacherNotes.some(function(n){ return n.teacherId===teacher.id && n.studentId===s.id && n.note; }); })).forEach(function(s){
-        noteSelectOpts += '<option value="'+s.id+'"'+(teacherNotePickId===s.id?' selected':'')+'>'+esc(studentLabel(s))+' (archived) ✎</option>';
-      });
-      h+='<div style="margin-bottom:10px"><select id="teacherNotePickerSelect" data-teacher-id="'+teacher.id+'" onchange="teacherNotePickId=this.value;render()" style="width:100%;padding:6px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px">'+noteSelectOpts+'</select></div>';
-      if (teacherNotePickId) {
-        var curNote=getTeacherNote(teacher.id,teacherNotePickId);
-        var stObj=_myStudents.find(function(s){ return s.id===teacherNotePickId; });
-        h+='<div style="font-size:13px;font-weight:600;margin-bottom:4px">'+(stObj?esc(stObj.name):'Student')+'\'s note:</div>';
-        h+='<textarea id="teacherNoteArea" rows="3" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;resize:vertical" placeholder="Write a note for this student — visible to them in their portal…" onblur="saveTeacherNote(\''+teacher.id+'\',\''+teacherNotePickId+'\',this.value)">'+esc(curNote)+'</textarea>';
-        h+='<div style="font-size:11px;color:var(--muted);margin-top:3px">Saved to your account. The student can read this note in their portal.</div>';
-      }
-      h+='</div>';
-      return h;
-    })()}
-    ${teacherPrivateNoteCardHtml(teacher)}
-    </section>    </section>
+      <section class="card teacher-home-more" aria-label="AI and teaching support">
+        <h2>✨ AI & Teaching Support</h2>
+        ${aiOn() ? aiTeacherMonthCardHtml(teacher) : '<div class="hint">AI teaching support is currently unavailable.</div>'}
+      </section>
+    </section>
+    <section class="teacher-dashboard-panel" data-dashboard-panel="notes" ${teacherDashboardActiveTab!=='notes'?'hidden':''}>
+      ${(()=>{
+        if (!_myStudents.length) return '';
+        var h='<div class="card">';
+        h+='<h2>📝 Student Notes</h2>';
+        h+='<div class="hint">One note per student — saved to your account and visible to the student in their portal.</div>';
+        h+='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">';
+        h+='<input type="text" id="teacherNoteSearchBox" autocomplete="off" value="'+esc(teacherNoteSearchTerm)+'" placeholder="Search by name, ID, parent, or mobile…" oninput="filterTeacherNotePicker()" style="flex:1;min-width:160px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px">';
+        if (teacherNoteSearchTerm) { h+='<button class="btn-small" onclick="teacherNoteSearchTerm=\'\';teacherNotePickId=\'\';render()">✕ Clear</button>'; }
+        h+='</div>';
+        var noteSelectOpts = '<option value="">Choose a student…</option>';
+        byName(_teacherNoteStudentPool.filter(function(s){ return !s.archived && studentMatchesSearch(s, teacherNoteSearchTerm); })).forEach(function(s){
+          var hasNote = teacherNotes.some(function(n){ return n.teacherId===teacher.id && n.studentId===s.id && n.note; });
+          noteSelectOpts += '<option value="'+s.id+'"'+(teacherNotePickId===s.id?' selected':'')+'>'+esc(studentLabel(s))+(hasNote?' ✎':'')+'</option>';
+        });
+        byName(_teacherNoteStudentPool.filter(function(s){ return s.archived && studentMatchesSearch(s, teacherNoteSearchTerm) && teacherNotes.some(function(n){ return n.teacherId===teacher.id && n.studentId===s.id && n.note; }); })).forEach(function(s){
+          noteSelectOpts += '<option value="'+s.id+'"'+(teacherNotePickId===s.id?' selected':'')+'>'+esc(studentLabel(s))+' (archived) ✎</option>';
+        });
+        h+='<div style="margin-bottom:10px"><select id="teacherNotePickerSelect" data-teacher-id="'+teacher.id+'" onchange="teacherNotePickId=this.value;render()" style="width:100%;padding:6px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px">'+noteSelectOpts+'</select></div>';
+        if (teacherNotePickId) {
+          var curNote=getTeacherNote(teacher.id,teacherNotePickId);
+          var stObj=_myStudents.find(function(s){ return s.id===teacherNotePickId; });
+          h+='<div style="font-size:13px;font-weight:600;margin-bottom:4px">'+(stObj?esc(stObj.name):'Student')+'\'s note:</div>';
+          h+='<textarea id="teacherNoteArea" rows="3" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;resize:vertical" placeholder="Write a note for this student — visible to them in their portal…" onblur="saveTeacherNote(\''+teacher.id+'\',\''+teacherNotePickId+'\',this.value)">'+esc(curNote)+'</textarea>';
+          h+='<div style="font-size:11px;color:var(--muted);margin-top:3px">Saved to your account. The student can read this note in their portal.</div>';
+        }
+        h+='</div>';
+        return h;
+      })()}
+      ${teacherPrivateNoteCardHtml(teacher)}
+    </section>
     `;
 }
 async function revealEarnings() {
