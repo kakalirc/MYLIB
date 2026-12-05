@@ -48,6 +48,7 @@ const rangeTests = [
   [lastSix.length === 4 && lastSix[0].date === '2026-09-04', 'Last 6 months uses a rolling inclusive date boundary'],
   [fy.length === 4, 'Financial year starts on 1 April'],
   [custom.length === 2, 'Custom date boundaries are inclusive'],
+  [workspaceUtils.filterAttendanceSessions(dateRows, 'custom', '2026-10-01', '2026-12-10', fixedNow).length === 2, 'Custom ranges cannot include future-dated sessions'],
   [workspaceUtils.filterAttendanceSessions(dateRows, 'all', '', '', fixedNow).length === 4, 'All available history excludes future-dated records'],
   [summary.recordedClassCount === 3 && summary.presentCount === 2 && summary.absentCount === 1 && summary.attendancePct === 67,
     'Attendance summary weights multi-class attendance rows correctly'],
