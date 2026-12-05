@@ -10,17 +10,19 @@ def guide():
 
     g.add('whatsnew', 'Start here', 'What’s new in this edition', 'The biggest additions since the last guide.', g2(
         box('Pending Action Items', 'One list of everything waiting for you, with a count on the menu and a gold strip on your Dashboard.'),
+        box('Teacher Home & navigation', 'A redesigned dashboard with quick actions, a live day summary and searchable navigation. A daily welcome appears on the first sign-in each day.'),
         box('Student Workspace', 'A student-and-subject view of class balance, upcoming classes, attendance history, study plans and homework.'),
         box('Class Frequency', 'Set how many classes each student has on each weekday. The office uses it for fees and the schedule.'),
     ) + g2(
         box('Mark demos done', 'After a demo, press <b>✓ Mark done</b> and add a line on how it went.'),
         box('Class timings to correct', 'Classes at 00:00, 01:00 or 02:00 are placeholders: put in the real time.'),
     ) + note('Where to find it', 'Pending Action Items is at the top of the menu, under Dashboard, with Star Teacher below it when it is on. Class Frequency is in the Teaching group. '
+             'Use the searchable left menu on desktop or the Menu button and bottom navigation on mobile. The first sign-in each day shows a welcome card with today’s classes and pending homework.',
              'Tap <b>?</b> next to a heading in the app for quick help on that screen.', 'tip'), new=True)
 
     g.add('portal', 'Overview', 'Your portal', 'Your available tabs depend on the access the admin has enabled for your account. Your student and class information is limited to your own teaching assignments.', table(
         ['Tab', 'What you do there'], [
-            ['Dashboard', 'Today’s classes, earnings, alerts and AI tools'],
+            ['Dashboard', 'Daily welcome, today’s classes, quick actions, earnings, alerts and AI tools'],
             ['Pending Action Items', 'Everything waiting for you, one tap to each'],
             ['Class Schedule', 'Create, run and export your timetable'],
             ['My Students Class Frequency / Class Frequency Setup', 'Review or update each student’s weekly classes per subject'],
