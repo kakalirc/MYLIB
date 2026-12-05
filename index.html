@@ -20947,7 +20947,7 @@ function renderTeacherStudentWorkspace(teacher) {
         ${student.mobileNumber?'<b>Contact:</b> '+esc(student.mobileNumber):''}
       </div>
       ${remainingHtml ? `<div style="margin-top:8px"><b style="font-size:12px">Class balance</b><div>${remainingHtml}</div></div>` : ''}
-      ${subject ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><b style="font-size:12px">Weekly class frequency · ${frequencyLoadError ? 'Unavailable' : frequencyRow ? frequencyCountTotal(frequencyRow) + ' classes/week' : 'Not configured'}</b><div class="hint" style="margin-top:4px">${frequencyLoadError ? esc(frequencyLoadError) : frequencyHtml ? esc(frequencyHtml) : 'No weekly frequency is saved for this student and subject.'}</div><button class="btn-small" style="margin-top:6px" onclick="teacherWorkspaceGo('frequency')">Review weekly frequency</button></div>` : ''}
+      ${subject ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><b style="font-size:12px">Weekly class frequency · ${frequencyLoadError ? 'Unavailable' : frequencyRow ? frequencyCountTotal(frequencyRow) + ' classes/week' : 'Not configured'}</b><div class="hint" style="margin-top:4px">${frequencyLoadError ? esc(frequencyLoadError) : frequencyHtml ? esc(frequencyHtml) : 'No weekly frequency is saved for this student and subject.'}</div><button class="btn-small btn-primary" style="margin-top:6px" onclick="openScheduleSetupSchedule('${student.id}','${subject.id}','all')">Set up frequency &amp; timings</button></div>` : ''}
     </div>
     ${subject ? `
     ${actionCard}
@@ -22153,7 +22153,7 @@ function groupScheduleBySlot(list) {
   return groups;
 }
 const WEEKDAY_LABELS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-let weeklyPatternDraft = { studentId: 'all', subjectId: 'all', classType: 'all', startDate: todayStr, days: [] };
+let weeklyPatternDraft = { studentId: 'all', subjectId: 'all', classType: 'all', startDate: todayStr, frequencyCounts: null, days: [] };
 let weeklyPatternMsg = '';
 let weeklyPatternPreview = null;
 let weeklyGeneratedView = null;
@@ -22176,47 +22176,43 @@ let weeklyPatternTeacherId = '';
 let weeklyPatternAdminFreqLoaded = false;
 function weeklyPatternLoadDaysFromFrequency() {
   weeklyPatternDraft.days = [];
-  if (weeklyPatternDraft.studentId !== 'all' && weeklyPatternDraft.subjectId !== 'all' && weeklyPatternDraft.classType !== 'all') {
-    const fr = frequencyRowFor(weeklyPatternDraft.studentId, weeklyPatternDraft.subjectId);
-    if (fr) {
-      const savedByType = fr.weekly_times && typeof fr.weekly_times === 'object' ? fr.weekly_times : {};
-      const savedDays = Array.isArray(savedByType[weeklyPatternDraft.classType]) ? savedByType[weeklyPatternDraft.classType] : [];
-      const savedMap = new Map();
-      savedDays.forEach(item => {
-        const key = String(item.weekday) + ':' + (Number(item.occurrence) || 1);
-        savedMap.set(key, String(item.time || '').slice(0,5));
-      });
-      weeklyPatternDraft.days = FREQUENCY_DAYS.flatMap(([key],i) => {
-        const weekday = [1,2,3,4,5,6,0][i];
-        const count = Math.max(0, Number(fr[key]) || 0);
-        return Array.from({length:count},(_,n)=>({
-          weekday:String(weekday),
-          occurrence:n+1,
-          time:savedMap.get(String(weekday)+':'+(n+1)) || ''
-        }));
-      });
-    }
-  }
+  if (weeklyPatternDraft.studentId === 'all' || weeklyPatternDraft.subjectId === 'all' || weeklyPatternDraft.classType === 'all') return;
+  const fr = frequencyRowFor(weeklyPatternDraft.studentId, weeklyPatternDraft.subjectId);
+  const counts = weeklyPatternDraft.frequencyCounts || Object.fromEntries(FREQUENCY_DAYS.map(([key]) => [key, fr ? Math.max(0, Number(fr[key]) || 0) : 0]));
+  weeklyPatternDraft.frequencyCounts = { ...counts };
+  const savedByType = fr && fr.weekly_times && typeof fr.weekly_times === 'object' ? fr.weekly_times : {};
+  const savedDays = Array.isArray(savedByType[weeklyPatternDraft.classType]) ? savedByType[weeklyPatternDraft.classType] : [];
+  const savedMap = new Map();
+  savedDays.forEach(item => savedMap.set(String(item.weekday) + ':' + (Number(item.occurrence) || 1), String(item.time || '').slice(0,5)));
+  weeklyPatternDraft.days = FREQUENCY_DAYS.flatMap(([key],i) => {
+    const weekday = [1,2,3,4,5,6,0][i];
+    const count = Math.max(0, Number(counts[key]) || 0);
+    return Array.from({length:count},(_,n)=>({weekday:String(weekday),occurrence:n+1,time:savedMap.get(String(weekday)+':'+(n+1)) || ''}));
+  });
 }
 async function saveWeeklyPatternPreferences() {
   const d = weeklyPatternDraft;
   if (d.studentId === 'all' || d.subjectId === 'all' || d.classType === 'all') return { skipped:true };
-  const fr = frequencyRowFor(d.studentId,d.subjectId);
-  if (!fr) throw new Error('Saved Class Frequency was not found. The weekly timings cannot be saved without its frequency record.');
-  const current = fr.weekly_times && typeof fr.weekly_times === 'object' ? fr.weekly_times : {};
+  const existing = frequencyRowFor(d.studentId,d.subjectId);
+  const current = existing && existing.weekly_times && typeof existing.weekly_times === 'object' ? existing.weekly_times : {};
+  const counts = d.frequencyCounts || Object.fromEntries(FREQUENCY_DAYS.map(([key]) => [key, existing ? Number(existing[key]) || 0 : 0]));
   const savedDays = d.days.map((item,i)=>({weekday:String(item.weekday),occurrence:Number(item.occurrence)||d.days.slice(0,i+1).filter(x=>x.weekday===item.weekday).length,time:String(item.time||'').slice(0,5)}));
   const weekly_times = {...current,[d.classType]:savedDays};
-  const {error}=await sb.from('student_subject_frequency').update({weekly_times,updated_at:new Date().toISOString()}).eq('student_id',d.studentId).eq('subject_id',d.subjectId);
+  const payload = {
+    student_id:d.studentId, subject_id:d.subjectId,
+    ...Object.fromEntries(FREQUENCY_DAYS.map(([key]) => [key, Math.max(0, Number(counts[key]) || 0)])),
+    weekly_times, updated_at:new Date().toISOString()
+  };
+  const {error}=await sb.from('student_subject_frequency').upsert(payload,{onConflict:'student_id,subject_id'});
   if(error) throw error;
-  fr.weekly_times = weekly_times;
-  return {saved:true};
+  await loadClassFrequencyRows();
+  return {saved:true,created:!existing};
 }
 
 function weeklyPatternSet(field, val) {
+  const previousStudent=weeklyPatternDraft.studentId, previousSubject=weeklyPatternDraft.subjectId;
   weeklyPatternDraft[field] = val;
-  weeklyPatternPreview = null;
-  weeklyGeneratedView = null;
-  weeklyPatternMsg = '';
+  weeklyPatternPreview = null; weeklyGeneratedView = null; weeklyPatternMsg = '';
   if (field === 'studentId') {
     const subjects = val === 'all' ? [] : uniqueSubjectsForStudentAndTeacher(val, weeklyPatternTeacherId || currentLinkedId);
     weeklyPatternDraft.subjectId = subjects.length === 1 ? subjects[0].id : 'all';
@@ -22227,10 +22223,28 @@ function weeklyPatternSet(field, val) {
     const types = scheduleTypeOptionsFor(weeklyPatternDraft.studentId, weeklyPatternDraft.subjectId);
     if (types.length === 1) weeklyPatternDraft.classType = types[0];
   }
+  if (field === 'studentId' || field === 'subjectId' || previousStudent!==weeklyPatternDraft.studentId || previousSubject!==weeklyPatternDraft.subjectId) {
+    const fr=frequencyRowFor(weeklyPatternDraft.studentId,weeklyPatternDraft.subjectId);
+    weeklyPatternDraft.frequencyCounts=fr?Object.fromEntries(FREQUENCY_DAYS.map(([key])=>[key,Math.max(0,Number(fr[key])||0)])):Object.fromEntries(FREQUENCY_DAYS.map(([key])=>[key,0]));
+  }
   weeklyPatternLoadDaysFromFrequency();
   render();
 }
-function weeklyPatternTimeSet(idx, value) { if (weeklyPatternDraft.days[idx]) weeklyPatternDraft.days[idx].time = value; weeklyPatternPreview = null; }
+function weeklyPatternSetFrequency(key,value) {
+  const count=Number(value);
+  if(!Number.isInteger(count)||count<0){weeklyPatternMsg='Enter a whole number of classes (zero or more).';render();return;}
+  const previousTimes=new Map(weeklyPatternDraft.days.map(item=>[String(item.weekday)+':'+(Number(item.occurrence)||1),item.time||'']));
+  weeklyPatternDraft.frequencyCounts={...(weeklyPatternDraft.frequencyCounts||{}),[key]:count};
+  weeklyPatternDraft.days=FREQUENCY_DAYS.flatMap(([dayKey],i)=>{
+    const weekday=[1,2,3,4,5,6,0][i],n=Math.max(0,Number(weeklyPatternDraft.frequencyCounts[dayKey])||0);
+    return Array.from({length:n},(_,j)=>({weekday:String(weekday),occurrence:j+1,time:previousTimes.get(String(weekday)+':'+(j+1))||''}));
+  });
+  weeklyPatternPreview=null;weeklyGeneratedView=null;weeklyPatternMsg='';render();
+}
+function weeklyPatternTimeSet(idx,value) {
+  if(weeklyPatternDraft.days[idx]) weeklyPatternDraft.days[idx].time=value;
+  weeklyPatternPreview=null;weeklyPatternMsg='';
+}
 function weeklyPatternTargetsForTeacher(teacherId) {
   const d=weeklyPatternDraft;
   const pairs=frequencyEligiblePairs(teacherId).filter(pair =>
@@ -22239,12 +22253,11 @@ function weeklyPatternTargetsForTeacher(teacherId) {
   );
   const targets=[];
   pairs.forEach(pair=>{
-    const fr=frequencyRowFor(pair.student.id,pair.subject.id);
+    const saved=frequencyRowFor(pair.student.id,pair.subject.id);
+    const isExplicit=pair.student.id===d.studentId&&pair.subject.id===d.subjectId&&d.classType!=='all';
+    const fr=saved||(isExplicit&&d.frequencyCounts?{...d.frequencyCounts,weekly_times:{}}:null);
     if(!fr||frequencyCountTotal(fr)<=0) return;
-    const types=TYPES.filter(type =>
-      (d.classType==='all'||type===d.classType) &&
-      studentSubscribed(pair.student.id,pair.subject.id,type)>0
-    );
+    const types=TYPES.filter(type=>(d.classType==='all'||type===d.classType)&&studentSubscribed(pair.student.id,pair.subject.id,type)>0);
     types.forEach(type=>targets.push({studentId:pair.student.id,studentName:pair.student.name,subjectId:pair.subject.id,subjectName:pair.subject.name,classType:type,teacherId,frequency:fr,weeklyTotal:frequencyCountTotal(fr)}));
   });
   return targets;
@@ -22285,7 +22298,8 @@ async function submitWeeklyPattern(teacherId) {
   const targets=weeklyPatternTargetsForTeacher(teacherId);
   if(!targets.length){weeklyPatternMsg='No matching student/subject/class-type combinations with a saved Class Frequency and subscription were found. Check the filters and Class Frequency setup.';render();return;}
   const isSingleExplicit=studentId!=='all'&&subjectId!=='all'&&classType!=='all'&&targets.length===1;
-  if(isSingleExplicit&&!weeklyPatternDraft.days.length){weeklyPatternMsg='The selected student and subject have no usable Class Frequency. Set a valid Class Frequency first.';render();return;}
+  if(isSingleExplicit&&!weeklyPatternDraft.days.length){weeklyPatternMsg='Set at least one class per week before generating a schedule.';render();return;}
+  if(isSingleExplicit&&weeklyPatternDraft.days.some(d=>!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(String(d.time||'')))){weeklyPatternMsg='Enter a valid time for every weekly class before previewing the schedule.';render();return;}
   let previewTargets=[];
   try {
     for(const target of targets){
@@ -22400,8 +22414,13 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
         </select></label>
         <label>Start date <input type="date" min="${todayStr}" value="${weeklyPatternDraft.startDate}" onchange="weeklyPatternSet('startDate', this.value)"></label>
       </div>
-      <div class="hint">Select a student to load the saved subject and class type where there is only one choice. The saved Class Frequency and previously saved weekly timings are loaded automatically. Confirming saves the days and timings as the recurring pattern; future Pending classes from the start date are replaced, while completed and past classes are preserved. Each class is 60 minutes.</div>
-      ${weeklyPatternDraft.studentId!=='all' && weeklyPatternDraft.subjectId!=='all' && weeklyPatternDraft.classType!=='all' ? (weeklyPatternDraft.days.length ? weeklyPatternDraft.days.map((d,i)=>`<div class="row-form"><label>${WEEKDAY_LABELS[Number(d.weekday)]} · occurrence ${weeklyPatternDraft.days.slice(0,i+1).filter(x=>x.weekday===d.weekday).length}<input type="time" value="${d.time}" placeholder="Optional" onchange="weeklyPatternTimeSet(${i},this.value)"></label></div>`).join('') : '<div class="hint" style="color:var(--brick)">No usable Class Frequency found. Set or correct the frequency first.</div>') : '<div class="hint">Bulk setup uses each matching student/subject frequency. Narrow all three filters to one combination to enter individual class times.</div>'}
+      <div class="hint">For one student, configure frequency and class timings together. Choose the weekly number of classes for each weekday, enter a time for every occurrence, preview the timetable and confirm. Bulk generation continues to use each student's saved pattern. Each class is 60 minutes.</div>
+      ${weeklyPatternDraft.studentId!=='all' && weeklyPatternDraft.subjectId!=='all' && weeklyPatternDraft.classType!=='all' ? `
+        <h3 style="margin:12px 0 6px">1. Weekly frequency</h3>
+        <div class="table-scroll"><table><tr><th>Weekday</th><th>Classes per week</th></tr>${FREQUENCY_DAYS.map(([key,label])=>`<tr><td>${label}</td><td><input type="number" min="0" step="1" value="${Number((weeklyPatternDraft.frequencyCounts||{})[key])||0}" style="width:100px" onchange="weeklyPatternSetFrequency('${key}',this.value)"></td></tr>`).join('')}</table></div>
+        <h3 style="margin:14px 0 6px">2. Class timings</h3>
+        ${weeklyPatternDraft.days.length ? weeklyPatternDraft.days.map((d,i)=>`<div class="row-form"><label>${WEEKDAY_LABELS[Number(d.weekday)]} · occurrence ${d.occurrence}<input type="time" value="${d.time}" required onchange="weeklyPatternTimeSet(${i},this.value)"></label></div>`).join('') : '<div class="hint" style="color:var(--brick)">Set at least one weekday count above to add class time fields.</div>'}
+      ` : '<div class="hint">Select one student, subject and class type to edit the weekly frequency and timings together. Bulk setup continues to use saved patterns.</div>'}
       ${weeklyPatternPreview ? `<div class="hint" style="border:1px solid var(--gold-dark);padding:10px;margin:8px 0"><b>Schedule preview</b><div>${weeklyPatternPreview.targets.length} combinations · ${weeklyPatternPreview.targets.reduce((sum,t)=>sum+t.pattern.length,0)} dated occurrences</div><div class="table-scroll"><table><tr><th>Student</th><th>Subject</th><th>Type</th><th>Date</th><th>Weekday</th><th>Time</th></tr>${weeklyPatternPreview.targets.slice(0,30).flatMap(t=>t.pattern.slice(0,14).map(c=>`<tr><td>${studentMaintenanceLink(t.studentId, t.studentName)}</td><td>${esc(t.subjectName)}</td><td>${esc(t.classType)}</td><td>${esc(c.date)}</td><td>${esc(WEEKDAY_LABELS[new Date(c.date+'T00:00:00').getDay()])}</td><td>${esc(c.time)}</td></tr>`)).join('')}</table></div>${weeklyPatternPreview.targets.length>30?`<div>Showing first 30 combinations.</div>`:''}<div>The recurring weekday and time pattern is saved independently, so it will load again even if generated Pending classes are cleared. Future Pending classes from the selected start date are replaced; completed and past classes are preserved.</div></div>` : ''}
       <div class="row-form">
         <button class="btn-primary" onclick="submitWeeklyPattern('${teacher.id}')" ${submittingWeeklyPattern?'disabled':''}>${submittingWeeklyPattern?'Generating…':(weeklyPatternPreview?'Confirm & Generate':'Preview Schedule')}</button>
@@ -22854,16 +22873,16 @@ function openScheduleSetupFrequency(studentId, subjectId) {
   render();
 }
 async function openScheduleSetupSchedule(studentId, subjectId, classType) {
-  weeklyPatternMsg = 'Loading saved Class Frequency…';
+  weeklyPatternMsg = 'Loading student schedule details…';
   weeklyGeneratedView = null;
-  weeklyPatternDraft = { studentId: studentId, subjectId: subjectId, classType: classType, startDate: todayStr, days: [] };
+  weeklyPatternDraft = { studentId, subjectId, classType:classType||'all', startDate:todayStr, frequencyCounts:null, days:[] };
   weeklyPatternPreview=null;
-  teacherPortalTab = 'schedule';
-  teacherMobileTabMenuOpen = false;
-  render();
+  teacherPortalTab = 'schedule'; teacherMobileTabMenuOpen = false; render();
   await Promise.all([loadClassFrequencyRows(), loadScheduledClasses()]);
+  const saved=frequencyRowFor(studentId,subjectId);
+  weeklyPatternDraft.frequencyCounts=Object.fromEntries(FREQUENCY_DAYS.map(([key])=>[key,saved?Math.max(0,Number(saved[key])||0):0]));
   weeklyPatternLoadDaysFromFrequency();
-  weeklyPatternMsg = frequencyLoadError ? 'Could not load the saved Class Frequency. Refresh and try again.' : '';
+  weeklyPatternMsg = frequencyLoadError ? 'Could not load the saved Class Frequency. Refresh and try again.' : (!saved ? 'No weekly frequency is configured yet. Set weekday counts and class times below; they will be saved together.' : '');
   render();
 }
 
