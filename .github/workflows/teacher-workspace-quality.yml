@@ -6,6 +6,7 @@ on:
       - "index.html"
       - "teacher-workspace-utils.js"
       - "help-search.js"
+      - "teacher-login-redesign.js"
       - "guides-src/teacher.py"
       - "scripts/check-inline-js.mjs"
       - "scripts/check-teacher-workspace.mjs"
@@ -38,6 +39,8 @@ jobs:
         run: node --check help-search.js
       - name: Check Teacher Workspace utility JavaScript
         run: node --check teacher-workspace-utils.js
+      - name: Check complete Teacher Login redesign JavaScript
+        run: node --check teacher-login-redesign.js
       - name: Check teacher feature preservation
         run: node scripts/check-teacher-workspace.mjs
       - name: Check Teacher Guide source
