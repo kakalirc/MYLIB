@@ -22966,8 +22966,13 @@ function teacherPendingItems(teacher) {
   const homework = homeworkData.filter(h => h.teacherId === tid && h.status === 'submitted').sort((a, b) => String(a.submittedAt || '').localeCompare(String(b.submittedAt || '')));
   const papers = teacherQbAccess && teacherPendingExtra.teacherId === tid ? teacherPendingExtra.papersToReview : [];
   const activeStudents = studentsForTeacher(tid).filter(s => !s.archived);
-  const withPlan = new Set((data.studyPlans || []).filter(p => p.teacherId === tid).map(p => p.studentId));
-  const noPlan = byName(activeStudents.filter(s => !withPlan.has(s.id)));
+  const noPlan = activeStudents.flatMap(student => subjectsForStudentAndTeacher(student.id, tid)
+    .filter(subject => {
+      const plan = (data.studyPlans || []).find(p => p.studentId === student.id && p.subjectId === subject.id);
+      return !plan || !Array.isArray(plan.items) || !plan.items.some(item => String(item.topic || '').trim());
+    })
+    .map(subject => ({ ...student, studentId: student.id, subjectId: subject.id, subjectName: subject.name })))
+    .sort((a, b) => studentLabel(a).localeCompare(studentLabel(b)) || String(a.subjectName).localeCompare(String(b.subjectName)));
   const chats = chatTotalUnread();
   const notifs = unreadNotificationCount();
   const announcements = unreadAnnouncementCount();
@@ -23000,7 +23005,7 @@ function teacherPendingItems(teacher) {
     ['pendDemos', demos.length, 'demo' + (demos.length === 1 ? '' : 's') + ' to mark done'],
     ['pendHomework', homework.length, 'homework to review'],
     ['pendPapers', papers.length, 'practice paper' + (papers.length === 1 ? '' : 's') + ' to review'],
-    ['pendNoPlan', noPlan.length, 'student' + (noPlan.length === 1 ? '' : 's') + ' without a study plan'],
+    ['pendNoPlan', noPlan.length, 'student–subject pair' + (noPlan.length === 1 ? '' : 's') + ' without a study plan'],
     ['pendChats', chats, 'unread chat' + (chats === 1 ? '' : 's')],
     ['pendNotifs', notifs, 'unread notification' + (notifs === 1 ? '' : 's')],
     ['pendAnnouncements', announcements, 'unread announcement' + (announcements === 1 ? '' : 's')],
@@ -23016,6 +23021,17 @@ function teacherPendingLateHomework() { setTeacherPortalTab('homework'); hwFilte
 function teacherPendingPapers() {
   setTeacherPortalTab('questionbank');
   qbSubTab = 'papers'; qbPaperView = 'list'; qbPaperId = null; qbReviewId = null; render();
+}
+function teacherPendingStudyPlan(studentId, subjectId) {
+  studyPlanViewMode = 'edit';
+  studyPlanTeacherStudentId = studentId;
+  studyPlanTeacherSubjectId = subjectId;
+  studyPlanMsg = '';
+  studyPlanSelectedItems.clear();
+  const existing = data.studyPlans.find(p => p.studentId === studentId && p.subjectId === subjectId);
+  studyPlanDraftItems = existing ? JSON.parse(JSON.stringify(existing.items || [])) : [];
+  setTeacherPortalTab('studyplans');
+  render();
 }
 function teacherPendingPrep(subjectId, studentId) {
   setTeacherPortalTab('research');
@@ -23035,7 +23051,7 @@ function teacherPendingBannerHtml(p) {
     pendDemos: 'Demo outcomes need updating',
     pendHomework: 'Homework waiting for review',
     pendPapers: 'Practice papers waiting for review',
-    pendNoPlan: 'Students need study plans',
+    pendNoPlan: 'Student–subject pairs need Study Plans',
     pendChats: 'Unread chats need a response',
     pendNotifs: 'Unread notifications',
     pendAnnouncements: 'Unread announcements',
@@ -23328,7 +23344,7 @@ function starEarnNow(teacher) {
     pts: p.homework.reduce((a, h) => a + 1 + (h.submittedAt && now - new Date(h.submittedAt) <= 48 * 3600000 ? 3 : 0), 0), go: 'teacherPendingHomework()' });
   if (p.papers.length) tips.push({ text: p.papers.length + ' practice paper' + (p.papers.length === 1 ? '' : 's') + ' waiting for review', pts: p.papers.length * 3, go: 'teacherPendingPapers()' });
   if (p.demos.length) tips.push({ text: p.demos.length + ' demo' + (p.demos.length === 1 ? '' : 's') + ' to mark done', pts: p.demos.length * 2, go: "setTeacherPortalTab('pendingactions')" });
-  if (p.noPlan.length) tips.push({ text: p.noPlan.slice(0, 3).map(s => s.name).join(', ') + (p.noPlan.length > 3 ? ' and ' + (p.noPlan.length - 3) + ' more' : '') + (p.noPlan.length === 1 ? ' has' : ' have') + ' no study plan',
+  if (p.noPlan.length) tips.push({ text: p.noPlan.slice(0, 3).map(s => s.name + ' · ' + s.subjectName).join(', ') + (p.noPlan.length > 3 ? ' and ' + (p.noPlan.length - 3) + ' more' : '') + (p.noPlan.length === 1 ? ' needs' : ' need') + ' a Study Plan',
     hint: 'gets you the Full house badge too', pts: p.noPlan.length * 3 + 10, go: "setTeacherPortalTab('studyplans')" });
   if (p.prep.length) tips.push({ text: 'Lesson prep for ' + p.prep.length + ' class' + (p.prep.length === 1 ? '' : 'es') + ' today or tomorrow', pts: p.prep.length * 2, go: "teacherPendingPrep('" + p.prep[0].subjectId + "','" + p.prep[0].studentId + "')" });
   if (!starSetupMissing) {
@@ -23927,8 +23943,8 @@ function renderTeacherDashboard(teacher) {
     if (p.papers.length) act.push(sec('pendPapers', '🧾 Practice papers to review' + starPill(p.papers.length * 3), p.papers.length, 'Practice papers your students have submitted. Mark the written answers and press Mark reviewed.',
       table(['Student', 'Paper', 'Submitted'], p.papers.map(a => '<tr>' + td(studentMaintenanceLink(a.student_id)) + td(esc(a.title)) + td(a.submitted_at ? esc(dayDate(String(a.submitted_at).slice(0, 10))) : '—') + '</tr>'))
       + '<button class="btn-small btn-primary" style="margin-top:8px" onclick="teacherPendingPapers()">Open Question Bank papers</button>'));
-    if (p.noPlan.length) act.push(sec('pendNoPlan', '🗺️ Students without a study plan' + starPill(p.noPlan.length * 3 + 10), p.noPlan.length, 'Make a study plan for each of your students so they and their parents can follow the work.',
-      '<div style="font-size:13px;margin:6px 0">' + p.noPlan.map(s => esc(studentLabel(s))).join(', ') + '</div><button class="btn-small btn-primary" onclick="setTeacherPortalTab(\'studyplans\')">Open Study Plans</button>'));
+    if (p.noPlan.length) act.push(sec('pendNoPlan', '🗺️ Student–subject pairs without a Study Plan' + starPill(p.noPlan.length * 3 + 10), p.noPlan.length, 'Create a topic roadmap for every subject you teach so students and parents can follow progress.',
+      '<div style="font-size:13px;margin:6px 0">' + p.noPlan.map(s => esc(studentLabel(s)) + ' · ' + esc(s.subjectName)).join('<br>') + '</div><button class="btn-small btn-primary" onclick="teacherPendingStudyPlan(\\'' + p.noPlan[0].studentId + '\\',\\'' + p.noPlan[0].subjectId + '\\')">Open first missing Study Plan</button>'));
     const quick = [];
     if (p.chats) quick.push(['pendChats', '💬 ' + p.chats + ' unread chat' + (p.chats === 1 ? '' : 's'), 'Open chat', 'toggleChatPanel()']);
     if (p.notifs) quick.push(['pendNotifs', '🔔 ' + p.notifs + ' unread notification' + (p.notifs === 1 ? '' : 's'), 'Open notifications', 'window.scrollTo(0,0);toggleNotifPanel()']);
