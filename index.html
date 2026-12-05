@@ -23817,7 +23817,7 @@ function renderTeacherDashboard(teacher) {
         timeCell+='<div class="hint" style="color:'+stateColor+';font-size:11px;margin-top:3px">'+esc(timeState.message)+'</div>';
       }
       var attCell=sc.status==='Done' ? '<span class="tag">✓ Given</span>'
-        : canMarkDone(sc,false) ? '<button class="btn-small btn-primary" onclick="teacherTodayGiveAttendance(\''+sc.id+'\')">✓ Give attendance</button>'
+        : (sc.status === 'Pending' && sc.date <= todayStr && sc.date.slice(0,7) === todayStr.slice(0,7)) ? '<button class="btn-small btn-primary" onclick="teacherTodayGiveAttendance(\''+sc.id+'\')">✓ Give attendance</button>'
         : '<span class="hint">—</span>';
       h+='<tr><td>'+timeCell+'</td><td>'+stName+'</td><td>'+subName+'</td><td>'+(sc.classType||'—')+'</td><td style="color:'+statusColor+'">'+esc(sc.status)+'</td><td>'+attCell+'</td></tr>';
     });
