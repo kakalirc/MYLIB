@@ -20913,7 +20913,16 @@ function renderTeacherStudentWorkspace(teacher) {
   const lessonPrepEnabled = !!(teacherResearchAccess && aiMasterEnabled);
   const activeTab = teacherWorkspaceActiveTab || 'methodology';
   const workspaceTabs = [['methodology','LIB Methodology'],['overview','Overview'],['lifecycle','Student Lifecycle'],['studyplan','Study Plan'],['lessonprep','Lesson Prep'],['schedule','Schedule'],['attendance','Attendance'],['homework','Homework'],['progress','Progress'],['notes','Notes'],['subscription','Subscription']];
-  const tabNavHtml = '<nav aria-label="Student 360 sections" style="display:flex;gap:7px;overflow-x:auto;padding:4px 0 12px;margin:0 0 8px;border-bottom:1px solid var(--line);-webkit-overflow-scrolling:touch">' + workspaceTabs.map(([key,label]) => '<button type="button" class="btn-small '+(activeTab===key?'btn-primary':'')+'" aria-pressed="'+(activeTab===key?'true':'false')+'" onclick="teacherWorkspaceSetTab(\''+key+'\')" style="white-space:nowrap;flex:0 0 auto">'+label+'</button>').join('') + '</nav>';
+  const primaryWorkspaceTabs = workspaceTabs.filter(([key]) => ['methodology','overview','lifecycle','studyplan','lessonprep'].includes(key));
+  const moreWorkspaceTabs = workspaceTabs.filter(([key]) => !['methodology','overview','lifecycle','studyplan','lessonprep'].includes(key));
+  const activeMoreTab = moreWorkspaceTabs.find(([key]) => key === activeTab);
+  const tabButton = ([key,label]) => '<button type="button" class="btn-small '+(activeTab===key?'btn-primary':'')+'" aria-pressed="'+(activeTab===key?'true':'false')+'" onclick="teacherWorkspaceSetTab(\''+key+'\')" style="white-space:nowrap;flex:0 0 auto">'+label+'</button>';
+  const tabNavHtml = '<nav aria-label="Student 360 sections" style="position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;width:100%;box-sizing:border-box;padding:8px 0 10px;margin:0 0 10px;background:var(--card);border-bottom:1px solid var(--line);overflow:visible">' +
+    primaryWorkspaceTabs.map(([key,label]) => '<button type="button" data-tab="'+key+'" class="btn-small '+(activeTab===key?'btn-primary':'')+'" aria-pressed="'+(activeTab===key?'true':'false')+'" onclick="teacherWorkspaceSetTab(this.dataset.tab)" style="white-space:normal;flex:0 1 auto;min-width:0">'+label+'</button>').join('') +
+    '<details style="position:relative;flex:0 0 auto"><summary class="btn-small '+(activeMoreTab?'btn-primary':'')+'" style="list-style:none;cursor:pointer;white-space:nowrap;padding:8px 12px">'+(activeMoreTab?'More · '+activeMoreTab[1]:'More')+' <span aria-hidden="true">▾</span></summary>' +
+    '<div style="position:absolute;right:0;top:calc(100% + 6px);z-index:50;min-width:190px;padding:6px;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);display:grid;gap:4px">' +
+    moreWorkspaceTabs.map(([key,label]) => '<button type="button" data-tab="'+key+'" class="btn-small '+(activeTab===key?'btn-primary':'')+'" aria-pressed="'+(activeTab===key?'true':'false')+'" onclick="teacherWorkspaceSetTab(this.dataset.tab)" style="text-align:left;width:100%">'+label+'</button>').join('') +
+    '</div></details></nav>';
   const methodologyHtml = '<section class="card" aria-label="LIB Teaching Methodology" style="display:'+(activeTab==='methodology'?'block':'none')+'">' +
     '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div style="font-size:26px">📘</div><div><h2 style="margin:0">LIB Teaching Methodology</h2><div class="hint">Understand · Plan · Teach · Practise · Evaluate · Improve</div></div></div>' +
     '<p style="margin:12px 0 14px">At LIB, a class is successful when the student understands the concept and can demonstrate that understanding independently — not merely when a class has been conducted.</p>' +
@@ -20935,7 +20944,7 @@ function renderTeacherStudentWorkspace(teacher) {
   const prepSince = pendingDateOffset(-PENDING_PREP_DAYS);
   const recentBriefs = savedBriefs.filter(n => String(n.created_at || '').slice(0, 10) >= prepSince);
   const lifecycleRows = [
-    ['Student Assigned', 'done', 'Student is assigned to this teacher', "setTeacherPortalTab('students')"],
+    ['Student Assigned', 'done', 'Student is assigned to this teacher', "teacherWorkspaceGo('students')"],
     ['Student 360° – Review', 'review', 'Review profile, subjects, subscription, balance and history', "teacherWorkspaceSetTab('overview')"],
     ['Class Planning & Scheduling', frequencyRow ? 'done' : 'pending', frequencyRow ? frequencyCountTotal(frequencyRow) + ' classes/week configured' : 'Weekly frequency not configured', "teacherWorkspaceGo('schedule')"],
     ['Study Plan', planItems.length ? 'done' : 'pending', !planItems.length ? 'Study Plan required' : planProgress + '% topics complete', "teacherWorkspaceGo('studyplans')"],
@@ -20943,7 +20952,7 @@ function renderTeacherStudentWorkspace(teacher) {
     ['Attendance & Class Records', allSessions.length ? 'done' : 'pending', allSessions.length ? allSessions.length + ' recorded class entries' : 'No attendance records yet', "teacherWorkspaceGo('attendance')"],
     ['Homework & Assessments', awaitingReview || overdueHw ? 'pending' : myHw.length ? 'done' : 'na', myHw.length ? myHw.length + ' assigned · ' + awaitingReview + ' awaiting review · ' + overdueHw + ' overdue' : 'No homework assigned yet', "teacherWorkspaceGo('homework', 'review')"],
     ['Progress Review', 'review', 'Review learning progress and identify gaps', "teacherWorkspaceSetTab('progress')"],
-    ['Notes & Follow-ups', 'review', 'Record observations and parent follow-ups in the existing notes workflow', "teacherDashboardActiveTab='notes';setTeacherPortalTab('dashboard')"],
+    ['Notes & Follow-ups', 'review', 'Record observations and parent follow-ups in the existing notes workflow', "teacherWorkspaceGo('notes')"],
     ['Ongoing Student Management', 'review', 'Review class balance, renewals and student history', "teacherWorkspaceSetTab('subscription')"]
   ];
   const lifecycleHtml = `<section class="card"><h3 style="margin:0 0 8px">Student Lifecycle – Teacher Workflow</h3><div class="hint" style="margin-bottom:12px">Follow the agreed ten-stage workflow. Statuses are derived from available records; stages marked Review are teacher checkpoints, not automatically completed actions.</div>${lifecycleRows.map(([label,state,status,action],i)=>`<div style="display:flex;align-items:center;gap:9px;padding:10px 0;border-top:1px solid var(--line)"><span style="width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:var(--soft);font-size:12px;font-weight:700">${i+1}</span><div style="flex:1;min-width:0"><b style="font-size:13px">${label}</b><div class="hint" style="font-size:12px;margin-top:2px">${status}</div></div><span class="tag">${state==='done'?'Completed':state==='pending'?'Action required':state==='na'?'Not applicable':'Review'}</span><button class="btn-small" onclick="${action}">Open</button></div>`).join('')}</section>`;
@@ -20975,19 +20984,23 @@ function renderTeacherStudentWorkspace(teacher) {
         <h2 style="margin:0;flex:1">👩‍🎓 Student Workspace ${helpBtn('studentworkspace')}</h2>
         <button class="btn-small" onclick="setTeacherPortalTab('students')">My Students list</button>
       </div>
-      <div class="row-form" style="margin-top:12px">
-        <label>Student</label><select onchange="teacherWorkspaceStudentId=this.value;teacherWorkspaceSubjectId='';render()">${studentOptions}</select>
+      <div style="display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-top:10px">
+        <label style="display:flex;flex:2 1 300px;min-width:240px;align-items:center;gap:8px;font-size:13px">Student
+          <select aria-label="Select student" onchange="teacherWorkspaceStudentId=this.value;teacherWorkspaceSubjectId='';render()" style="flex:1;min-width:0;margin:0">${studentOptions}</select>
+        </label>
+        <label style="display:flex;flex:1 1 180px;min-width:160px;align-items:center;gap:8px;font-size:13px">Subject
+          <select aria-label="Select subject" onchange="teacherWorkspaceSubjectId=this.value;render()" ${!mySubjects.length?'disabled':''} style="flex:1;min-width:0;margin:0"><option value="">Select subject…</option>${subjOptions}</select>
+        </label>
+        <div style="display:flex;align-items:center;gap:7px;flex:0 1 auto;min-height:38px">
+          <span class="hint" style="white-space:nowrap">${[gradeName,boardName].filter(Boolean).map(esc).join(' · ') || 'Student details'}</span>
+          ${remainingHtml ? '<span class="tag" title="Shared Group and Shared Individual class balances">Balance '+TYPES.reduce((total,ty)=>total+studentPoolSubscribed(student.id,teacher.id,ty)-studentPoolUsed(student.id,teacher.id,ty),0)+' left</span>' : ''}
+        </div>
       </div>
-      <div class="row-form">
-        <label>Subject</label><select onchange="teacherWorkspaceSubjectId=this.value;render()" ${!mySubjects.length?'disabled':''}><option value="">Select subject…</option>${subjOptions}</select>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:5px;font-size:12px;color:var(--muted)">
+        ${student.parentName?'<span><b>Parent:</b> '+esc(student.parentName)+'</span>':''}
+        ${student.mobileNumber?'<span><b>Contact:</b> '+esc(student.mobileNumber)+'</span>':''}
+        ${remainingHtml ? '<details style="position:relative"><summary style="cursor:pointer">Balance details</summary><div style="padding:6px 0">'+remainingHtml+'</div></details>' : ''}
       </div>
-      <h3 style="margin:10px 0 2px">${esc(studentLabel(student))}</h3>
-      <div class="hint">${[gradeName,boardName].filter(Boolean).map(esc).join(' · ') || 'Student details'}</div>
-      <div style="font-size:13px;margin-top:6px;line-height:1.7">
-        ${student.parentName?'<b>Parent:</b> '+esc(student.parentName)+' · ':''}
-        ${student.mobileNumber?'<b>Contact:</b> '+esc(student.mobileNumber):''}
-      </div>
-      ${remainingHtml ? `<div style="margin-top:8px"><b style="font-size:12px">Class balance</b><div>${remainingHtml}</div></div>` : ''}
       <!-- Weekly frequency and timing setup are managed exclusively in Class Schedule. -->
     </div>
     ${tabNavHtml}
@@ -21051,25 +21064,44 @@ function renderTeacherStudentWorkspace(teacher) {
     </div>` : '<div class="card"><div class="empty">This student has no subject mapped to you. Select another student.</div></div>'}
   `;
 }
+let teacherWorkspaceReturnContext = null;
 function teacherWorkspaceGo(tab, action) {
   const student = data.students.find(s => s.id === teacherWorkspaceStudentId);
   const subject = student ? subjectsForStudentAndTeacher(student.id, currentLinkedId).find(s => s.id === teacherWorkspaceSubjectId) : null;
-  setTeacherPortalTab(tab);
   if (!student) return;
+  teacherWorkspaceReturnContext = {
+    studentId: student.id,
+    subjectId: subject ? subject.id : '',
+    activeTab: 'lifecycle',
+    scrollY: window.scrollY || 0
+  };
+  const destination = tab === 'notes' ? 'dashboard' : tab;
+  setTeacherPortalTab(destination);
+  // Apply contextual filters after setTeacherPortalTab, because some destinations reset their filters on entry.
   if (tab === 'studyplans') {
     studyPlanFilterStudent = student.name || studentLabel(student);
     studyPlanFilterSubjectId = subject ? subject.id : '';
+    studyPlanTeacherStudentId = student.id;
+    studyPlanTeacherSubjectId = subject ? subject.id : '';
+    studyPlanViewMode = 'report';
   } else if (tab === 'homework') {
     hwFilterStudentId = student.id;
     hwFilterStatus = action === 'review' ? 'submitted' : '';
+    hwShowForm = action === 'assign';
     if (action === 'assign') {
-      hwShowForm = true; hwTeacherStudentId = student.id; hwTeacherSubjectId = subject ? subject.id : '';
+      hwTeacherStudentId = student.id; hwTeacherSubjectId = subject ? subject.id : '';
       hwEditId = null; hwMsg = ''; hwDraft = { title:'', description:'', study_plan_topic:'', due_date:'', teacher_file_url:'' };
     }
   } else if (tab === 'attendance') {
     logDraft.studentId = student.id; logDraft.subjectId = subject ? subject.id : ''; logDraft.date = todayStr; logDraft.teacherId = currentLinkedId;
-  } else if (tab === 'frequency') {
-    frequencySearch = ''; frequencyFilterStudentId = student.id; frequencyFilterSubjectId = subject ? subject.id : ''; frequencyFilterTeacherId = ''; frequencyFilterStatus = 'all'; frequencyFilterDay = ''; frequencyMinWeekly = ''; frequencyMaxWeekly = '';
+  } else if (tab === 'schedule') {
+    teacherScheduleTab = 'weekly';
+    weeklyPatternTeacherId = currentLinkedId;
+    weeklyPatternDraft = { ...weeklyPatternDraft, studentId:student.id, subjectId:subject ? subject.id : 'all', classType:'all' };
+  } else if (tab === 'students') {
+    teacherStudentSearch = student.name || studentLabel(student);
+  } else if (tab === 'notes') {
+    teacherDashboardActiveTab = 'notes';
   } else if (tab === 'research') {
     researchDraft.studentId = student.id; researchDraft.subjectId = subject ? subject.id : '';
     researchDraft.gradeId = student.gradeId || ''; researchDraft.boardId = student.boardId || '';
@@ -21077,6 +21109,16 @@ function teacherWorkspaceGo(tab, action) {
     researchBrief = { loading:false, text:'', error:'', savedId:'', ask:null }; researchBankQs = [];
   }
   render();
+}
+function teacherWorkspaceReturn() {
+  const context = teacherWorkspaceReturnContext;
+  if (!context) return;
+  teacherWorkspaceStudentId = context.studentId;
+  teacherWorkspaceSubjectId = context.subjectId || '';
+  teacherWorkspaceActiveTab = 'lifecycle';
+  teacherWorkspaceReturnContext = null;
+  setTeacherPortalTab('studentworkspace');
+  requestAnimationFrame(() => window.scrollTo(0, context.scrollY || 0));
 }
 function teacherOpenHomeworkReview(studentId) {
   setTeacherPortalTab('homework');
@@ -24593,7 +24635,14 @@ function renderTeacherPortal() {
     ${mobileTabBarHtml}
     <div class="admin-layout ${isDesktopSidebarCollapsed('teacher') ? 'is-sidebar-collapsed' : ''}">
       ${sidebarHtml}
-      <div class="sidebar-content">${(() => { const body = teacherPortalBodyHtml(teacher); return body.includes('<!--TEACHER-MENU-BAR-->') ? body.replace('<!--TEACHER-MENU-BAR-->', teacherMenuBarHtml) : teacherMenuBarHtml + body; })()}</div>
+      <div class="sidebar-content">${(() => {
+        const body = teacherPortalBodyHtml(teacher);
+        const returnBar = teacherWorkspaceReturnContext && teacherPortalTab !== 'studentworkspace'
+          ? '<div class="card" style="margin:0 0 10px;padding:10px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:4px solid var(--forest)"><button type="button" class="btn-small btn-primary" onclick="teacherWorkspaceReturn()">← Back to Student 360°</button><span class="hint">Returning to '+esc(studentLabel(data.students.find(st=>st.id===teacherWorkspaceReturnContext.studentId)||{}))+' · Student Lifecycle</span></div>'
+          : '';
+        const withReturn = returnBar + body;
+        return withReturn.includes('<!--TEACHER-MENU-BAR-->') ? withReturn.replace('<!--TEACHER-MENU-BAR-->', teacherMenuBarHtml) : teacherMenuBarHtml + withReturn;
+      })()}</div>
     </div>
     ${teacherBottomNavHtml}`;
 }
