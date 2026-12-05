@@ -26,6 +26,8 @@ const checks = [
   [app.includes('teacherQbAccess'), 'Question Bank access guard'],
   [app.includes('teacherResearchAccess'), 'Research access guard'],
   [app.includes('teacherFrameworkAccess'), 'Appraisal access guard'],
+  [app.includes('teacher-workspace-utils.js'), 'Teacher Workspace utility is loaded by the app'],
+  [app.includes('window.libTeacherWorkspaceUtils'), 'Student attendance history uses shared tested utilities'],
   [guide.includes('Student Workspace: the student 360° view'), 'Teacher PDF source section']
 ];
 const fixedNow = new Date(2026, 11, 5);
