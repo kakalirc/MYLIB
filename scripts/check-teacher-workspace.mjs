@@ -42,12 +42,17 @@ const lastThree = workspaceUtils.filterAttendanceSessions(dateRows, '3m', '', ''
 const lastSix = workspaceUtils.filterAttendanceSessions(dateRows, '6m', '', '', fixedNow);
 const fy = workspaceUtils.filterAttendanceSessions(dateRows, 'fy', '', '', fixedNow);
 const custom = workspaceUtils.filterAttendanceSessions(dateRows, 'custom', '2026-10-01', '2026-12-05', fixedNow);
+const october = workspaceUtils.filterAttendanceSessions(dateRows, 'month', '2026-10', '', fixedNow);
+const september = workspaceUtils.filterAttendanceSessions(dateRows, 'month', '2026-09', '', fixedNow);
 const summary = workspaceUtils.summarizeAttendanceSessions(custom);
 const rangeTests = [
   [lastThree.length === 3 && lastThree[0].date === '2026-09-05', 'Last 3 months uses a rolling inclusive date boundary and excludes future records'],
   [lastSix.length === 4 && lastSix[0].date === '2026-09-04', 'Last 6 months uses a rolling inclusive date boundary'],
   [fy.length === 4, 'Financial year starts on 1 April'],
   [custom.length === 2, 'Custom date boundaries are inclusive'],
+  [october.length === 1 && october[0].date === '2026-10-01', 'Specific-month filter includes the selected calendar month'],
+  [september.length === 1 && september[0].date === '2026-09-04', 'Specific-month filter works for any historical month'],
+  [workspaceUtils.filterAttendanceSessions(dateRows, 'month', '2026-12', '', fixedNow).length === 1, 'Current-month filter excludes future-dated records'],
   [workspaceUtils.filterAttendanceSessions(dateRows, 'custom', '2026-10-01', '2026-12-10', fixedNow).length === 2, 'Custom ranges cannot include future-dated sessions'],
   [workspaceUtils.filterAttendanceSessions(dateRows, 'all', '', '', fixedNow).length === 4, 'All available history excludes future-dated records'],
   [summary.recordedClassCount === 3 && summary.presentCount === 2 && summary.absentCount === 1 && summary.attendancePct === 67,
