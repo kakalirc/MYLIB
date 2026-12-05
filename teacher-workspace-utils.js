@@ -12,7 +12,7 @@
     const month = current.getMonth();
     if (range === 'all') return { start: '0000-01-01', end: dateString(current) };
     if (range === 'month') {
-      const requested = /^\\d{4}-\\d{2}$/.test(String(from || '')) ? String(from) : dateString(current).slice(0, 7);
+      const requested = /^\d{4}-\d{2}$/.test(String(from || '')) ? String(from) : dateString(current).slice(0, 7);
       const [monthYear, monthNumber] = requested.split('-').map(Number);
       const start = requested + '-01';
       const last = new Date(monthYear, monthNumber, 0);
