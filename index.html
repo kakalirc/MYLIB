@@ -21108,7 +21108,7 @@ async function loadTeacherLessonPlans() {
   const today=new Date().toISOString().slice(0,10);
   const [plansResult,classesResult]=await Promise.all([
     sb.from('lesson_plans').select('*').eq('teacher_id', currentLinkedId).order('created_at', {ascending:false}),
-    sb.from('scheduled_classes').select('*').eq('teacher_id', currentLinkedId).gte('date',today).order('date',{ascending:true}).limit(100)
+    sb.from('scheduled_classes').select('*').eq('teacher_id', currentLinkedId).order('date',{ascending:false}).limit(200)
   ]);
   if (!plansResult.error) data.lessonPlans = plansResult.data || [];
   else lessonPlanMsg = 'Could not load Lesson Plans: ' + plansResult.error.message;
