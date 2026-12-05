@@ -20861,7 +20861,14 @@ let teacherWorkspaceHistoryFrom = '';
 let teacherWorkspaceHistoryTo = '';
 function teacherWorkspaceSetHistoryRange(value) {
   teacherWorkspaceHistoryRange = value;
-  if (value !== 'custom') { teacherWorkspaceHistoryFrom = ''; teacherWorkspaceHistoryTo = ''; }
+  if (value === 'month') { teacherWorkspaceHistoryFrom = monthStr; teacherWorkspaceHistoryTo = ''; }
+  else if (value !== 'custom') { teacherWorkspaceHistoryFrom = ''; teacherWorkspaceHistoryTo = ''; }
+  render();
+}
+function teacherWorkspaceSetHistoryMonth(value) {
+  teacherWorkspaceHistoryRange = 'month';
+  teacherWorkspaceHistoryFrom = value || monthStr;
+  teacherWorkspaceHistoryTo = '';
   render();
 }
 function teacherWorkspaceSetHistoryDates(from, to) {
@@ -20983,10 +20990,12 @@ function renderTeacherStudentWorkspace(teacher) {
             <option value="3m" ${teacherWorkspaceHistoryRange==='3m'?'selected':''}>Last 3 months</option>
             <option value="6m" ${teacherWorkspaceHistoryRange==='6m'?'selected':''}>Last 6 months</option>
             <option value="fy" ${teacherWorkspaceHistoryRange==='fy'?'selected':''}>Current financial year</option>
+            <option value="month" ${teacherWorkspaceHistoryRange==='month'?'selected':''}>Specific month</option>
             <option value="all" ${teacherWorkspaceHistoryRange==='all'?'selected':''}>All available history</option>
             <option value="custom" ${teacherWorkspaceHistoryRange==='custom'?'selected':''}>Custom date range</option>
           </select>
         </label>
+        ${teacherWorkspaceHistoryRange==='month' ? `<label style="font-size:12px">Month <input type="month" max="${monthStr}" value="${escAttr(teacherWorkspaceHistoryFrom||monthStr)}" onchange="teacherWorkspaceSetHistoryMonth(this.value)"></label>` : ''}
         ${teacherWorkspaceHistoryRange==='custom' ? `<label style="font-size:12px">From <input type="date" value="${escAttr(teacherWorkspaceHistoryFrom)}" onchange="teacherWorkspaceSetHistoryDates(this.value, null)"></label><label style="font-size:12px">To <input type="date" value="${escAttr(teacherWorkspaceHistoryTo)}" onchange="teacherWorkspaceSetHistoryDates(null, this.value)"></label>` : ''}
       </div>
       <div class="j-stats" style="margin:10px 0">
@@ -22880,6 +22889,8 @@ async function openScheduleSetupSchedule(studentId, subjectId, classType) {
   teacherPortalTab = 'schedule'; teacherMobileTabMenuOpen = false; render();
   await Promise.all([loadClassFrequencyRows(), loadScheduledClasses()]);
   const saved=frequencyRowFor(studentId,subjectId);
+  const availableTypes=scheduleTypeOptionsFor(studentId,subjectId);
+  if(weeklyPatternDraft.classType==='all'&&availableTypes.length===1) weeklyPatternDraft.classType=availableTypes[0];
   weeklyPatternDraft.frequencyCounts=Object.fromEntries(FREQUENCY_DAYS.map(([key])=>[key,saved?Math.max(0,Number(saved[key])||0):0]));
   weeklyPatternLoadDaysFromFrequency();
   weeklyPatternMsg = frequencyLoadError ? 'Could not load the saved Class Frequency. Refresh and try again.' : (!saved ? 'No weekly frequency is configured yet. Set weekday counts and class times below; they will be saved together.' : '');
