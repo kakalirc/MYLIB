@@ -53,6 +53,8 @@ jobs:
           git add guide-teacher.pdf guide-student.pdf guide-parent.pdf guide-admin.pdf
           if ! git diff --cached --quiet; then
             git commit -m "Regenerate role-based guide PDFs"
+            git fetch origin "${{ github.head_ref }}"
+            git rebase FETCH_HEAD
             git push origin "HEAD:${{ github.head_ref }}"
           fi
       - name: Upload regenerated PDFs for review
