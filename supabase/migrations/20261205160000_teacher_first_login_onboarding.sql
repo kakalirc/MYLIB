@@ -1,7 +1,7 @@
 -- Persist the one-time Teacher Login onboarding per authenticated teacher account.
 create table if not exists public.teacher_onboarding_progress (
   user_id uuid primary key references auth.users(id) on delete cascade,
-  current_step integer not null default 0 check (current_step between 0 and 6),
+  current_step integer not null default 0 check (current_step between 0 and 7),
   completed_at timestamptz,
   updated_at timestamptz not null default now()
 );
