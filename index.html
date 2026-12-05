@@ -15523,7 +15523,7 @@ async function actuallySaveSessionEdit(id, count, date) {
 // so Teachers & Subjects (key 'setup') shows as #teachers-subjects. Old #users links still work.
 const TAB_HASH = { users: 'setup', setup: 'teachers-subjects', onboarding: 'student-onboarding' };
 function tabFromHash(h) { const k = Object.keys(TAB_HASH).find(k => TAB_HASH[k] === h); return k || h; }
-function setTab(t) { currentTab = t; if (t === 'setup' && setupSubTab === 'frequency') loadClassFrequencyRows().then(() => render()); trackUse('tab:' + t, true); location.hash = TAB_HASH[t] || t; window.scrollTo(0, 0); mobileTabMenuOpen = false; addConfirmMsg = { teacher: '', student: '' }; saveConfirmMsg = { teacher: '', subject: '' }; parentAddMsg = ''; addingChildToParentId = null; wixBookingsMsg = ''; wixBookingActionId = null; wixBookingEditId = null; wixBookingEditDraft = {}; if (t !== 'reports') { wixBookingFromId = null; } render(); if (t === 'audit') { loadAuditLog(); loadLoginLog(); } if (t === 'users') loadAllAnnouncementsAdmin(); if (t === 'wixbookings') loadWixBookings().then(() => render()); if (t === 'democontrol') loadDemoControlCentre(); if (t === 'registrations') { regMsg = ''; loadRegistrations().then(() => render()); } if (t === 'fees') { rzpFeeMsg = ''; loadRazorpayFeePayments().then(() => render()); } if (t === 'studyplans') { adminStudyPlanFilterTeacherId=''; adminStudyPlanFilterSubjectId=''; adminStudyPlanFilterStudent=''; tbAdminEditId=''; tbAdminMsg=''; Promise.all([loadStudyPlans(), loadTextbookLibrary()]).then(()=>render()); } if (t === 'homework') { adminHwFilterTeacherId=''; adminHwFilterStudentId=''; adminHwFilterStatus=''; adminHwFilterStudent=''; loadHomework().then(()=>render()); }
+function setTab(t) { currentTab = t; if (t === 'setup' && setupSubTab === 'frequency') loadClassFrequencyRows().then(() => render()); trackUse('tab:' + t, true); location.hash = TAB_HASH[t] || t; window.scrollTo(0, 0); mobileTabMenuOpen = false; addConfirmMsg = { teacher: '', student: '' }; saveConfirmMsg = { teacher: '', subject: '' }; parentAddMsg = ''; addingChildToParentId = null; wixBookingsMsg = ''; wixBookingActionId = null; wixBookingEditId = null; wixBookingEditDraft = {}; if (t !== 'reports') { wixBookingFromId = null; } render(); if (t === 'audit') { loadAuditLog(); loadLoginLog(); } if (t === 'users') loadAllAnnouncementsAdmin(); if (t === 'wixbookings') loadWixBookings().then(() => render()); if (t === 'democontrol') loadDemoControlCentre(); if (t === 'registrations') { regMsg = ''; loadRegistrations().then(() => render()); } if (t === 'fees') { rzpFeeMsg = ''; loadRazorpayFeePayments().then(() => render()); } if (t === 'studyplans') { adminStudyPlanFilterTeacherId=''; adminStudyPlanFilterSubjectId=''; adminStudyPlanFilterStudent=''; tbAdminEditId=''; tbAdminMsg=''; Promise.all([loadStudyPlans(), loadTextbookLibrary()]).then(()=>render()); } if (t === 'lifecycleexceptions') { lifecycleExceptionAdminMsg=''; loadLifecycleExceptionsAdmin().then(()=>render()); } if (t === 'homework') { adminHwFilterTeacherId=''; adminHwFilterStudentId=''; adminHwFilterStatus=''; adminHwFilterStudent=''; loadHomework().then(()=>render()); }
   if (t === 'questionbank') { qbSubTab='review'; qbFilterType=''; qbFilterDifficulty=''; qbFilterChapter=''; qbFilterSearch='';qbFilterDup=false;qbFilterZero=false;qbFilterOld=false;qbFilterTopic=''; qbFilterBoard=''; qbFilterSubject=''; qbFilterGrade=''; qbEditId=null; loadQBQuestions(); loadQbPapers(); }
   if (t === 'qbmonitoring') loadQuestionBankMonitoring();
   if (t === 'staradmin') { starAdminOpen = true; loadStarExtras(true); }
@@ -24839,6 +24839,7 @@ const HELP = {
   'qb-past': { t:'Past Papers', b:'<ul><li>The board papers and sample papers the questions were imported from.</li><li>Open a PDF to see the original paper.</li></ul>' },
   'my-students': { t:'My Students', b:'<ul><li>Every active student enrolled in one of your subjects.</li><li>Shows contact details, subjects, and classes subscribed, used and left, with the next expiry date.</li><li>New subscriptions at the top: students who bought classes in your subjects in the last 7 days, marked New student or Renewal. The dashboard box shows how many you have not seen yet.</li><li>Search by student name, parent, phone or email.</li><li>Fees and payments are not shown here; ask the Admin about those.</li></ul>' },
   'studentworkspace': { t:'Student Workspace · Student 360°', b:'<ul><li>Choose a student and subject to review the learning and class context available to you.</li><li>Check shared class balance, upcoming classes, recent class records, study-plan progress, homework and lesson preparation.</li><li>Student Attendance History shows recorded Present and Absent entries for a selected period. Use the period filter or a custom date range; Export Excel downloads the history.</li><li>This is a teacher workspace, not Admin Student Maintenance. It only shows students mapped to your teaching assignments.</li><li>Attendance history is read-only. Existing month locks, attendance permissions and subscription-pool rules remain in force.</li><li>A scheduled class is not an attendance record. Only saved attendance entries contribute to Present/Absent totals and attendance rate.</li></ul>' },
+  'lesson-plans': { t:'Lesson Plans', b:'<ul><li>Create a class-specific teaching plan linked to one topic in the approved Study Plan.</li><li>Include learning objectives, teaching steps, resources and optional homework or assessment.</li><li>Save drafts while preparing; mark Ready when the plan is prepared. A Study Plan approval is required, unless Admin approves a documented exception.</li><li>AI Lesson Prep is a separate preparation brief and is not a formal Lesson Plan.</li></ul>' },
   'study-plans': { t:'Study Plans', b:'<ul><li>A topic list per student and subject. + New plan, pick the student and subject, then + Add topic.</li><li>Set each topic to Not started, In progress or Done; the progress bar updates.</li><li>Tick several topics to change or delete them together.</li><li>Students and parents see the plan on their page. Export PDF to share it.</li><li>Topics also appear in the Homework form, so homework can be linked to a topic.</li><li><b>Add topics from textbook</b>: upload a book (PDF, TXT or a ZIP of several) or link one from the shared library, then Extract Topics. New books go into the library for every teacher of that subject, tagged with grade and board. <b>Unlink</b> takes a book off this student only; the book stays in the library.</li></ul>' },
   'hw-teacher': { t:'Homework', b:'<ul><li>+ Assign homework: pick the student and subject, add a title, due date and description, and optionally a study plan topic or an attached file.</li><li>The student uploads a photo (or marks it submitted). It then shows under Awaiting review.</li><li>Open it, give marks and feedback, then Mark reviewed. The student and parent see the feedback.</li><li>Late means the due date has passed and it is not submitted yet.</li></ul>' },
   'hw-admin': { t:'Homework (all teachers)', b:'<ul><li>Every homework set by every teacher.</li><li>Filter by teacher, student or status to follow up.</li><li>Teachers set and review homework from their own Homework tab.</li></ul>' },
@@ -29929,6 +29930,32 @@ function renderAdminHomework() {
   </div>`;
 }
 
+
+async function loadLifecycleExceptionsAdmin() {
+  if (!sb || currentRole !== 'Admin') return;
+  const {data:rows,error}=await sb.from('student_lifecycle_exceptions').select('*').order('requested_at',{ascending:false});
+  if(!error) data.lifecycleExceptions=rows||[];
+  else lifecycleExceptionAdminMsg='Could not load exception requests: '+error.message;
+}
+let lifecycleExceptionAdminMsg='';
+async function decideLifecycleException(id,status) {
+  const row=(data.lifecycleExceptions||[]).find(x=>x.id===id); if(!row) return;
+  const expires=new Date(Date.now()+30*86400000).toISOString();
+  const {error}=await sb.from('student_lifecycle_exceptions').update({status,decision_note:status==='approved'?'Approved by Admin':'Rejected by Admin',expires_at:status==='approved'?expires:null}).eq('id',id);
+  if(error) lifecycleExceptionAdminMsg='Decision failed: '+error.message;
+  else lifecycleExceptionAdminMsg='Exception '+status+'.';
+  await loadLifecycleExceptionsAdmin(); render();
+}
+function renderLifecycleExceptionsAdmin() {
+  const rows=data.lifecycleExceptions||[];
+  const pending=rows.filter(x=>x.status==='pending');
+  const cards=pending.map(x=>{
+    const teacher=data.teachers.find(t=>t.id===x.teacher_id), student=data.students.find(t=>t.id===x.student_id), subject=data.subjects.find(t=>t.id===x.subject_id);
+    return '<div class="card" style="margin-bottom:10px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>'+esc(student?studentLabel(student):'Student')+' · '+esc(subject?subject.name:'Subject')+'</b><span class="tag">Pending approval</span></div><div class="hint" style="margin-top:5px">Teacher: '+esc(teacher?teacher.name:'Teacher')+' · Requested: '+new Date(x.requested_at).toLocaleString('en-IN')+'</div><p style="font-size:13px;white-space:pre-wrap">'+esc(x.reason)+'</p><div style="display:flex;gap:8px"><button class="btn-primary btn-small" onclick="decideLifecycleException(\''+x.id+'\',\'approved\')">Approve for 30 days / one use</button><button class="btn-small" onclick="decideLifecycleException(\''+x.id+'\',\'rejected\')">Reject</button></div></div>';
+  }).join('');
+  return '<div class="card"><h2>Student Lifecycle Exceptions</h2><div class="hint" style="margin-bottom:12px">Review genuine teacher requests to mark a Lesson Plan Ready when its Study Plan prerequisite is not met. Approved exceptions are limited to one use and expire after 30 days.</div>'+(lifecycleExceptionAdminMsg?'<div class="hint">'+esc(lifecycleExceptionAdminMsg)+'</div>':'')+'<b>'+pending.length+' pending request(s)</b></div>'+(cards||'<div class="card"><div class="empty">No pending exception requests.</div></div>');
+}
+
 function renderAdminStudyPlans() {
   const plans = data.studyPlans || [];
   const allTeachers = byName(data.teachers.filter(t=>!t.archived));
@@ -30782,6 +30809,7 @@ function render() {
       ['appusage', 'App Usage'],
       ['aiusage', 'AI Usage'],
       ['studyplans', 'Study Plans'],
+      ['lifecycleexceptions', 'Lifecycle Exceptions'],
       ['homework', 'Homework'],
       ['qbmonitoring', 'Question Bank Monitoring'],
       ['teacherappraisal', 'Teacher Appraisal'],
@@ -30866,6 +30894,7 @@ function render() {
   else if (currentTab === 'appusage') body = renderAppUsageAdmin();
   else if (currentTab === 'aiusage') body = renderAiUsageAdmin();
   else if (currentTab === 'studyplans') body = renderAdminStudyPlans();
+  else if (currentTab === 'lifecycleexceptions') body = renderLifecycleExceptionsAdmin();
   else if (currentTab === 'homework') body = renderAdminHomework();
   else if (currentTab === 'questionbank') body = '<div style="display:flex;justify-content:flex-end;margin:0 0 12px"><button class="btn-small" type="button" onclick="openQuestionBankModulePreview()">Preview new Question Bank module</button></div>' + renderAdminQuestionBank();
   else if (currentTab === 'qbmonitoring') body = renderQuestionBankMonitoring();
@@ -30981,7 +31010,7 @@ async function initApp() {
   // Every Admin sidebar page must be deep-linkable. Keep this list aligned with tabGroups in render().
   const validTabs = ['dashboard','log','registrations','chat','wixbookings','democontrol','support','rebuildclasses','questionbank',
     'fees','payroll','expenses','reports','students','attendancerewards','onboarding','setup','parents',
-    'staradmin','researchmonitor','appusage','aiusage','studyplans','homework','qbmonitoring','teacherappraisal',
+    'staradmin','researchmonitor','appusage','aiusage','studyplans','lifecycleexceptions','homework','qbmonitoring','teacherappraisal',
     'knowledgearena','users','admins','ai','audit','superadmin','admissionsintelligence','studentjourney','classdelivery',
     'studentengagement','revenueintelligence','teacherperformance',
     // Retain legacy/previously shared tab names.
