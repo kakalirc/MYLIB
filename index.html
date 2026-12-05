@@ -8461,7 +8461,7 @@ function sharedPoolDetailHtml(studentId, teacherId, type, subjectFilterId) {
     studentSubscribed(studentId, subj.id, type) !== 0 || studentUsed(studentId, subj.id, type) !== 0
   );
   const allDisplaySubjects = contributingSubjects.length ? contributingSubjects : subjects;
-  const displaySubjects = subjectFilterId ? allDisplaySubjects.filter(subj => subj.id === subjectFilterId) : allDisplaySubjects;
+  const displaySubjects = subjectFilterId ? allDisplaySubjects.filter(subj => subj.id === subjectFilterId || String(subj.name || '').trim().toLowerCase() === String(subjectFilterId).trim().toLowerCase()) : allDisplaySubjects;
   const rows = displaySubjects.map(subj => {
     const purchased = studentSubscribed(studentId, subj.id, type);
     const used = studentUsed(studentId, subj.id, type);
@@ -21085,11 +21085,15 @@ function teacherSharedPoolLookupHtml(teacher, students) {
   const optionHtml = eligible.map(st => '<label class="teacher-filter-option"><input type="checkbox" ' + (teacherSharedPoolSelectedStudentIds.includes(st.id) ? 'checked' : '') + ' onchange="teacherSharedPoolToggleStudent(&quot;' + escAttr(st.id) + '&quot;,this.checked)"><span>' + esc(studentLabel(st)) + '</span></label>').join('');
   const typeOptions = '<option value="">All class types</option>' + TYPES.map(ty => '<option value="' + escAttr(ty) + '"' + (teacherSharedPoolType === ty ? ' selected' : '') + '>' + esc(ty) + '</option>').join('');
   const subjectMap = new Map();
-  selected.forEach(st => uniqueSubjectsForStudentAndTeacher(st.id, teacher.id).forEach(sub => { if (!subjectMap.has(sub.id)) subjectMap.set(sub.id, sub); }));
-  const subjectList = byName(Array.from(subjectMap.values()));
-  if (!subjectList.some(sub => sub.id === teacherSharedPoolSubjectId)) teacherSharedPoolSubjectId = '';
-  const subjectOptions = '<option value="">All subjects</option>' + subjectList.map(sub => '<option value="' + escAttr(sub.id) + '"' + (teacherSharedPoolSubjectId === sub.id ? ' selected' : '') + '>' + esc(sub.name) + '</option>').join('');
-  return '<div class="teacher-student-filters" style="display:grid;grid-template-columns:minmax(220px,1.5fr) minmax(170px,1fr) minmax(170px,1fr);align-items:end;gap:12px;margin-top:12px">' +
+  selected.forEach(st => uniqueSubjectsForStudentAndTeacher(st.id, teacher.id).forEach(sub => {
+    const key = String(sub.name || '').trim().toLowerCase();
+    if (key && !subjectMap.has(key)) subjectMap.set(key, String(sub.name).trim());
+  }));
+  const subjectList = Array.from(subjectMap.entries()).sort((a,b) => a[1].localeCompare(b[1]));
+  if (!subjectMap.has(String(teacherSharedPoolSubjectId || '').trim().toLowerCase())) teacherSharedPoolSubjectId = '';
+  const subjectOptions = '<option value="">All subjects</option>' + subjectList.map(([key,name]) => '<option value="' + escAttr(name) + '"' + (String(teacherSharedPoolSubjectId).trim().toLowerCase() === key ? ' selected' : '') + '>' + esc(name) + '</option>').join('');
+  return '<div class="teacher-student-filters" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));align-items:end;gap:12px;margin-top:12px">' +
+    '<label style="display:block;min-width:0;font-weight:600">Search students<input type="search" placeholder="Search name, parent, phone or email…" value="' + escAttr(teacherStudentSearch) + '" oninput="teacherStudentsFilter(this.value)" style="display:block;width:100%;box-sizing:border-box;margin-top:5px;min-height:42px"></label>' +
     '<div style="min-width:0"><label style="display:block;font-weight:600;margin-bottom:5px">Students (' + selected.length + ' selected)</label><details style="position:relative;border:1px solid var(--line);border-radius:9px;background:var(--paper);padding:10px 12px"><summary style="cursor:pointer;color:var(--ink);font-weight:500">' + (selected.length ? selected.length + ' students selected' : 'Select students') + '</summary><div style="position:absolute;z-index:20;left:0;right:0;top:calc(100% + 4px);max-height:250px;overflow:auto;background:var(--paper);border:1px solid var(--line);border-radius:9px;box-shadow:0 6px 18px rgba(0,0,0,.12);padding:5px">' + (optionHtml || '<div class="hint" style="padding:8px">No students available.</div>') + '</div></details><button class="btn-small" type="button" onclick="setTeacherSharedPoolStudents([])" style="margin-top:5px;padding:4px 0">Clear selection</button></div>' +
     '<label style="display:block;min-width:0;font-weight:600">Class type<select onchange="setTeacherSharedPoolFilter(&quot;type&quot;,this.value)" style="display:block;width:100%;box-sizing:border-box;margin-top:5px;min-height:42px">' + typeOptions + '</select></label>' +
     '<label style="display:block;min-width:0;font-weight:600">Subject<select onchange="setTeacherSharedPoolFilter(&quot;subject&quot;,this.value)" style="display:block;width:100%;box-sizing:border-box;margin-top:5px;min-height:42px">' + subjectOptions + '</select></label>' +
@@ -21117,7 +21121,6 @@ function renderTeacherStudents(teacher) {
       <div class="card">
         <h2>My Students <span class="hint" style="font-weight:400">(${list.length})</span> ${helpBtn('my-students')}</h2>
         <div class="hint" style="margin:0 0 8px">Student contact details, subject-level subscription balances and attendance history.</div>
-        <input type="search" placeholder="Search name, parent, phone or email…" value="${escAttr(teacherStudentSearch)}" oninput="teacherStudentsFilter(this.value)" style="width:100%;max-width:360px">
         ${teacherSharedPoolLookupHtml(teacher, list)}
       </div>
       ${teacherSharedPoolDetailsHtml(teacher, list)}
