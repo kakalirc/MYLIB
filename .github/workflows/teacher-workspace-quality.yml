@@ -7,6 +7,7 @@ on:
       - "help-search.js"
       - "guides-src/teacher.py"
       - "scripts/check-inline-js.mjs"
+      - "scripts/check-teacher-workspace.mjs"
       - ".github/workflows/teacher-workspace-quality.yml"
 
 permissions:
@@ -34,6 +35,8 @@ jobs:
         run: node scripts/check-inline-js.mjs
       - name: Check Help & Search JavaScript
         run: node --check help-search.js
+      - name: Check teacher feature preservation
+        run: node scripts/check-teacher-workspace.mjs
       - name: Check Teacher Guide source
         run: python -m py_compile guides-src/teacher.py
       - name: Check whitespace errors
