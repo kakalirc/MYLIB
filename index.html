@@ -20768,12 +20768,7 @@ function teacherStudentCardHtml(s, teacher) {
   const search = [s.name, s.code, s.parentName, s.email, gradeName, ...studentNums, ...parentNums].join(' ').toLowerCase();
   const term = teacherStudentSearch.trim().toLowerCase();
   const hidden = term && !search.includes(term);
-  const sharedTypes = TYPES.filter(ty => studentPoolSubscribed(s.id, teacher.id, ty) !== 0 || studentPoolUsed(s.id, teacher.id, ty) !== 0);
-  const sharedPoolHtml = sharedTypes.length ? `<details style="margin-top:12px;border-top:1px solid var(--line);padding-top:9px">
-    <summary style="cursor:pointer;font-weight:650;color:var(--forest)">Shared subscription balance &amp; deduction source (${sharedTypes.length} class type${sharedTypes.length === 1 ? '' : 's'})</summary>
-    <div class="hint" style="margin:6px 0 8px">The shared balance combines eligible credits across your subjects. The breakdown below shows where credits came from and which subject attendance was recorded against.</div>
-    ${sharedTypes.map(ty => sharedPoolDetailHtml(s.id, teacher.id, ty, '')).join('')}
-  </details>` : '';
+
   return `
     <div class="card teacher-student-card" data-search="${escAttr(search)}" style="margin-bottom:12px${hidden ? ';display:none' : ''}">
       <h3 style="margin:0 0 2px">${esc(studentLabel(s))}</h3>
@@ -20788,7 +20783,6 @@ function teacherStudentCardHtml(s, teacher) {
         <tr><th>Subject</th><th>Type</th><th>Credits purchased for this subject</th><th>Attendance recorded for this subject</th></tr>
         ${subjRows.join('')}
       </table></div>` : ''}
-      ${sharedPoolHtml}
     </div>`;
 }
 // Filters the cards in place (no re-render), so typing in the box never loses focus.
@@ -21059,38 +21053,56 @@ function teacherOpenHomeworkReview(studentId) {
   hwFilterStatus = 'submitted';
   render();
 }
-let teacherSharedPoolStudentId = '';
+let teacherSharedPoolSelectedStudentIds = null;
+let teacherSharedPoolSearch = '';
 let teacherSharedPoolType = '';
 let teacherSharedPoolSubjectId = '';
+function setTeacherSharedPoolSearch(value) {
+  teacherSharedPoolSearch = value || '';
+  render();
+}
+function setTeacherSharedPoolStudents(ids) {
+  teacherSharedPoolSelectedStudentIds = Array.isArray(ids) ? ids : [];
+  teacherSharedPoolSubjectId = '';
+  render();
+}
 function setTeacherSharedPoolFilter(key, value) {
-  if (key === 'student') { teacherSharedPoolStudentId = value || ''; teacherSharedPoolSubjectId = ''; }
-  else if (key === 'type') teacherSharedPoolType = value || '';
+  if (key === 'type') teacherSharedPoolType = value || '';
   else if (key === 'subject') teacherSharedPoolSubjectId = value || '';
   render();
 }
+function teacherSharedPoolToggleStudent(id, checked) {
+  const ids = teacherSharedPoolSelectedStudentIds || [];
+  teacherSharedPoolSelectedStudentIds = checked ? [...new Set([...ids, id])] : ids.filter(x => x !== id);
+  render();
+}
 function teacherSharedPoolLookupHtml(teacher, students) {
-  const studentId = students.some(st => st.id === teacherSharedPoolStudentId) ? teacherSharedPoolStudentId : '';
-  if (teacherSharedPoolStudentId !== studentId) teacherSharedPoolStudentId = studentId;
-  const student = students.find(st => st.id === studentId);
-  const subjects = student ? byName(uniqueSubjectsForStudentAndTeacher(studentId, teacher.id)) : [];
-  if (!subjects.some(sub => sub.id === teacherSharedPoolSubjectId)) teacherSharedPoolSubjectId = '';
-  const types = TYPES.filter(ty => !student || studentPoolSubscribed(studentId, teacher.id, ty) || studentPoolUsed(studentId, teacher.id, ty));
+  const eligible = students.filter(st => TYPES.some(ty => studentPoolSubscribed(st.id, teacher.id, ty) !== 0 || studentPoolUsed(st.id, teacher.id, ty) !== 0));
+  if (teacherSharedPoolSelectedStudentIds === null) teacherSharedPoolSelectedStudentIds = eligible.map(st => st.id);
+  teacherSharedPoolSelectedStudentIds = teacherSharedPoolSelectedStudentIds.filter(id => eligible.some(st => st.id === id));
   if (teacherSharedPoolType && !TYPES.includes(teacherSharedPoolType)) teacherSharedPoolType = '';
-  const studentOptions = '<option value="">Select student…</option>' + students.map(st => '<option value="' + escAttr(st.id) + '"' + (studentId === st.id ? ' selected' : '') + '>' + esc(studentLabel(st)) + '</option>').join('');
+  const term = teacherSharedPoolSearch.trim().toLowerCase();
+  const visibleOptions = eligible.filter(st => !term || [studentLabel(st), st.name, st.code, st.parentName].filter(Boolean).join(' ').toLowerCase().includes(term));
+  const selected = eligible.filter(st => teacherSharedPoolSelectedStudentIds.includes(st.id));
+  const optionHtml = visibleOptions.map(st => '<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;cursor:pointer"><input type="checkbox" ' + (teacherSharedPoolSelectedStudentIds.includes(st.id) ? 'checked' : '') + ' onchange="teacherSharedPoolToggleStudent(\'' + escAttr(st.id) + '\',this.checked)" style="margin:0"><span>' + esc(studentLabel(st)) + '</span></label>').join('');
+  const details = selected.map(student => {
+    const subjects = byName(uniqueSubjectsForStudentAndTeacher(student.id, teacher.id));
+    if (!subjects.some(sub => sub.id === teacherSharedPoolSubjectId)) teacherSharedPoolSubjectId = '';
+    const types = TYPES.filter(ty => (!teacherSharedPoolType || ty === teacherSharedPoolType) && (studentPoolSubscribed(student.id, teacher.id, ty) !== 0 || studentPoolUsed(student.id, teacher.id, ty) !== 0));
+    return '<div style="border-top:1px solid var(--line);padding-top:12px;margin-top:12px"><h4 style="margin:0 0 8px">' + esc(studentLabel(student)) + '</h4>' + (types.map(ty => sharedPoolDetailHtml(student.id, teacher.id, ty, teacherSharedPoolSubjectId)).join('') || '<div class="hint">No entries for this class type.</div>') + '</div>';
+  }).join('');
   const typeOptions = '<option value="">All class types</option>' + TYPES.map(ty => '<option value="' + escAttr(ty) + '"' + (teacherSharedPoolType === ty ? ' selected' : '') + '>' + esc(ty) + '</option>').join('');
-  const subjectOptions = '<option value="">All subjects (attribution)</option>' + subjects.map(sub => '<option value="' + escAttr(sub.id) + '"' + (teacherSharedPoolSubjectId === sub.id ? ' selected' : '') + '>' + esc(sub.name) + '</option>').join('');
-  const matchingTypes = types.filter(ty => !teacherSharedPoolType || ty === teacherSharedPoolType);
-  const details = studentId ? matchingTypes.map(ty => sharedPoolDetailHtml(studentId, teacher.id, ty, teacherSharedPoolSubjectId)).join('') : '';
-  return `<div class="card" id="teacherSharedPool" style="border-left:4px solid var(--forest)">
-    <h3 style="margin-top:0">Shared subscription balance and deduction source</h3>
-    <div class="hint" style="margin:0 0 10px">Choose a student and class type. The spendable shared balance always includes all subjects taught by you; the subject filter only narrows the attribution table and never changes the balance calculation.</div>
-    <div class="row-form" style="align-items:end;gap:10px;flex-wrap:wrap">
-      <label style="min-width:220px;flex:1">Student<select onchange="setTeacherSharedPoolFilter('student',this.value)" style="width:100%;margin-top:4px">${studentOptions}</select></label>
-      <label style="min-width:150px;flex:1">Class type<select onchange="setTeacherSharedPoolFilter('type',this.value)" style="width:100%;margin-top:4px">${typeOptions}</select></label>
-      <label style="min-width:180px;flex:1">Subject attribution<select onchange="setTeacherSharedPoolFilter('subject',this.value)" ${studentId ? '' : 'disabled'} style="width:100%;margin-top:4px">${subjectOptions}</select></label>
-    </div>
-    ${!studentId ? '<div class="hint" style="margin-top:12px">Choose a student to view their shared balance and deduction source.</div>' : details || '<div class="hint" style="margin-top:12px">No subscription or attendance entries for this selection.</div>'}
-  </div>`;
+  const subjectList = byName(selected.flatMap(st => uniqueSubjectsForStudentAndTeacher(st.id, teacher.id)));
+  const subjectOptions = '<option value="">All subjects (attribution)</option>' + subjectList.map(sub => '<option value="' + escAttr(sub.id) + '"' + (teacherSharedPoolSubjectId === sub.id ? ' selected' : '') + '>' + esc(sub.name) + '</option>').join('');
+  return '<div class="card" id="teacherSharedPool" style="border-left:4px solid var(--forest)">' +
+    '<h3 style="margin-top:0">Shared subscription balance and deduction source</h3>' +
+    '<div class="hint" style="margin:0 0 10px">Search and select one or more students. Only selected students are shown below; class type and subject filters narrow the details without changing shared-balance calculations.</div>' +
+    '<div class="row-form" style="align-items:end;gap:10px;flex-wrap:wrap">' +
+    '<label style="min-width:220px;flex:1">Search students<input type="search" value="' + escAttr(teacherSharedPoolSearch) + '" oninput="setTeacherSharedPoolSearch(this.value)" placeholder="Search student name…" style="width:100%;margin-top:4px"></label>' +
+    '<div style="min-width:240px;flex:1"><label>Students (' + selected.length + ' selected)</label><details style="margin-top:4px;border:1px solid var(--line);border-radius:8px;padding:8px"><summary style="cursor:pointer">Choose students</summary><div style="max-height:220px;overflow:auto;margin-top:6px">' + (optionHtml || '<div class="hint">No matching students.</div>') + '</div></details><button class="btn-small" type="button" onclick="setTeacherSharedPoolStudents([])" style="margin-top:6px">Clear selection</button></div>' +
+    '<label style="min-width:150px;flex:1">Class type<select onchange="setTeacherSharedPoolFilter(\'type\',this.value)" style="width:100%;margin-top:4px">' + typeOptions + '</select></label>' +
+    '<label style="min-width:180px;flex:1">Subject attribution<select onchange="setTeacherSharedPoolFilter(\'subject\',this.value)" style="width:100%;margin-top:4px">' + subjectOptions + '</select></label>' +
+    '</div>' + (!selected.length ? '<div class="hint" style="margin-top:12px">Select one or more students to view their shared balances and deduction sources.</div>' : details) + '</div>';
 }
 function renderTeacherStudents(teacher) {
   const list = byName(studentsForTeacher(teacher.id).filter(s=>!s.archived));
@@ -21099,15 +21111,16 @@ function renderTeacherStudents(teacher) {
   const active = teacherStudentsSubTab === 'newsubs' ? 'newsubs' : 'students';
   return `
     <div class="tabs" role="tablist" aria-label="My Students sections">
-      <div class="tab ${active === 'students' ? 'active' : ''}" role="tab" aria-selected="${active === 'students'}" onclick="setTeacherStudentsSubTab('students')">Students &amp; Subscription Balances (${list.length})</div>
+      <div class="tab ${active === 'students' ? 'active' : ''}" role="tab" aria-selected="${active === 'students'}" onclick="setTeacherStudentsSubTab('students')">Student Subscription &amp; Balances (${list.length})</div>
       <div class="tab ${active === 'newsubs' ? 'active' : ''}" role="tab" aria-selected="${active === 'newsubs'}" onclick="setTeacherStudentsSubTab('newsubs')">New Subscriptions</div>
     </div>
     <section id="teacherStudentsPanel" ${active === 'students' ? '' : 'hidden'}>
       <div class="card">
         <h2>My Students <span class="hint" style="font-weight:400">(${list.length})</span> ${helpBtn('my-students')}</h2>
-        <div class="hint" style="margin:0 0 8px">Student contact details, subject balances, attendance history and shared subscription deduction sources.</div>
+        <div class="hint" style="margin:0 0 8px">Student contact details, subject-level subscription balances and attendance history.</div>
         <input type="search" placeholder="Search name, parent, phone or email…" value="${escAttr(teacherStudentSearch)}" oninput="teacherStudentsFilter(this.value)" style="width:100%;max-width:360px">
       </div>
+      ${teacherSharedPoolLookupHtml(teacher, list)}
       ${list.length ? cards.join('') : '<div class="card"><div class="empty">No students are enrolled in your subjects yet.</div></div>'}
       <div id="teacherStudentsNone" class="card" style="${anyShown ? 'display:none' : ''}"><div class="empty">No student matches this search.</div></div>
     </section>
