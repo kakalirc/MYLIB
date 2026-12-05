@@ -83,4 +83,3 @@ Status: Working scope for PR #449. This is the source-of-truth checklist for the
 - Student 360° may surface Study Plan progress and link to Research → Lesson Prep, but must not imply a separate Lesson Plan record is required.
 - Attendance remains the single source of truth. No second class-completion or attendance write path is permitted.
 - Remove the superseded formal Lesson Plans database tables, lifecycle-only tables, triggers, RPCs and Study Plan approval columns through a forward cleanup migration. Do not remove or rewrite existing Study Plan topic/progress data or Research → Lesson Prep records.
-
