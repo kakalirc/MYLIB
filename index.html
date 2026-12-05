@@ -2592,7 +2592,7 @@ async function loadTeacherFrameworkAccess() {
 let teacherStudentSearch = '';
 let teacherStudentsSubTab = 'students';
 function setTeacherStudentsSubTab(tab) {
-  if (!['students', 'newsubs', 'renewals', 'lowbalance'].includes(tab)) return;
+  if (!['students', 'newsubs'].includes(tab)) return;
   teacherStudentsSubTab = tab;
   render();
 }
@@ -21107,16 +21107,11 @@ function renderTeacherStudents(teacher) {
   const list = byName(studentsForTeacher(teacher.id).filter(s=>!s.archived));
   const cards = list.map(s => teacherStudentCardHtml(s, teacher));
   const anyShown = cards.some(c => !c.includes(';display:none"'));
-  const active = ['students', 'newsubs', 'renewals', 'lowbalance'].includes(teacherStudentsSubTab) ? teacherStudentsSubTab : 'students';
-  const renewals = renewalRows(teacher.id);
-  const lowBalanceHtml = lowBalStudents.length ? '<div class="card" style="border-left:4px solid #e67e22"><h2 style="color:#e67e22">Students with Low Balance</h2><div class="hint">Your students who are running low on classes — a gentle nudge to renew before they run out.</div><div class="table-scroll"><table><tr><th>Student</th><th>Subject</th><th>Classes left</th></tr>' + lowBalStudents.map(b=>'<tr><td>'+studentMaintenanceLink(b.student.id, studentLabel(b.student))+'</td><td>'+esc(b.subjectName)+'</td><td style="color:'+(b.remaining<=2?'var(--brick)':'#e67e22')+';font-weight:700">'+b.remaining+(b.remaining===1?' class':' classes')+' left</td></tr>').join('') + '</table></div></div>' : '<div class="card"><div class="empty">No students currently have a low subscription balance.</div></div>';
-  const renewalsHtml = renewals.length ? '<div class="card" id="teacherRenewalSection"><h2>Students needing renewal</h2><div class="hint">Your students whose remaining classes have reached zero, or who have never subscribed to a subject you teach.</div><div class="table-scroll"><table><tr><th>Student</th><th>Subject</th><th>Type</th><th>Subscribed</th><th>Used</th><th>Remaining</th></tr>' + renewals.map(r=>'<tr><td>'+studentMaintenanceLink(r.studentId, r.studentName)+'</td><td>'+esc(r.subjectName)+'</td><td>'+(r.neverSubscribed?'<span class="hint">Never subscribed</span>':r.type)+'</td><td>'+r.subscribed+'</td><td>'+r.used+'</td><td class="low">'+r.remaining+'</td></tr>').join('') + '</table></div></div>' : '<div class="card"><div class="empty">No students currently need subscription renewal.</div></div>';
+  const active = teacherStudentsSubTab === 'newsubs' ? 'newsubs' : 'students';
   return `
     <div class="tabs" role="tablist" aria-label="My Students sections">
       <div class="tab ${active === 'students' ? 'active' : ''}" role="tab" aria-selected="${active === 'students'}" onclick="setTeacherStudentsSubTab('students')">Student Subscription &amp; Balances (${list.length})</div>
       <div class="tab ${active === 'newsubs' ? 'active' : ''}" role="tab" aria-selected="${active === 'newsubs'}" onclick="setTeacherStudentsSubTab('newsubs')">New Subscriptions</div>
-      <div class="tab ${active === 'renewals' ? 'active' : ''}" role="tab" aria-selected="${active === 'renewals'}" onclick="setTeacherStudentsSubTab('renewals')">Students needing renewal (${renewals.length})</div>
-      <div class="tab ${active === 'lowbalance' ? 'active' : ''}" role="tab" aria-selected="${active === 'lowbalance'}" onclick="setTeacherStudentsSubTab('lowbalance')">Students with Low Balance (${lowBalStudents.length})</div>
     </div>
     <section id="teacherStudentsPanel" ${active === 'students' ? '' : 'hidden'}>
       <div class="card">
@@ -21130,9 +21125,7 @@ function renderTeacherStudents(teacher) {
     </section>
     <section id="teacherNewSubscriptionsPanel" ${active === 'newsubs' ? '' : 'hidden'}>
       ${teacherNewSubsHtml(teacher)}
-    </section>
-    <section id="teacherStudentRenewalsPanel" ${active === 'renewals' ? '' : 'hidden'}>${renewalsHtml}</section>
-    <section id="teacherStudentLowBalancePanel" ${active === 'lowbalance' ? '' : 'hidden'}>${lowBalanceHtml}</section>`;
+    </section>`;
 }
 function renderTeacherStudyPlans(teacher) {
   const myStudents = byName(data.students.filter(s=>!s.archived && subjectsForStudentAndTeacher(s.id,teacher.id).length));
@@ -24002,6 +23995,11 @@ function renderTeacherDashboard(teacher) {
     if (p.prep.length) watch.push(sec('pendPrep', '🧠 Lesson prep not done' + starPill(p.prep.length * 2), p.prep.length, 'Classes today and tomorrow where you have no saved Lesson prep brief for the student in the last ' + PENDING_PREP_DAYS + ' days.',
       table(['Date', 'Time', 'Student', 'Subject', ''], p.prep.map(sc => '<tr>' + td(esc(dayDate(sc.date))) + td(esc(sc.time || '—')) + td(scStudent(sc)) + td(scSubject(sc)) + td('<button class="btn-small" onclick="teacherPendingPrep(\'' + sc.subjectId + '\',\'' + sc.studentId + '\')">Prepare</button>') + '</tr>')), 'var(--line)'));
     if (expiryListHtml) watch.push(expiryListHtml);
+    const tRenewal = renewalRows(teacher.id);
+    if (tRenewal.length) watch.push(sec('pendRenewal', 'Students needing renewal', tRenewal.length, 'Your students whose remaining classes have reached zero, or who have never subscribed to a subject you teach.',
+      table(['Student', 'Subject', 'Type', 'Remaining'], tRenewal.map(r => '<tr>' + td(esc(r.studentName)) + td(esc(r.subjectName)) + td(r.neverSubscribed ? '<span class="hint">Never subscribed</span>' : r.type) + td(r.remaining) + '</tr>')), 'var(--line)'));
+    if (lowBalStudents.length) watch.push(sec('pendLowBal', '⚠️ Low balance', lowBalStudents.length, 'Students running low on classes with you.',
+      table(['Student', 'Subject', 'Classes left'], lowBalStudents.map(b => '<tr>' + td(studentMaintenanceLink(b.student.id)) + td(esc(b.subjectName)) + td('<b style="color:' + (b.remaining <= 2 ? 'var(--brick)' : '#e67e22') + '">' + b.remaining + '</b>') + '</tr>')), 'var(--line)'));
     if (notSeenList.length) watch.push(sec('pendNotSeen', '👀 Students not seen in 10+ days', notSeenList.length, 'Your students whose last class with you was more than 10 days ago.',
       table(['Student', 'Last class', 'Days ago'], notSeenList.map(n => '<tr>' + td(studentMaintenanceLink(n.student.id)) + td(esc(dayDate(n.lastDate))) + td(n.days) + '</tr>'))
       + '<button class="btn-small" style="margin-top:8px" onclick="setTeacherPortalTab(\'students\')">Open My Students</button>', 'var(--line)'));
@@ -24069,6 +24067,27 @@ function renderTeacherDashboard(teacher) {
     </section>
     <section class="teacher-dashboard-panel" data-dashboard-panel="students" ${teacherDashboardActiveTab!=='students'?'hidden':''}>
     ${milestonesHtml}
+    ${(()=>{
+      const tRenewalRows = renewalRows(teacher.id);
+      if (!tRenewalRows.length) return '';
+      return '<div class="card" id="teacherRenewalSection"><h2>Students needing renewal</h2><div class="hint">Your students whose remaining classes have reached zero, or who have never subscribed to a subject you teach.</div><div class="table-scroll"><table><tr><th>Student</th><th>Subject</th><th>Type</th><th>Subscribed</th><th>Used</th><th>Remaining</th></tr>'
+         + tRenewalRows.map(r=>'<tr><td>'+studentMaintenanceLink(r.studentId, r.studentName)+'</td><td>'+esc(r.subjectName)+'</td><td>'+(r.neverSubscribed?'<span class="hint">Never subscribed</span>':r.type)+'</td><td>'+r.subscribed+'</td><td>'+r.used+'</td><td class="low">'+r.remaining+'</td></tr>').join('')
+        + '</table></div></div>';
+    })()}
+    ${(()=>{
+      if (!lowBalStudents.length) return '';
+      var h='<div class="card" style="border-left:4px solid #e67e22">';
+      h+='<h2 style="color:#e67e22">⚠️ Low Balance Alert</h2>';
+      h+='<div class="hint">Your students who are running low on classes — a gentle nudge to renew before they run out.</div>';
+      h+='<div class="table-scroll"><table><tr><th>Student</th><th>Subject</th><th>Classes left</th></tr>';
+      lowBalStudents.forEach(function(b){
+        var color=b.remaining<=2?'var(--brick)':'#e67e22';
+        h+='<tr><td>'+studentMaintenanceLink(b.student.id, studentLabel(b.student))+'</td><td>'+esc(b.subjectName)+'</td>';
+        h+='<td style="color:'+color+';font-weight:700">'+b.remaining+(b.remaining===1?' class':' classes')+' left</td></tr>';
+      });
+      h+='</table></div></div>';
+      return h;
+    })()}
     ${(()=>{
       if (!notSeenList.length) return '';
       var h='<div class="card" style="border-left:4px solid var(--brick)">';
