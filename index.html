@@ -4767,6 +4767,9 @@ function teardownAppDataRealtime() {
 document.addEventListener('focusout', () => {
   if (appDataRealtimeRefreshPending) setTimeout(scheduleAppDataRealtimeRefresh, 150);
 });
+document.addEventListener('click', () => {
+  if (appDataRealtimeRefreshPending) setTimeout(scheduleAppDataRealtimeRefresh, 900);
+}, true);
 async function loadSupportTickets() {
   const isAdmin = currentRole === 'Admin';
   let q = sb.from('support_tickets').select('*').order('created_at', { ascending: false });
@@ -9140,11 +9143,18 @@ async function refreshAllData(silent) {
       loadChatConversations(),
       loadExpiryConfig(),
       loadHomework(),
+      loadStudyPlans(),
+      loadTeacherNotes(),
+      currentRole === 'Admin' || currentRole === 'Teacher' ? loadTeacherPrivateNotes() : Promise.resolve(),
+      currentRole === 'Teacher' ? loadClassFrequencyRows() : Promise.resolve(),
       loadPracticeAssignments(),
       // Picks up an admin switching this teacher's Question Bank on/off without a fresh login.
       currentRole === 'Teacher' ? loadTeacherQbAccess() : Promise.resolve(),
       currentRole === 'Teacher' ? loadTeacherResearchAccess() : Promise.resolve(),
-      currentRole === 'Student' || currentRole === 'Parent' ? loadResources() : Promise.resolve(),
+      ['Teacher', 'Student', 'Parent'].includes(currentRole) ? loadResources() : Promise.resolve(),
+      currentRole === 'Admin' || currentRole === 'Teacher' ? loadDemoLogs() : Promise.resolve(),
+      currentRole === 'Admin' && currentTab === 'registrations' ? loadRegistrations() : Promise.resolve(),
+      currentRole === 'Admin' && currentTab === 'wixbookings' ? loadWixBookings() : Promise.resolve(),
       currentRole === 'Admin' ? loadUsersAndParents() : Promise.resolve(),
       currentRole === 'Admin' || currentRole === 'Teacher' ? loadStarSettings() : Promise.resolve(),
       loadMyAnnouncements(),
