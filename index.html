@@ -4630,7 +4630,8 @@ async function loadTeacherPayrollRecords() {
       adjustment: Number(r.adjustment) || 0,
       adjustmentNote: r.adjustment_note || '',
       paid: !!r.paid, paidDate: r.paid_date || '', paidReference: r.paid_reference || '',
-      paidAmount: r.paid_amount == null ? null : Number(r.paid_amount)   // SQL 55; null on older rows
+      paidAmount: r.paid_amount == null ? null : Number(r.paid_amount), // SQL 55; null on older rows
+      paidRemarks: r.paid_remarks || ''
     }));
   }
 }
@@ -4962,14 +4963,31 @@ async function savePayrollPaymentDetails(teacherId) {
   if (!existing || !existing.paid) { payrollMsg = 'Only a paid payroll record can be edited here.'; payrollPaymentEditId = null; render(); return; }
   const dateEl = document.getElementById('prEditPaidDate_' + teacherId);
   const refEl = document.getElementById('prEditPaidRef_' + teacherId);
+  const remarksEl = document.getElementById('prEditPaidRemarks_' + teacherId);
   const paidDate = dateEl ? dateEl.value : existing.paidDate;
   const paidReference = refEl ? refEl.value.trim() : existing.paidReference;
+  const paidRemarks = remarksEl ? remarksEl.value.trim() : (existing.paidRemarks || '');
   if (paidDate && !/^\d{4}-\d{2}-\d{2}$/.test(paidDate)) { payrollMsg = 'Enter a valid payment date.'; render(); return; }
   if (paidDate && paidDate > todayStr) { payrollMsg = 'Payment date cannot be in the future.'; render(); return; }
   if (paidReference.length > 160) { payrollMsg = 'Payment mode / reference must be 160 characters or fewer.'; render(); return; }
-  const { error } = await sb.from('teacher_payroll_records').update({ paid_date: paidDate || null, paid_reference: paidReference, updated_at: new Date().toISOString() }).eq('id', existing.id).eq('paid', true);
+  if (paidRemarks.length > 500) { payrollMsg = 'Payment remarks must be 500 characters or fewer.'; render(); return; }
+  const oldPaymentDetails = { paid: true, paid_date: existing.paidDate || null, paid_reference: existing.paidReference || '', paid_remarks: existing.paidRemarks || '', paid_amount: existing.paidAmount };
+  const newPaymentDetails = { paid: true, paid_date: paidDate || null, paid_reference: paidReference, paid_remarks: paidRemarks, paid_amount: existing.paidAmount };
+  const { error } = await sb.from('teacher_payroll_records').update({ paid_date: paidDate || null, paid_reference: paidReference, paid_remarks: paidRemarks, updated_at: new Date().toISOString() }).eq('id', existing.id).eq('paid', true);
   if (error) payrollMsg = 'Payment details could not be saved: ' + (error.message || error.code || 'Unknown error');
-  else { existing.paidDate = paidDate; existing.paidReference = paidReference; payrollMsg = 'Payment details updated. Paid status and calculated amount were not changed.'; }
+  else {
+    existing.paidDate = paidDate; existing.paidReference = paidReference; existing.paidRemarks = paidRemarks;
+    if (auditLoggingEnabled) {
+      const { error: auditError } = await sb.from('audit_log').insert({
+        table_name: 'teacher_payroll_records', record_id: existing.id, action: 'UPDATE',
+        changed_by: currentUserId || null, changed_by_username: currentUsername || null,
+        old_data: oldPaymentDetails, new_data: newPaymentDetails
+      });
+      payrollMsg = auditError
+        ? 'Payment details saved, but the audit entry failed: ' + auditError.message
+        : 'Payment details updated. Paid status and calculated amount were not changed.';
+    } else payrollMsg = 'Payment details updated. Paid status and calculated amount were not changed (audit logging is disabled).';
+  }
   payrollPaymentEditId = null; render();
 }
 function startPayrollUndoPaid(teacherId) { payrollUndoPaidId = teacherId; render(); }
@@ -5083,7 +5101,7 @@ function salarySlipFigures(teacherId, month, includeCarryForward = true) {
     carryForwardItems: carry.items,
     netPayable: Math.max(0, preCarryPayable + appliedCarry),
     paid: pr ? pr.paid : false, paidDate: pr ? pr.paidDate : '', paidRef: pr ? pr.paidReference : '',
-    paidAmount: pr && pr.paid && pr.paidAmount != null ? pr.paidAmount : null
+    paidAmount: pr && pr.paid && pr.paidAmount != null ? pr.paidAmount : null, paidRemarks: pr && pr.paid ? (pr.paidRemarks || '') : ''
   };
 }
 
@@ -5171,6 +5189,7 @@ function salarySlipSheetHtml(f) {
     ${f.paid ? `<div class="paid-box"><div class="paid-top">✓ Payment Made</div><div class="paid-fields">
       ${f.paidDate ? `<div class="paid-field"><div class="lbl">Date</div><div class="val">${e(f.paidDate)}</div></div>` : ''}
       ${f.paidRef ? `<div class="paid-field"><div class="lbl">Reference / Mode</div><div class="val">${e(f.paidRef)}</div></div>` : ''}
+      ${f.paidRemarks ? `<div class="paid-field"><div class="lbl">Remarks</div><div class="val">${e(f.paidRemarks)}</div></div>` : ''}
       <div class="paid-field"><div class="lbl">Amount Paid</div><div class="val">${money(f.paidAmount != null ? f.paidAmount : f.netPayable)}</div></div>
     </div></div>${f.paidAmount != null && Math.abs(f.paidAmount - f.netPayable) > 0.005 ? `<div class="warn-box"><b>⚠ Classes changed after this was paid.</b> Paid ${money(f.paidAmount)}; the classes now add up to ${money(f.netPayable)} (difference ${money(f.netPayable - f.paidAmount)}).</div>` : ''}` : `<div class="pending-box">⏳ Payment pending for ${monthDisplay}</div>`}
     <div class="footer"><span>${e(SLIP_COMPANY.name)} · Confidential · Computer-generated slip, no signature needed</span><span>Generated ${today}</span></div>
