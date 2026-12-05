@@ -21053,7 +21053,7 @@ function teacherOpenHomeworkReview(studentId) {
   hwFilterStatus = 'submitted';
   render();
 }
-let teacherSharedPoolSelectedStudentIds = null;
+let teacherSharedPoolSelectedStudentIds = [];
 let teacherSharedPoolSearch = '';
 let teacherSharedPoolType = '';
 let teacherSharedPoolSubjectId = '';
@@ -21061,8 +21061,8 @@ function setTeacherSharedPoolSearch(value) {
   teacherSharedPoolSearch = value || '';
   render();
 }
-function setTeacherSharedPoolStudents(ids) {
-  teacherSharedPoolSelectedStudentIds = Array.isArray(ids) ? ids : [];
+function setTeacherSharedPoolStudent(id) {
+  teacherSharedPoolSelectedStudentIds = id ? [id] : [];
   teacherSharedPoolSubjectId = '';
   render();
 }
@@ -21071,19 +21071,13 @@ function setTeacherSharedPoolFilter(key, value) {
   else if (key === 'subject') teacherSharedPoolSubjectId = value || '';
   render();
 }
-function teacherSharedPoolToggleStudent(id, checked) {
-  const ids = teacherSharedPoolSelectedStudentIds || [];
-  teacherSharedPoolSelectedStudentIds = checked ? [...new Set([...ids, id])] : ids.filter(x => x !== id);
-  render();
-}
 function teacherSharedPoolLookupHtml(teacher, students) {
   const eligible = students;
-  if (teacherSharedPoolSelectedStudentIds === null) teacherSharedPoolSelectedStudentIds = eligible.map(st => st.id);
-  teacherSharedPoolSelectedStudentIds = teacherSharedPoolSelectedStudentIds.filter(id => eligible.some(st => st.id === id));
+  teacherSharedPoolSelectedStudentIds = (teacherSharedPoolSelectedStudentIds || []).filter(id => eligible.some(st => st.id === id));
   if (teacherSharedPoolType && !TYPES.includes(teacherSharedPoolType)) teacherSharedPoolType = '';
-  const selected = eligible.filter(st => teacherSharedPoolSelectedStudentIds.includes(st.id));
-  const optionHtml = eligible.map(st => '<label class="teacher-filter-option" style="display:flex;align-items:center;gap:9px;width:100%;box-sizing:border-box;padding:8px 10px;border-bottom:1px solid var(--line);font-weight:400;cursor:pointer"><input type="checkbox" style="margin:0;flex:0 0 auto" ' + (teacherSharedPoolSelectedStudentIds.includes(st.id) ? 'checked' : '') + ' onchange="teacherSharedPoolToggleStudent(&quot;' + escAttr(st.id) + '&quot;,this.checked)"><span>' + esc(studentLabel(st)) + '</span></label>').join('');
-  const selectedNamesHtml = selected.map(st => '<div style="padding:5px 8px;border-bottom:1px solid var(--line);line-height:1.35">' + esc(studentLabel(st)) + '</div>').join('');
+  const selectedStudentId = teacherSharedPoolSelectedStudentIds[0] || '';
+  const selected = selectedStudentId ? eligible.filter(st => st.id === selectedStudentId) : eligible;
+  const studentOptions = '<option value="">All students</option>' + eligible.map(st => '<option value="' + escAttr(st.id) + '"' + (selectedStudentId === st.id ? ' selected' : '') + '>' + esc(studentLabel(st)) + '</option>').join('');
   const typeOptions = '<option value="">All class types</option>' + TYPES.map(ty => '<option value="' + escAttr(ty) + '"' + (teacherSharedPoolType === ty ? ' selected' : '') + '>' + esc(ty) + '</option>').join('');
   const subjectMap = new Map();
   selected.forEach(st => uniqueSubjectsForStudentAndTeacher(st.id, teacher.id).forEach(sub => {
@@ -21095,7 +21089,7 @@ function teacherSharedPoolLookupHtml(teacher, students) {
   const subjectOptions = '<option value="">All subjects</option>' + subjectList.map(([key,name]) => '<option value="' + escAttr(name) + '"' + (String(teacherSharedPoolSubjectId).trim().toLowerCase() === key ? ' selected' : '') + '>' + esc(name) + '</option>').join('');
   return '<div class="teacher-student-filters" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));align-items:start;gap:14px;margin-top:14px">' +
     '<label style="display:block;min-width:0;font-weight:600">Search students<input type="search" placeholder="Search name, parent, phone or email…" value="' + escAttr(teacherStudentSearch) + '" oninput="teacherStudentsFilter(this.value)" style="display:block;width:100%;box-sizing:border-box;margin-top:7px;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:var(--paper)"></label>' +
-    '<div style="min-width:0"><label style="display:block;font-weight:600;margin-bottom:7px">Students (' + selected.length + ' selected)</label><details style="position:relative;border:1px solid var(--line);border-radius:9px;background:var(--paper);padding:11px 12px"><summary style="cursor:pointer;color:var(--ink);font-weight:500;min-height:20px">' + (selected.length ? 'Choose students · ' + selected.length + ' selected' : 'Select students') + '</summary><div style="position:absolute;z-index:30;left:0;right:0;top:calc(100% + 5px);max-height:280px;overflow:auto;background:var(--paper);border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 22px rgba(0,0,0,.14);padding:4px">' + (optionHtml || '<div class="hint" style="padding:8px">No students available.</div>') + '</div></details><div aria-label="Selected students" style="margin-top:8px;max-height:150px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-size:13px">' + (selectedNamesHtml || '<div class="hint" style="padding:8px">No students selected.</div>') + '</div><button class="btn-small" type="button" onclick="setTeacherSharedPoolStudents([])" style="margin-top:6px;padding:4px 0">Clear selection</button></div>' +
+    '<label style="display:block;min-width:0;font-weight:600">Student<select aria-label="Filter by student" onchange="setTeacherSharedPoolStudent(this.value)" style="display:block;width:100%;box-sizing:border-box;margin-top:7px;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:var(--paper)">' + studentOptions + '</select></label>' +
     '<label style="display:block;min-width:0;font-weight:600">Class type<select onchange="setTeacherSharedPoolFilter(&quot;type&quot;,this.value)" style="display:block;width:100%;box-sizing:border-box;margin-top:7px;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:var(--paper)">' + typeOptions + '</select></label>' +
     '<label style="display:block;min-width:0;font-weight:600">Subject<select onchange="setTeacherSharedPoolFilter(&quot;subject&quot;,this.value)" style="display:block;width:100%;box-sizing:border-box;margin-top:7px;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:var(--paper)">' + subjectOptions + '</select></label>' +
     '</div>';
