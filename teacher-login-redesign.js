@@ -39,6 +39,14 @@
       body.teacher-redesign-active .sidebar-content{min-width:0;padding:0 0 30px}
       body.teacher-redesign-active .teacher-menu-row{display:none}
       body.teacher-redesign-active .sidebar-content .card{border:1px solid #e1e6eb;border-radius:14px;background:#fff;box-shadow:0 3px 12px rgba(26,39,52,.045);padding:clamp(15px,2vw,22px);margin-bottom:14px}
+      body.teacher-redesign-active .teacher-home-hello{display:none!important}
+      body.teacher-redesign-active .sidebar-content .student-section{border:1px solid #e1e6eb;border-radius:14px;background:#fff;box-shadow:0 3px 12px rgba(26,39,52,.045);padding:clamp(15px,2vw,22px);margin-bottom:14px}
+      body.teacher-redesign-active .sidebar-content .stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0 16px}
+      body.teacher-redesign-active .sidebar-content .stat-card{border:1px solid #e1e7ec;border-radius:12px;background:#fff;box-shadow:0 3px 10px rgba(26,39,52,.035);padding:14px;cursor:pointer}
+      body.teacher-redesign-active .sidebar-content .stat-card .num{color:#245638;font-size:25px;font-weight:800}
+      body.teacher-redesign-active .sidebar-content .stat-card .label{color:#687686;font-size:11px;font-weight:700}
+      body.teacher-redesign-active .sidebar-content .table-scroll{border:1px solid #e5eaee;border-radius:10px;overflow:auto}
+      body.teacher-redesign-active .sidebar-content .empty{border:1px dashed #d3dce3;border-radius:10px;background:#f8fafb;color:#657383;padding:22px;text-align:center}
       body.teacher-redesign-active .sidebar-content h2{font-size:20px;letter-spacing:-.02em;color:#202832}
       body.teacher-redesign-active .sidebar-content h3{color:#283544}
       body.teacher-redesign-active .sidebar-content .hint{color:#687686}
