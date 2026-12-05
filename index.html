@@ -17354,7 +17354,7 @@ function renderStudents() {
     smInCard = `
       <div class="student-section" style="background:#e8f8ee">
       <h3>Subscription balances <button class="help-btn" onclick="openHelp('sub-balances',event)">?</button></h3>
-      <div class="hint">Individual balances are shown separately for each subject. Group classes are combined into one shared pool per teacher and shown once, with all contributing subjects listed.</div><div class="table-scroll"><table><tr><th>Subject / Group pool</th><th>Teacher</th><th>Type</th><th>Credits purchased</th><th>Classes used</th><th>Expired</th><th>Balance available</th><th>Balance source</th></tr>${balRows}</table></div>
+      <div class="hint">Individual balances are shown separately for each subject. Group classes are combined into one shared pool per teacher and shown once, with all contributing subjects listed.</div><div class="table-scroll"><table><tr><th>Subject / Group pool</th><th>Teacher</th><th>Type</th><th>Credits purchased</th><th>Classes used</th><th>Expired</th><th>Balance available</th><th>Balance source</th></tr>${visibleBalanceRows}</table></div>
 
       </div>
       <div class="student-section" style="background:#e8f8ee">
@@ -20207,8 +20207,14 @@ function renderStudentReportCards(student, viewMonth, monthSetterFn, titlePrefix
   // parts: optional list of cards to show (student login splits them across its menu). Left out = all cards.
   const want = p => !parts || parts.includes(p);
   const myEnrolledSubjects = byName(subjectsForStudent(student.id));
+  // Balance cards must follow the student's current class type in Student Maintenance.
+  // Keep legacy behaviour for records whose profile has no class type configured.
+  const profileClassType = TYPES.find(ty =>
+    String(student.classTypePreference || '').trim().toLowerCase() === ty.toLowerCase()
+  );
+  const balanceTypes = profileClassType ? [profileClassType] : TYPES;
   const balanceGroups = new Map();
-  myEnrolledSubjects.forEach(subj => TYPES.forEach(ty => {
+  myEnrolledSubjects.forEach(subj => balanceTypes.forEach(ty => {
     const key = ty === 'Group' && subj.teacherId ? 'Group|' + subj.teacherId : ty + '|subject|' + subj.id;
     if (!balanceGroups.has(key)) balanceGroups.set(key, { teacherId: ty === 'Group' ? (subj.teacherId || '') : '', type: ty, subjects: [] });
     balanceGroups.get(key).subjects.push(subj);
@@ -20234,6 +20240,7 @@ function renderStudentReportCards(student, viewMonth, monthSetterFn, titlePrefix
     const poolRow = `<tr style="background:rgba(60,94,66,.08);font-weight:700"><td>${esc(teacherName(group.teacherId))}</td><td>Combined shared Group pool</td><td>${group.type}</td><td>${sub}</td><td>${used}</td><td class="${left<=2?'low':'ok'}">${left}</td><td>Combined spendable balance</td></tr>`;
     return subjectRows + poolRow;
   }).filter(Boolean).join('') : '<tr><td colspan="7" class="hint">Not enrolled in any subject.</td></tr>';
+  const visibleBalanceRows = balRows || '<tr><td colspan="7" class="hint">No ' + esc(profileClassType || 'current class type') + ' subscription balance recorded.</td></tr>';
 
   const monthSessions = data.sessions.filter(s=>s.studentId===student.id && s.date.startsWith(viewMonth)).sort((a,b)=>a.date.localeCompare(b.date));
   const rows = monthSessions.length ? `
