@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "index.html"
+      - "teacher-workspace-utils.js"
       - "help-search.js"
       - "guides-src/teacher.py"
       - "scripts/check-inline-js.mjs"
@@ -35,6 +36,8 @@ jobs:
         run: node scripts/check-inline-js.mjs
       - name: Check Help & Search JavaScript
         run: node --check help-search.js
+      - name: Check Teacher Workspace utility JavaScript
+        run: node --check teacher-workspace-utils.js
       - name: Check teacher feature preservation
         run: node scripts/check-teacher-workspace.mjs
       - name: Check Teacher Guide source
