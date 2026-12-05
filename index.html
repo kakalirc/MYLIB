@@ -13369,7 +13369,7 @@ const SUPPORT_KB = {
 - Pending Action Items (top of the menu): everything waiting for you, such as today's classes past their time, class timings to correct, Class Frequency not set, demos to mark done, homework or papers to review, students without a study plan, unread chats and availability not set. Tap an item to go there. 'Keep an eye on' lists reminders that are not counted.
 - Star Teacher (below Pending Action Items, when the office has switched it on): a monthly points game, just for fun. Points for classes marked the same day, remarks, homework given and reviewed within 48 hours, practice papers, study plans, lesson prep, shared resources, demos, renewals and using the app. Levels Bronze 100, Silver 250, Gold 450, Platinum 700; badges stay in your trophy shelf. The +number in the menu is what you can earn right now (see Earn now). Only you see your points.
 - Demo classes: after you give a demo, press ✓ Mark done on your Dashboard and add a line on how it went. If the student joins you get a ₹100 bonus in payroll.
-- Class Schedule (Teaching): your classes by day or month. Set up a weekly schedule, add an extra class, mark a class done or remove a pending one. Classes at 00:00, 01:00 or 02:00 are placeholder times: put in the real time.
+- Class Schedule (Teaching): your classes by day or month. Set up a weekly schedule, add an extra class, edit or remove a pending class. Record attendance only through Give Attendance; a matching attendance record automatically updates the timetable to Done. Classes at 00:00, 01:00 or 02:00 are placeholder times: put in the real time.
 - Class Frequency (Teaching): how many classes each of your students has on each weekday, per subject. The office uses it for monthly fees and the schedule, so update it when a timetable changes.
 - My Students (Teaching): contact details, subjects and class balances (subscribed, used, left, next expiry) for students enrolled in your subjects. Use the search box to find one. New subscriptions (last 7 days, New student or Renewal) are listed at the top; the dashboard box 'New subscriptions' opens them.
 - Knowledge Arena (Learning): play the grade-appropriate games available to Teachers. Select a temporary grade for player mode; it does not change your teacher record. Admin-only question generation, review and publishing controls are not available to Teachers.
@@ -21931,9 +21931,7 @@ function cancelMarkDone() { markDoneDraft = null; render(); }
 // Same as Class Schedule → Mark done, with Online/Offline filled in from the student's preference or the last class.
 function teacherTodayGiveAttendance(id) {
   const entry = scheduledClasses.find(s => s.id === id);
-  scheduleMsg = '';
-  startMarkDone(id);
-  if (!entry || !markDoneDraft) return;
+  if (!entry || currentRole !== 'Teacher' || entry.teacherId !== currentLinkedId || entry.status === 'Done') return;
   const st = data.students.find(s => s.id === entry.studentId);
   let mode = st && (st.modePreference === 'Online' || st.modePreference === 'Offline') ? st.modePreference : '';
   if (!mode) {
@@ -21941,7 +21939,11 @@ function teacherTodayGiveAttendance(id) {
       .sort((a, b) => b.date.localeCompare(a.date))[0];
     if (last && (last.mode === 'Online' || last.mode === 'Offline')) mode = last.mode;
   }
-  markDoneDraft.mode = mode;
+  // Use the single Give Attendance workflow. This only pre-fills the form; it does not save attendance.
+  logDraft = { ...logDraft, date: entry.date, teacherId: entry.teacherId, studentId: entry.studentId,
+    subjectId: entry.subjectId, classType: entry.classType, mode: mode || 'Offline', count: 1, status: 'Present', remarks: '' };
+  logMsg = '';
+  setTeacherPortalTab('attendance');
   render();
 }
 async function confirmMarkDone(isAdminCaller) {
@@ -22530,7 +22532,7 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
                 <button class="btn-small btn-primary" onclick="saveEditSchedule('${entry.id}')">Save</button>
                 <button class="btn-small" onclick="cancelEditSchedule()">Cancel</button>
               ` : `
-                ${canMarkDone(entry,isAdminCaller) ? `<button class="btn-small btn-primary" onclick="startMarkDone('${entry.id}')">Mark done</button>` : (entry.status==='Pending' ? `<span class="hint">${entry.date>todayStr?'Not yet — this class has not happened.':'Reschedule to the current month first.'}</span>` : '')}
+                ${entry.status==='Pending' && entry.date>todayStr ? `<span class="hint">Not yet — this class has not happened.</span>` : ''}
                 ${canEditSchedule(entry,isAdminCaller) ? `<button class="btn-small" onclick="startEditSchedule('${entry.id}')">Edit</button>` : ''}
                 ${isAdminCaller && entry.status==='Pending' ? `<button class="btn-small" onclick="startReassignSchedule('${entry.id}')">Reassign</button>` : ''}
                 ${canUndoSchedule(entry,isAdminCaller) ? `<button class="btn-small" style="color:var(--brick);border-color:var(--brick)" onclick="undoScheduledClassAction('${entry.id}')">Undo</button>` : ''}
@@ -22553,8 +22555,6 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
   `;
   return `
     ${isAdminCaller ? weeklyPatternHtml + existingFutureClassesHtml + generatedClassesHtml + extraClassHtml + scheduleListHtml : teacherTabsHtml}
-    ${markDoneModalHtml(isAdminCaller)}
-    ${markDoneSuccessPopupHtml()}
     ${reassignModalHtml()}
   `;
 }
@@ -24191,8 +24191,7 @@ function renderTeacherDashboard(teacher) {
     })()}
     ${teacherPrivateNoteCardHtml(teacher)}
     </details>
-    ${markDoneModalHtml(false)}
-    ${markDoneSuccessPopupHtml()}`;
+    `;
 }
 async function revealEarnings() {
   if (!earningsRevealPwd.trim()) return;
@@ -24783,7 +24782,7 @@ const HELP = {
   'payroll': { t:'Teacher payroll', b:'<ul><li>Each teacher\'s earnings for the selected month — classes given multiplied by their per-class rate.</li><li>A ₹100 demo bonus is added for each demo that was Converted to a student that month.</li><li>Rates are set in the Fees tab under Fee setup.</li><li>Toggle the breakdown by category and class type with the Show/Hide button.</li><li>📄 Salary Slip opens a printable slip for one teacher. With All Teachers picked, 📄 Print all salary slips puts every teacher\'s slip in one window, one per page, so you can save them as a single PDF.</li></ul>' },
   'weekly-setup': { t:'Set up weekly schedule', b:"<ul><li>All Students, All Subjects and All Types are selected by default. The filters can be narrowed to one student, subject and class type.</li><li>Bulk setup uses each matching student/subject Class Frequency, preserves existing times on matching dates and uses provisional defaults for new classes.</li><li>To enter specific times, select one student, one subject and one class type. An entered time overrides an existing Pending class time for that date; a blank time preserves it.</li><li>Done classes are never changed. Subscription limits, teacher leave and time-conflict rules continue to apply.</li></ul>" },
   'extra-class': { t:'Schedule an extra class', b:"<ul><li>Adds a single one-off class — useful for makeup or exam-time sessions.</li><li>Still counts within the student's subscribed limit.</li></ul>" },
-  'class-schedule': { t:'Class Schedule', b:'<ul><li><b>Pending</b> — upcoming or overdue (date passed, not yet marked done).</li><li><b>Done</b> — marked done; attendance is on record and counts toward the subscription limit.</li><li>Overdue Pending classes are excluded from the scheduling limit. They remain visible for historical reference unless removed by the existing attendance-sync cleanup rule. Click X to remove a Pending class manually.</li></ul>' },
+  'class-schedule': { t:'Class Schedule', b:'<ul><li><b>Pending</b> — upcoming or overdue; attendance has not yet been matched to this timetable entry.</li><li><b>Done</b> — attendance has been recorded through Give Attendance and linked to this class.</li><li>Always record a class through <b>Give Attendance</b>, not from the timetable. The timetable updates automatically when attendance matches the student, teacher, subject, date and class type.</li><li>Overdue Pending classes remain visible for reference unless removed by the existing attendance-sync cleanup rule. Click X to remove a Pending class manually.</li></ul>' },
   'my-attendance': { t:'My Attendance Report', b:'<ul><li>Your class-by-class record for the selected month.</li><li>The total is the basis for your payroll calculation.</li></ul>' },
   'my-details': { t:'My Details', b:'<ul><li>Your contact information as held by the institute.</li><li>Update parent name, email, address and phone numbers here.</li><li>Student name is set by the Admin and cannot be changed here.</li></ul>' },
   'student-dashboard': { t:'Your dashboard', b:'<ul><li>Classes remaining is your lowest balance across all subjects.</li><li>A red banner appears if any classes are expiring soon — use them before the date shown.</li><li>Pending fee requests shows payments the Admin has raised that are not yet paid.</li><li>Attended this month counts classes logged for you in the current calendar month.</li></ul>' },
