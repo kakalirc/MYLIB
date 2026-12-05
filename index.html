@@ -21468,16 +21468,22 @@ function renderTeacherStudyPlans(teacher) {
             : r.planStatus==='in_progress'
               ? `<span class="tag" style="background:var(--gold);color:#fff;font-size:10px">🔄 In progress</span>`
               : `<span class="tag" style="background:var(--line);color:var(--muted);font-size:10px">Not started</span>`;
+          const approvalBadge = r.plan && r.plan.approvalStatus === 'approved' ? '<span class="tag" style="color:var(--forest);font-size:10px">✓ Approved</span>' : '<span class="tag" style="color:var(--brick);font-size:10px">Approval pending</span>';
           return `<div style="display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line);flex-wrap:wrap">
             <div style="flex:1;min-width:125px;font-size:13px;font-weight:600;color:var(--ink)">${esc(r.subj.name)}</div>
             <div style="font-size:12px;color:var(--muted);white-space:nowrap">${r.total} topics · ${r.done} done</div>
             ${progress}
             ${badge}
+            ${approvalBadge}
             <div style="font-size:11px;color:var(--muted);white-space:nowrap">${updatedLabel}</div>
             <button class="btn-small" onclick="studyPlanOpenEdit('${r.student.id}','${r.subj.id}')">Edit</button>
           </div>`;
         }).join('')}
       </div>`).join('');
+
+  // Existing topic plans that still need explicit teacher approval.
+  const unapprovedPlans = rows.filter(r => r.plan && r.total > 0 && r.plan.approvalStatus !== 'approved');
+  const unapprovedPlansHtml = unapprovedPlans.length ? `<div style="border:1px solid var(--line);border-radius:10px;overflow:hidden">${unapprovedPlans.map(r=>`<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap"><div style="flex:1;min-width:150px;font-size:13px;font-weight:600">${esc(r.student.name)}</div><div style="flex:1;min-width:120px;font-size:13px;color:var(--muted)">${esc(r.subj.name)}</div><span class="tag" style="color:var(--brick)">Approval pending</span><button class="btn-small" onclick="studyPlanOpenEdit('${r.student.id}','${r.subj.id}')">Review & approve</button></div>`).join('')}</div>` : '<div class="empty">All saved Study Plans are approved.</div>';
 
   // Missing plans: mapped student-subject pairs without a saved plan containing topics.
   const pendingPlans = rows
@@ -21499,7 +21505,7 @@ function renderTeacherStudyPlans(teacher) {
 
   const howToUseHtml = `<div style="margin:10px 0 18px;padding:12px 14px;background:var(--paper);border:1px solid var(--line);border-radius:10px">
     <div style="font-size:14px;font-weight:700;color:var(--ink);margin-bottom:5px">How to use Study Plans</div>
-    <div style="font-size:12px;color:var(--muted);line-height:1.65">Select <b>+ New plan</b> to choose a student and subject. Add topics manually, use <b>Suggest topics</b>, or extract topics from an uploaded textbook. Set each topic to <b>Not started</b>, <b>In progress</b> or <b>Done</b>, then select <b>Save plan</b>. Students and parents can view the saved plan and its progress in their portal.</div>
+    <div style="font-size:12px;color:var(--muted);line-height:1.65">Select <b>+ New plan</b> to choose a student and subject. Add topics manually, use <b>Suggest topics</b>, or extract topics from an uploaded textbook. Set each topic to <b>Not started</b>, <b>In progress</b> or <b>Done</b>, then select <b>Save plan</b> and <b>Approve Study Plan</b> when the topic roadmap is ready. Material topic changes return an approved plan to draft until it is approved again. Students and parents can view the saved plan and its progress in their portal.</div>
   </div>`;
 
   return `<div class="card">
@@ -21514,6 +21520,10 @@ function renderTeacherStudyPlans(teacher) {
     <div style="margin-top:22px">
       <div class="hint" style="margin-bottom:10px">Class Gap Analysis reviews study-plan progress across students for the selected subject. It highlights topics that may need more attention and helps you decide what to revise or reinforce in class.</div>
       ${gapCard}
+    </div>
+    <div style="margin-top:22px">
+      <div style="font-size:15px;font-weight:700;color:var(--ink);margin-bottom:10px">Study Plans Awaiting Approval · ${unapprovedPlans.length}</div>
+      ${unapprovedPlansHtml}
     </div>
     <div style="margin-top:22px">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
