@@ -4964,7 +4964,7 @@ async function savePayrollPaymentDetails(teacherId) {
   const refEl = document.getElementById('prEditPaidRef_' + teacherId);
   const paidDate = dateEl ? dateEl.value : existing.paidDate;
   const paidReference = refEl ? refEl.value.trim() : existing.paidReference;
-  if (paidDate && !/^\\d{4}-\\d{2}-\\d{2}$/.test(paidDate)) { payrollMsg = 'Enter a valid payment date.'; render(); return; }
+  if (paidDate && !/^\d{4}-\d{2}-\d{2}$/.test(paidDate)) { payrollMsg = 'Enter a valid payment date.'; render(); return; }
   if (paidDate && paidDate > todayStr) { payrollMsg = 'Payment date cannot be in the future.'; render(); return; }
   if (paidReference.length > 160) { payrollMsg = 'Payment mode / reference must be 160 characters or fewer.'; render(); return; }
   const { error } = await sb.from('teacher_payroll_records').update({ paid_date: paidDate || null, paid_reference: paidReference, updated_at: new Date().toISOString() }).eq('id', existing.id).eq('paid', true);
