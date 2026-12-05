@@ -21095,7 +21095,8 @@ function teacherSharedPoolLookupHtml(teacher, students) {
     '</div>';
 }
 function teacherSharedPoolDetailsHtml(teacher, students) {
-  const selected = students.filter(st => (teacherSharedPoolSelectedStudentIds || []).includes(st.id));
+  const selectedIds = teacherSharedPoolSelectedStudentIds || [];
+  const selected = selectedIds.length ? students.filter(st => selectedIds.includes(st.id)) : students;
   const details = selected.map(student => {
     const types = TYPES.filter(ty => (!teacherSharedPoolType || ty === teacherSharedPoolType) && (studentPoolSubscribed(student.id, teacher.id, ty) !== 0 || studentPoolUsed(student.id, teacher.id, ty) !== 0));
     return '<div style="border-top:1px solid var(--line);padding-top:12px;margin-top:12px"><h4 style="margin:0 0 8px">' + esc(studentLabel(student)) + '</h4>' + (types.map(ty => sharedPoolDetailHtml(student.id, teacher.id, ty, teacherSharedPoolSubjectId)).join('') || '<div class="hint">No entries for this selection.</div>') + '</div>';
