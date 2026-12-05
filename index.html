@@ -21150,6 +21150,7 @@ async function saveTeacherLessonPlan(makeReady) {
   const item=plan&&(plan.items||[]).find(i=>String(i.id)===String(lessonPlanTopicId));
   if(!plan||!item){lessonPlanMsg='The selected topic is no longer in this Study Plan. Refresh and select it again.';render();return;}
   if(!lessonPlanDraft.title.trim()){lessonPlanMsg='Enter a Lesson Plan title.';render();return;}
+  if(makeReady&&!lessonPlanScheduledClassId){lessonPlanMsg='Select the scheduled class before marking this Lesson Plan Ready.';render();return;}
   lessonPlanSaving=true;lessonPlanMsg='';render();
   const linkedClass=(data.lessonPlanClasses||[]).find(c=>c.id===lessonPlanScheduledClassId);
   const payload={teacher_id:currentLinkedId,student_id:lessonPlanStudentId,subject_id:lessonPlanSubjectId,study_plan_id:plan.id,study_plan_item_id:String(item.id),topic_snapshot:item.topic,scheduled_class_id:linkedClass?linkedClass.id:null,planned_for:linkedClass?linkedClass.date:null,title:lessonPlanDraft.title.trim(),learning_objectives:lessonPlanDraft.objectives.trim()||null,teaching_steps:lessonPlanDraft.steps.split('\n').map(x=>x.trim()).filter(Boolean),materials:lessonPlanDraft.materials.trim()||null,homework_notes:lessonPlanDraft.homework.trim()||null,assessment_notes:lessonPlanDraft.assessment.trim()||null,status:'draft',created_by:currentUserId};
@@ -21176,7 +21177,7 @@ async function requestLessonPlanException() {
   const reason=(lessonPlanExceptionReason||'').trim();
   if(reason.length<10){lessonPlanMsg='Please explain the reason (at least 10 characters).';render();return;}
   if(!lessonPlanStudentId||!lessonPlanSubjectId){lessonPlanMsg='Select the student and subject first.';render();return;}
-  const {error}=await sb.from('student_lifecycle_exceptions').insert({teacher_id:currentLinkedId,student_id:lessonPlanStudentId,subject_id:lessonPlanSubjectId,stage:'lesson_plan_ready',reason,requested_by:currentUserId});
+  const {error}=await sb.from('student_lifecycle_exceptions').insert({teacher_id:currentLinkedId,student_id:lessonPlanStudentId,subject_id:lessonPlanSubjectId,stage:'lesson_plan_ready',scheduled_class_id:lessonPlanScheduledClassId||null,reason,requested_by:currentUserId});
   if(error) lessonPlanMsg='Exception request failed: '+error.message;
   else {lessonPlanMsg='Exception request sent to Admin for review.';lessonPlanExceptionReason='';}
   render();
@@ -21202,7 +21203,7 @@ function renderTeacherLessonPlans(teacher) {
     form+='<div style="margin-top:12px">'+(plan&&plan.approvalStatus==='approved'?'<span class="tag" style="color:var(--forest)">Study Plan approved</span>':'<span class="tag" style="color:var(--brick)">Study Plan approval required</span>');
     form+='<select onchange="lessonPlanTopicId=this.value;render()" style="width:100%;margin-top:8px">'+topicOptions+'</select>';
     const classOptions=(data.lessonPlanClasses||[]).filter(c=>c.student_id===lessonPlanStudentId&&c.subject_id===lessonPlanSubjectId).map(c=>'<option value="'+c.id+'" '+(lessonPlanScheduledClassId===c.id?'selected':'')+'>'+esc(c.date+' · '+c.time+' · '+(c.class_type||'Class'))+'</option>').join('');
-    form+='<select onchange="lessonPlanScheduledClassId=this.value" style="width:100%;margin-top:8px"><option value="">No scheduled class linked (topic-level plan)</option>'+classOptions+'</select>';
+    form+='<select onchange="lessonPlanScheduledClassId=this.value" style="width:100%;margin-top:8px"><option value="">Select scheduled class (required for Ready)</option>'+classOptions+'</select>';
     if(!plan||plan.approvalStatus!=='approved'){
       form+='<div class="hint" style="margin-top:8px">Save a draft now; marking it Ready requires an approved Study Plan. Genuine exceptions require Admin approval.</div><textarea rows="2" placeholder="Reason for exception request (minimum 10 characters)" oninput="lessonPlanExceptionReason=this.value" style="width:100%;margin-top:8px">'+esc(lessonPlanExceptionReason)+'</textarea><button class="btn-small" style="margin-top:6px" onclick="requestLessonPlanException()">Request Admin exception</button>';
     }
@@ -21212,7 +21213,7 @@ function renderTeacherLessonPlans(teacher) {
     form+='<textarea rows="2" oninput="lessonPlanDraft.materials=this.value" placeholder="Teaching materials / resources" style="width:100%;margin-top:8px">'+esc(lessonPlanDraft.materials)+'</textarea>';
     form+='<textarea rows="2" oninput="lessonPlanDraft.homework=this.value" placeholder="Homework / practice (if applicable)" style="width:100%;margin-top:8px">'+esc(lessonPlanDraft.homework)+'</textarea>';
     form+='<textarea rows="2" oninput="lessonPlanDraft.assessment=this.value" placeholder="Assessment / understanding check (if applicable)" style="width:100%;margin-top:8px">'+esc(lessonPlanDraft.assessment)+'</textarea>';
-    form+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn-primary" onclick="saveTeacherLessonPlan(false)" '+(lessonPlanSaving?'disabled':'')+'>Save draft</button><button class="btn-secondary" onclick="saveTeacherLessonPlan(true)" '+(lessonPlanSaving||!plan||plan.approvalStatus!=='approved'?'disabled':'')+'>Save & Mark Ready</button><button class="btn-small" onclick="lessonPlanEditingId=\'\';lessonPlanDraft={title:\'\',objectives:\'\',steps:\'\',materials:\'\',homework:\'\',assessment:\'\'};lessonPlanTopicId=\'\';render()">Clear</button></div>';
+    form+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn-primary" onclick="saveTeacherLessonPlan(false)" '+(lessonPlanSaving?'disabled':'')+'>Save draft</button><button class="btn-secondary" onclick="saveTeacherLessonPlan(true)" '+(lessonPlanSaving||!lessonPlanScheduledClassId||!plan||plan.approvalStatus!=='approved'?'disabled':'')+'>Save & Mark Ready</button><button class="btn-small" onclick="lessonPlanEditingId=\'\';lessonPlanDraft={title:\'\',objectives:\'\',steps:\'\',materials:\'\',homework:\'\',assessment:\'\'};lessonPlanTopicId=\'\';render()">Clear</button></div>';
     form+='</div>';
   }
   if(lessonPlanMsg) form+='<div class="hint" style="margin-top:8px;color:var(--brick)">'+esc(lessonPlanMsg)+'</div>';
