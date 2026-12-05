@@ -4630,7 +4630,7 @@ async function loadTeacherPayrollRecords() {
       adjustment: Number(r.adjustment) || 0,
       adjustmentNote: r.adjustment_note || '',
       paid: !!r.paid, paidDate: r.paid_date || '', paidReference: r.paid_reference || '',
-      paidAmount: r.paid_amount == null ? null : Number(r.paid_amount)   // SQL 55; null on older rows,
+      paidAmount: r.paid_amount == null ? null : Number(r.paid_amount), // SQL 55; null on older rows
       paidRemarks: r.paid_remarks || ''
     }));
   }
