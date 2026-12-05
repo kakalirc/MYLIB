@@ -23836,10 +23836,10 @@ function renderTeacherDashboard(teacher) {
     { num: unreadChats, label: `Unread chat${unreadChats===1?'':'s'}`, tab: 'chat' },
     { num: newSubs.length, label: `New subscription${newSubs.length===1?'':'s'} (last ${NEW_SUBS_DAYS} days)` + (newSubsUnseen ? ` · <b style="color:var(--forest)">${newSubsUnseen} not seen yet</b>` : ''), tab: null, action: "setTeacherPortalTab('students');var e=document.getElementById('teacherNewSubs');if(e)e.scrollIntoView({behavior:'smooth'})" },
     ...(demosToday > 0 ? [{ num: demosToday, zero: false, label: 'Demo'+(demosToday===1?' class':' classes')+' today', tab: null, action: "setTeacherDashboardTab('demos')" }] : []),
-    ...(data.demoLogs.filter(d=>d.teacherId===teacher.id).length ? [{ num: '₹'+demoBonusForTeacher(teacher.id, teacherEarningsMonth).toFixed(0), zero: demoBonusForTeacher(teacher.id, teacherEarningsMonth)===0, label: 'Demo bonus this month', tab: null, action: "var el=document.getElementById('teacherDemoSection');if(el)el.scrollIntoView({behavior:'smooth'})" }] : []),
+    ...(data.demoLogs.filter(d=>d.teacherId===teacher.id).length ? [{ num: '₹'+demoBonusForTeacher(teacher.id, teacherEarningsMonth).toFixed(0), zero: demoBonusForTeacher(teacher.id, teacherEarningsMonth)===0, label: 'Demo bonus this month', tab: null, action: "setTeacherDashboardTab('demos')" }] : []),
     ...(studentsWithoutPlan > 0 ? [{ num: studentsWithoutPlan, zero: false, label: `Student${studentsWithoutPlan===1?'':'s'} without a study plan`, tab: null, action: "setTeacherPortalTab('studyplans')" }] : []),
   ];
-  if (expirySettings.enabled) cards.push({ num: expiringClasses, label: `Class${expiringClasses===1?'':'es'} expiring in ${EXPIRY_WARN_DAYS} days`, action: "var e=document.getElementById('expiryList'); if(e) e.scrollIntoView({behavior:'smooth'})" });
+  if (expirySettings.enabled) cards.push({ num: expiringClasses, label: `Class${expiringClasses===1?'':'es'} expiring in ${EXPIRY_WARN_DAYS} days`, action: "setTeacherDashboardTab('actions')" });
   const expiryListHtml = expiring.length ? `
     <div class="card" id="expiryList">
       <h2>Expiring in the next ${EXPIRY_WARN_DAYS} days</h2>
@@ -24137,7 +24137,6 @@ function renderTeacherDashboard(teacher) {
     </div>
     ${starSafe(() => starDashLineHtml(teacher), 'dashboard')}
     ${celebHtml}
-    ${milestonesHtml}
     </section>
     <section class="teacher-dashboard-panel" data-dashboard-panel="support" ${teacherDashboardActiveTab!=='support'?'hidden':''}>
     <section class="card teacher-home-more" aria-label="AI helpers and student notes">
