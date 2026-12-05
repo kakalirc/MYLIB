@@ -21006,7 +21006,7 @@ function renderTeacherStudentWorkspace(teacher) {
     </div>
     <div class="card">
       <h3 style="margin:0 0 6px">📚 Study Plan</h3>${progress}${topicHtml}
-      <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn-small btn-primary" onclick="teacherWorkspaceGo('studyplans')">Open / Update Study Plan</button><button class="btn-small" onclick="teacherWorkspaceGo('research')">✨ Lesson Prep</button></div>
+      <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn-small btn-primary" onclick="teacherWorkspaceGo('studyplans')">Open / Update Study Plan</button><button class="btn-small" onclick="teacherWorkspaceGo('lessonplans')">Create Lesson Plan</button><button class="btn-small" onclick="teacherWorkspaceGo('research')">✨ AI Lesson Prep</button></div>
     </div>
     <div class="card">
       <h3 style="margin:0 0 6px">✍️ Homework</h3>${hwSummary}
@@ -21061,6 +21061,9 @@ function teacherWorkspaceGo(tab, action) {
   if (tab === 'studyplans') {
     studyPlanFilterStudent = student.name || studentLabel(student);
     studyPlanFilterSubjectId = subject ? subject.id : '';
+  } else if (tab === 'lessonplans') {
+    lessonPlanStudentId = student.id; lessonPlanSubjectId = subject ? subject.id : ''; lessonPlanTopicId = ''; lessonPlanScheduledClassId = ''; lessonPlanEditingId = '';
+    lessonPlanDraft = {title:'',objectives:'',steps:'',materials:'',homework:'',assessment:''}; lessonPlanMsg = '';
   } else if (tab === 'homework') {
     hwFilterStudentId = student.id;
     hwFilterStatus = action === 'review' ? 'submitted' : '';
