@@ -3091,6 +3091,7 @@ function setTeacherPortalTab(t) {
   // Legacy bookmarks and in-app links remain valid, but open the consolidated workspace.
   if (t === 'myfrequency') { t = 'schedule'; teacherScheduleTab = 'overview'; }
   else if (t === 'frequency') { t = 'schedule'; teacherScheduleTab = 'weekly'; }
+  else if (t === 'availability') { t = 'schedule'; teacherScheduleTab = 'availability'; }
   teacherPortalTab = t;
   if (t === 'dashboard' || t === 'pendingactions') { loadClassFrequencyRows().then(() => render()); loadTeacherPendingExtras(true); }
   if (t === 'schedule') {
@@ -13393,7 +13394,7 @@ const SUPPORT_KB = {
 - My Attendance Report (Attendance): your classes for the month, by student.
 - Earnings (Dashboard): tap to unlock with your password; shows classes × your rate, demo bonuses, adjustment, paid status and the 📄 Salary Slip once paid.
 - Analytics: My Demo Analysis shows your assigned demos from linked bookings and demo logs (counted once), period totals, completed / converted / pending / lost outcomes, conversion rate (converted ÷ completed), subject conversion, monthly conversions and the assigned-demo register. Class Delivery Intelligence shows scheduled, conducted, absent, pending and overdue classes, delivery / attendance rates, a 14-day trend, teacher/student breakdowns and overdue records. Teacher Performance Intelligence shows your own workload, students, group / individual classes, subject workload, six-month delivery / attendance trends, student engagement and overdue classes. These are read-only reports scoped to your teacher account and depend on recorded source data.
-- Availability (Attendance): your weekly teaching hours, leave dates and a free slots report.
+- My Availability (Class Schedule): set your weekly teaching hours, record leave dates and review your free-slots report. Open Class Schedule → My Availability. This is advisory availability; actual class scheduling rules still apply.
 - My Profile (Account): your details and your online class link.
 - Setup (Account): change your password.
 - Chat: message Admin and others (💬 Chat button at the top).
@@ -22301,7 +22302,7 @@ async function submitWeeklyPattern(teacherId) {
   weeklyPatternMsg=parts.join(' '); weeklyPatternPreview=null; render();
 }
 function setTeacherScheduleSection(section) {
-  const allowed = ['timetable','weekly','overview','extra'];
+  const allowed = ['timetable','weekly','overview','extra','availability'];
   // Legacy in-workspace frequency links now open the single Weekly Setup workflow.
   if (section === 'frequency') section = 'weekly';
   teacherScheduleTab = allowed.includes(section) ? section : 'timetable';
@@ -22323,7 +22324,7 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
     // A different teacher's card: start from a clean draft so another teacher's student is never carried over.
     if (weeklyPatternTeacherId) { weeklyPatternDraft = { studentId: 'all', subjectId: 'all', classType: 'all', startDate: todayStr, days: [] }; weeklyPatternPreview = null; weeklyGeneratedView = null; weeklyPatternMsg = ''; }
     weeklyPatternTeacherId = teacher.id;
-    if (!['timetable','weekly','overview','extra'].includes(teacherScheduleTab)) teacherScheduleTab = 'timetable';
+    if (!['timetable','weekly','overview','extra','availability'].includes(teacherScheduleTab)) teacherScheduleTab = 'timetable';
   }
   // Admins don't load Class Frequency at login; load it once so the weekly card can find each student's saved frequency.
   if (isAdminCaller && !weeklyPatternAdminFreqLoaded && !frequencyLoading) { weeklyPatternAdminFreqLoaded = true; loadClassFrequencyRows().then(() => render()); }
@@ -22481,9 +22482,11 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
       <button type="button" role="tab" aria-selected="${teacherScheduleTab==='weekly'?'true':'false'}" class="btn-small ${teacherScheduleTab==='weekly'?'btn-primary':''}" onclick="setTeacherScheduleSection('weekly')">Weekly Setup</button>
       <button type="button" role="tab" aria-selected="${teacherScheduleTab==='overview'?'true':'false'}" class="btn-small ${teacherScheduleTab==='overview'?'btn-primary':''}" onclick="setTeacherScheduleSection('overview')">Weekly Overview</button>
       <button type="button" role="tab" aria-selected="${teacherScheduleTab==='extra'?'true':'false'}" class="btn-small ${teacherScheduleTab==='extra'?'btn-primary':''}" onclick="setTeacherScheduleSection('extra')">Extra Class</button>
+      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='availability'?'true':'false'}" class="btn-small ${teacherScheduleTab==='availability'?'btn-primary':''}" onclick="setTeacherScheduleSection('availability')">My Availability</button>
     </div>
     ${teacherScheduleTab==='timetable' ? scheduleListHtml + existingFutureClassesHtml + generatedClassesHtml
       : teacherScheduleTab==='extra' ? extraClassHtml
+      : teacherScheduleTab==='availability' ? teacherLeaveManageHtml(teacher.id) + availabilityManageHtml(teacher.id, 'My') + availabilityReportHtml(teacher.id)
       : teacherScheduleTab==='overview' ? renderTeacherMyStudentsClassFrequency(teacher)
       : weeklyPatternHtml}
   `;
@@ -24397,7 +24400,6 @@ function renderTeacherPortal() {
       ['attendance', 'Give Attendance'],
       ['schedule', 'Class Schedule'],
       ['report', 'My Attendance Report'],
-      ['availability', 'Availability'],
     ]},
     { label: 'My Students', tabs: [
       ['students', 'My Students'],
@@ -24531,7 +24533,9 @@ function teacherPortalBodyHtml(teacher) {
     return renderTeacherResearch(teacher);
   }
   if (teacherPortalTab === 'availability') {
-    return teacherLeaveManageHtml(teacher.id) + availabilityManageHtml(teacher.id) + availabilityReportHtml(teacher.id);
+    // Legacy page state now opens the consolidated Class Schedule > My Availability tab.
+    teacherPortalTab = 'schedule'; teacherScheduleTab = 'availability';
+    return renderTeacherSchedule(teacher, false);
   }
   if (teacherPortalTab === 'attendance') {
     return renderTeacherAttendance(teacher);
