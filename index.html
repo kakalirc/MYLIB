@@ -21077,7 +21077,7 @@ function teacherSharedPoolToggleStudent(id, checked) {
   render();
 }
 function teacherSharedPoolLookupHtml(teacher, students) {
-  const eligible = students.filter(st => TYPES.some(ty => studentPoolSubscribed(st.id, teacher.id, ty) !== 0 || studentPoolUsed(st.id, teacher.id, ty) !== 0));
+  const eligible = students;
   if (teacherSharedPoolSelectedStudentIds === null) teacherSharedPoolSelectedStudentIds = eligible.map(st => st.id);
   teacherSharedPoolSelectedStudentIds = teacherSharedPoolSelectedStudentIds.filter(id => eligible.some(st => st.id === id));
   if (teacherSharedPoolType && !TYPES.includes(teacherSharedPoolType)) teacherSharedPoolType = '';
