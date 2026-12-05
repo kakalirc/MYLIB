@@ -15523,7 +15523,7 @@ async function actuallySaveSessionEdit(id, count, date) {
 // so Teachers & Subjects (key 'setup') shows as #teachers-subjects. Old #users links still work.
 const TAB_HASH = { users: 'setup', setup: 'teachers-subjects', onboarding: 'student-onboarding' };
 function tabFromHash(h) { const k = Object.keys(TAB_HASH).find(k => TAB_HASH[k] === h); return k || h; }
-function setTab(t) { currentTab = t; if (t === 'setup' && setupSubTab === 'frequency') loadClassFrequencyRows().then(() => render()); trackUse('tab:' + t, true); location.hash = TAB_HASH[t] || t; window.scrollTo(0, 0); mobileTabMenuOpen = false; addConfirmMsg = { teacher: '', student: '' }; saveConfirmMsg = { teacher: '', subject: '' }; parentAddMsg = ''; addingChildToParentId = null; wixBookingsMsg = ''; wixBookingActionId = null; wixBookingEditId = null; wixBookingEditDraft = {}; if (t !== 'reports') { wixBookingFromId = null; } render(); if (t === 'audit') { loadAuditLog(); loadLoginLog(); } if (t === 'users') loadAllAnnouncementsAdmin(); if (t === 'wixbookings') loadWixBookings().then(() => render()); if (t === 'democontrol') loadDemoControlCentre(); if (t === 'registrations') { regMsg = ''; loadRegistrations().then(() => render()); } if (t === 'fees') { rzpFeeMsg = ''; loadRazorpayFeePayments().then(() => render()); } if (t === 'studyplans') { adminStudyPlanFilterTeacherId=''; adminStudyPlanFilterSubjectId=''; adminStudyPlanFilterStudent=''; tbAdminEditId=''; tbAdminMsg=''; Promise.all([loadStudyPlans(), loadTextbookLibrary()]).then(()=>render()); } if (t === 'lifecycleexceptions') { lifecycleExceptionAdminMsg=''; loadLifecycleExceptionsAdmin().then(()=>render()); } if (t === 'homework') { adminHwFilterTeacherId=''; adminHwFilterStudentId=''; adminHwFilterStatus=''; adminHwFilterStudent=''; loadHomework().then(()=>render()); }
+function setTab(t) { currentTab = t; if (t === 'setup' && setupSubTab === 'frequency') loadClassFrequencyRows().then(() => render()); trackUse('tab:' + t, true); location.hash = TAB_HASH[t] || t; window.scrollTo(0, 0); mobileTabMenuOpen = false; addConfirmMsg = { teacher: '', student: '' }; saveConfirmMsg = { teacher: '', subject: '' }; parentAddMsg = ''; addingChildToParentId = null; wixBookingsMsg = ''; wixBookingActionId = null; wixBookingEditId = null; wixBookingEditDraft = {}; if (t !== 'reports') { wixBookingFromId = null; } render(); if (t === 'audit') { loadAuditLog(); loadLoginLog(); } if (t === 'users') loadAllAnnouncementsAdmin(); if (t === 'wixbookings') loadWixBookings().then(() => render()); if (t === 'democontrol') loadDemoControlCentre(); if (t === 'registrations') { regMsg = ''; loadRegistrations().then(() => render()); } if (t === 'fees') { rzpFeeMsg = ''; loadRazorpayFeePayments().then(() => render()); } if (t === 'studyplans') { adminStudyPlanFilterTeacherId=''; adminStudyPlanFilterSubjectId=''; adminStudyPlanFilterStudent=''; tbAdminEditId=''; tbAdminMsg=''; Promise.all([loadStudyPlans(), loadTextbookLibrary()]).then(()=>render()); } if (t === 'studentlifecycle') { lifecycleAdminTeacherFilter=''; lifecycleExceptionAdminMsg=''; loadStudentLifecycleAdmin().then(()=>render()); } if (t === 'lifecycleexceptions') { lifecycleExceptionAdminMsg=''; loadLifecycleExceptionsAdmin().then(()=>render()); } if (t === 'homework') { adminHwFilterTeacherId=''; adminHwFilterStudentId=''; adminHwFilterStatus=''; adminHwFilterStudent=''; loadHomework().then(()=>render()); }
   if (t === 'questionbank') { qbSubTab='review'; qbFilterType=''; qbFilterDifficulty=''; qbFilterChapter=''; qbFilterSearch='';qbFilterDup=false;qbFilterZero=false;qbFilterOld=false;qbFilterTopic=''; qbFilterBoard=''; qbFilterSubject=''; qbFilterGrade=''; qbEditId=null; loadQBQuestions(); loadQbPapers(); }
   if (t === 'qbmonitoring') loadQuestionBankMonitoring();
   if (t === 'staradmin') { starAdminOpen = true; loadStarExtras(true); }
@@ -29979,6 +29979,47 @@ async function decideLifecycleException(id,status) {
   else lifecycleExceptionAdminMsg='Exception '+status+'.';
   await loadLifecycleExceptionsAdmin(); render();
 }
+
+let lifecycleAdminTeacherFilter='';
+async function loadStudentLifecycleAdmin() {
+  if (!sb || currentRole !== 'Admin') return;
+  const [plans,lessons,exceptions]=await Promise.all([
+    loadStudyPlans(),
+    sb.from('lesson_plans').select('*').order('created_at',{ascending:false}),
+    sb.from('student_lifecycle_exceptions').select('*').order('requested_at',{ascending:false})
+  ]);
+  if(!lessons.error) data.lessonPlans=lessons.data||[];
+  if(!exceptions.error) data.lifecycleExceptions=exceptions.data||[];
+  if(lessons.error||exceptions.error) lifecycleExceptionAdminMsg='Some lifecycle data could not be loaded: '+(lessons.error||exceptions.error).message;
+}
+function renderStudentLifecycleAdmin() {
+  const teachers=byName((data.teachers||[]).filter(t=>!t.archived));
+  const rows=[];
+  teachers.filter(t=>!lifecycleAdminTeacherFilter||t.id===lifecycleAdminTeacherFilter).forEach(t=>{
+    studentsForTeacher(t.id).filter(st=>!st.archived).forEach(st=>{
+      subjectsForStudentAndTeacher(st.id,t.id).forEach(su=>{
+        const plan=(data.studyPlans||[]).find(p=>p.teacherId===t.id&&p.studentId===st.id&&p.subjectId===su.id);
+        const lessons=(data.lessonPlans||[]).filter(p=>p.teacher_id===t.id&&p.student_id===st.id&&p.subject_id===su.id);
+        const ready=lessons.filter(p=>p.status==='ready').length;
+        const exceptions=(data.lifecycleExceptions||[]).filter(x=>x.teacher_id===t.id&&x.student_id===st.id&&x.subject_id===su.id&&x.status==='pending').length;
+        rows.push({teacher:t,student:st,subject:su,plan,lessons,ready,exceptions});
+      });
+    });
+  });
+  const missing=rows.filter(r=>!r.plan||(r.plan.items||[]).length===0).length;
+  const unapproved=rows.filter(r=>r.plan&&(r.plan.items||[]).length>0&&r.plan.approvalStatus!=='approved').length;
+  const noReady=rows.filter(r=>r.plan&&r.plan.approvalStatus==='approved'&&r.ready===0).length;
+  const pendingExceptions=(data.lifecycleExceptions||[]).filter(x=>x.status==='pending').length;
+  const options='<option value="">All teachers</option>'+teachers.map(t=>'<option value="'+t.id+'" '+(lifecycleAdminTeacherFilter===t.id?'selected':'')+'>'+esc(t.name)+'</option>').join('');
+  const body=rows.map(r=>{
+    const pStatus=!r.plan||(r.plan.items||[]).length===0?'Missing':r.plan.approvalStatus==='approved'?'Approved':'Draft / approval pending';
+    const lStatus=r.ready+' Ready · '+r.lessons.length+' total';
+    const attention=(!r.plan||(r.plan.items||[]).length===0||r.plan.approvalStatus!=='approved'||r.ready===0||r.exceptions>0);
+    return '<tr><td>'+esc(r.teacher.name)+'</td><td>'+esc(studentLabel(r.student))+'</td><td>'+esc(r.subject.name)+'</td><td><span class="tag">'+pStatus+'</span></td><td>'+esc(lStatus)+'</td><td>'+(r.exceptions?'<span class="tag">'+r.exceptions+' pending</span>':'—')+'</td><td>'+(attention?'<span class="tag" style="color:var(--gold)">Needs attention</span>':'<span class="tag" style="color:var(--forest)">On track</span>')+'</td></tr>';
+  }).join('');
+  return '<div class="card"><h2>Student Lifecycle Compliance</h2><div class="hint" style="margin-bottom:12px">Read-only oversight of the academic workflow by teacher and student–subject. This measures process completion, not teaching quality.</div><div class="grid-4"><div class="stat-card"><b>'+rows.length+'</b><span>Active student-subjects</span></div><div class="stat-card"><b>'+missing+'</b><span>Study Plans missing</span></div><div class="stat-card"><b>'+unapproved+'</b><span>Study Plans awaiting approval</span></div><div class="stat-card"><b>'+noReady+'</b><span>No Ready Lesson Plan</span></div></div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:14px 0"><select onchange="lifecycleAdminTeacherFilter=this.value;render()" style="max-width:260px">'+options+'</select><button class="btn-small" onclick="setTab(\\'lifecycleexceptions\\')">Exception requests · '+pendingExceptions+'</button></div><div class="table-scroll"><table><thead><tr><th>Teacher</th><th>Student</th><th>Subject</th><th>Study Plan</th><th>Lesson Plans</th><th>Exceptions</th><th>Attention</th></tr></thead><tbody>'+(body||'<tr><td colspan="7">No active student-subject assignments.</td></tr>')+'</tbody></table></div></div>';
+}
+
 function renderLifecycleExceptionsAdmin() {
   const rows=data.lifecycleExceptions||[];
   const pending=rows.filter(x=>x.status==='pending');
@@ -30842,6 +30883,7 @@ function render() {
       ['appusage', 'App Usage'],
       ['aiusage', 'AI Usage'],
       ['studyplans', 'Study Plans'],
+      ['studentlifecycle', 'Student Lifecycle'],
       ['lifecycleexceptions', 'Lifecycle Exceptions'],
       ['homework', 'Homework'],
       ['qbmonitoring', 'Question Bank Monitoring'],
@@ -30927,6 +30969,7 @@ function render() {
   else if (currentTab === 'appusage') body = renderAppUsageAdmin();
   else if (currentTab === 'aiusage') body = renderAiUsageAdmin();
   else if (currentTab === 'studyplans') body = renderAdminStudyPlans();
+  else if (currentTab === 'studentlifecycle') body = renderStudentLifecycleAdmin();
   else if (currentTab === 'lifecycleexceptions') body = renderLifecycleExceptionsAdmin();
   else if (currentTab === 'homework') body = renderAdminHomework();
   else if (currentTab === 'questionbank') body = '<div style="display:flex;justify-content:flex-end;margin:0 0 12px"><button class="btn-small" type="button" onclick="openQuestionBankModulePreview()">Preview new Question Bank module</button></div>' + renderAdminQuestionBank();
@@ -31043,7 +31086,7 @@ async function initApp() {
   // Every Admin sidebar page must be deep-linkable. Keep this list aligned with tabGroups in render().
   const validTabs = ['dashboard','log','registrations','chat','wixbookings','democontrol','support','rebuildclasses','questionbank',
     'fees','payroll','expenses','reports','students','attendancerewards','onboarding','setup','parents',
-    'staradmin','researchmonitor','appusage','aiusage','studyplans','lifecycleexceptions','homework','qbmonitoring','teacherappraisal',
+    'staradmin','researchmonitor','appusage','aiusage','studyplans','studentlifecycle','lifecycleexceptions','homework','qbmonitoring','teacherappraisal',
     'knowledgearena','users','admins','ai','audit','superadmin','admissionsintelligence','studentjourney','classdelivery',
     'studentengagement','revenueintelligence','teacherperformance',
     // Retain legacy/previously shared tab names.
