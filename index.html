@@ -21779,6 +21779,7 @@ function renderParentPortal() {
 
 // ---------- Class Scheduler (Teacher) ----------
 let teacherScheduleViewMode = 'day'; // 'day' | 'month'
+let teacherScheduleTab = 'timetable'; // 'timetable' | 'weekly'
 let teacherScheduleFilterStudent = ''; // '' = All
 let teacherScheduleFilterSubject = ''; // '' = All
 let teacherScheduleDate = todayStr;
@@ -22391,6 +22392,7 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
     // A different teacher's card: start from a clean draft so another teacher's student is never carried over.
     if (weeklyPatternTeacherId) { weeklyPatternDraft = { studentId: 'all', subjectId: 'all', classType: 'all', startDate: todayStr, days: [] }; weeklyPatternPreview = null; weeklyGeneratedView = null; weeklyPatternMsg = ''; }
     weeklyPatternTeacherId = teacher.id;
+    teacherScheduleTab = 'timetable';
   }
   // Admins don't load Class Frequency at login; load it once so the weekly card can find each student's saved frequency.
   if (isAdminCaller && !weeklyPatternAdminFreqLoaded && !frequencyLoading) { weeklyPatternAdminFreqLoaded = true; loadClassFrequencyRows().then(() => render()); }
@@ -22540,9 +22542,17 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
     </div>
     <div class="row-form" style="margin-top:8px"><button class="btn-gold" onclick="exportScheduledClasses('${teacher.id}',teacherScheduleViewMode,teacherScheduleViewMode==='day'?teacherScheduleDate:teacherScheduleMonth)">Export schedule to Excel</button></div>
   `;
-  // Teachers open this page to see their classes, so the class list comes first and the setup cards follow. Admin keeps the old order.
+  // Teacher view separates the live timetable from recurring weekly-pattern configuration.
+  // Admin retains the existing combined layout and ordering.
+  const teacherTabsHtml = `
+    <div class="row-form" role="tablist" aria-label="Class schedule views" style="gap:8px;margin-bottom:12px">
+      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='timetable'?'true':'false'}" class="btn-small ${teacherScheduleTab==='timetable'?'btn-primary':''}" onclick="teacherScheduleTab='timetable';render();">Timetable</button>
+      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='weekly'?'true':'false'}" class="btn-small ${teacherScheduleTab==='weekly'?'btn-primary':''}" onclick="teacherScheduleTab='weekly';render();">Weekly Pattern</button>
+    </div>
+    ${teacherScheduleTab==='timetable' ? scheduleListHtml : setupCardsHtml}
+  `;
   return `
-    ${isAdminCaller ? setupCardsHtml + scheduleListHtml : scheduleListHtml + setupCardsHtml}
+    ${isAdminCaller ? setupCardsHtml + scheduleListHtml : teacherTabsHtml}
     ${markDoneModalHtml(isAdminCaller)}
     ${markDoneSuccessPopupHtml()}
     ${reassignModalHtml()}
