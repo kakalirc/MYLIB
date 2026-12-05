@@ -128,6 +128,19 @@ if (location.hostname !== 'app.libeducation.com') {
   .teacher-tip-section li { margin:3px 0; }
   .teacher-tip-actions { display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin-top:20px; }
   @media(max-width:520px) { .teacher-tip-modal { padding:20px 18px; } .teacher-tip-modal h2 { font-size:21px; } .teacher-tip-actions { flex-direction:column;align-items:stretch; } .teacher-tip-actions button { width:100%; } }
+  .teacher-onboarding-backdrop { position:fixed;inset:0;background:rgba(18,24,22,.66);z-index:10002; }
+  .teacher-onboarding-modal { position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(680px,calc(100vw - 28px));max-height:88vh;overflow:auto;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:24px;box-shadow:0 18px 56px rgba(0,0,0,.32);z-index:10003; }
+  .teacher-onboarding-modal h2 { margin:0 0 8px;font:700 26px/1.2 'Zilla Slab',serif;color:var(--forest); }
+  .teacher-onboarding-kicker { color:var(--brick);font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;margin-bottom:10px; }
+  .teacher-onboarding-progress { display:flex;gap:5px;margin:16px 0 20px; }
+  .teacher-onboarding-progress span { height:5px;flex:1;border-radius:8px;background:var(--line); }
+  .teacher-onboarding-progress span.active { background:var(--forest); }
+  .teacher-onboarding-copy { font-size:14px;line-height:1.65; }
+  .teacher-onboarding-copy ul { padding-left:20px;margin:10px 0; }
+  .teacher-onboarding-copy li { margin:6px 0; }
+  .teacher-onboarding-actions { display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:22px; }
+  .teacher-onboarding-actions .right { display:flex;gap:8px;flex-wrap:wrap; }
+  @media(max-width:560px) { .teacher-onboarding-modal { padding:19px 16px; } .teacher-onboarding-modal h2 { font-size:22px; } .teacher-onboarding-actions,.teacher-onboarding-actions .right { flex-direction:column;align-items:stretch;width:100%; } .teacher-onboarding-actions button { width:100%; } }
   .help-backdrop { position:fixed;inset:0;background:rgba(0,0,0,0.35);z-index:900; }
   .help-panel { position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:#fff;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,0.18);z-index:901;width:min(480px,92vw);max-height:80vh;overflow-y:auto;padding:24px 28px; }
   .help-panel h3 { margin:0 0 14px;color:var(--forest);font-size:17px; }
@@ -1084,6 +1097,20 @@ let teacherDailyTip = null;
 let teacherDailyTipPending = null;
 let teacherDailyTipCheckStarted = false;
 let teacherDailyTipClaiming = false;
+let teacherOnboardingLoaded = false;
+let teacherOnboardingCompleted = false;
+let teacherOnboardingDeferredThisSession = false;
+let teacherOnboardingSaving = false;
+let teacherOnboardingStep = 0;
+const TEACHER_ONBOARDING_STEPS = [
+  { title:'Welcome to the LIB Teaching Methodology', lead:'A consistent, student-centred approach helps every learner make measurable progress.', body:'Your role is to understand each student, plan learning deliberately, teach with purpose, record what happens and keep the family informed. MY LIB brings these responsibilities together so the student journey is visible and consistent.' },
+  { title:'1. Understand the student', lead:'Start with the learner, not just the next class.', body:'Open Student 360° and review the student’s subjects, learning context, class balance, recent attendance, homework and existing progress. Identify the learner’s current level, strengths, gaps and immediate priorities. Keep notes factual and useful.' },
+  { title:'2. Create and maintain the Study Plan', lead:'Turn the learning needs into a topic-wise roadmap.', body:'Use Study Plans for the student and subject. Add the topics to be covered, organise their order and update each topic as Not started, In progress or Done. Revisit the plan as the student progresses; do not treat it as a one-time setup.' },
+  { title:'3. Prepare each lesson', lead:'Use Lesson Prep to plan the next teaching session.', body:'Before class, use Research & Lesson Prep where available to prepare the chapter flow, key explanations, examples, common mistakes and practice questions. Check generated material against the prescribed textbook and the student’s Study Plan.' },
+  { title:'4. Teach, record attendance and assign work', lead:'Make every class count and keep the record current.', body:'Deliver the lesson against the planned topic. Record attendance promptly in Give Attendance, add meaningful remarks when useful, and assign relevant homework or practice. Review submitted work and give clear feedback.' },
+  { title:'5. Review progress and guide the next step', lead:'Close the loop after teaching.', body:'Use Student 360°, Study Plans, homework and attendance history to see what has improved and what still needs attention. Adjust the next lessons, communicate important updates through the approved channels, and flag low balances or renewal needs early.' },
+  { title:'Your ongoing teaching cycle', lead:'Understand → Plan → Prepare → Teach → Review → Improve.', body:'Follow this cycle for every student and subject. Student 360° is your central workspace; the related tabs and tools support each stage. The lifecycle is continuous—not a checklist to complete once and forget.' }
+];
 
 // Student Onboarding & WhatsApp Communication (V16).
 let onboardingEvents = [];
@@ -1609,6 +1636,91 @@ const TEACHER_DAILY_TIPS = [
   }
 ];
 
+function teacherOnboardingHtml() {
+  if (currentRole !== 'Teacher' || !teacherOnboardingLoaded || teacherOnboardingCompleted || teacherOnboardingDeferredThisSession) return '';
+  const step = TEACHER_ONBOARDING_STEPS[Math.max(0, Math.min(teacherOnboardingStep, TEACHER_ONBOARDING_STEPS.length - 1))];
+  return `
+    <div class="teacher-onboarding-backdrop" role="presentation"></div>
+    <section class="teacher-onboarding-modal" role="dialog" aria-modal="true" aria-labelledby="teacherOnboardingTitle">
+      <div class="teacher-onboarding-kicker">LIB TEACHER ONBOARDING · STEP ${teacherOnboardingStep + 1} OF ${TEACHER_ONBOARDING_STEPS.length}</div>
+      <h2 id="teacherOnboardingTitle">${esc(step.title)}</h2>
+      <p class="teacher-tip-lead">${esc(step.lead)}</p>
+      <div class="teacher-onboarding-progress">${TEACHER_ONBOARDING_STEPS.map((_, i) => `<span class="${i <= teacherOnboardingStep ? 'active' : ''}"></span>`).join('')}</div>
+      <div class="teacher-onboarding-copy">${esc(step.body)}</div>
+      <div class="teacher-onboarding-actions">
+        <button type="button" class="btn-small" onclick="deferTeacherOnboarding()">Continue later</button>
+        <div class="right">
+          ${teacherOnboardingStep > 0 ? '<button type="button" class="btn-small" onclick="moveTeacherOnboarding(-1)">Back</button>' : ''}
+          <button type="button" class="btn-primary" ${teacherOnboardingSaving ? 'disabled' : ''} onclick="${teacherOnboardingStep === TEACHER_ONBOARDING_STEPS.length - 1 ? 'completeTeacherOnboarding()' : 'moveTeacherOnboarding(1)'}">${teacherOnboardingSaving ? 'Saving…' : teacherOnboardingStep === TEACHER_ONBOARDING_STEPS.length - 1 ? 'Finish introduction' : 'Next →'}</button>
+        </div>
+      </div>
+    </section>`;
+}
+
+async function saveTeacherOnboardingProgress(completed) {
+  if (!currentUserId || !sb || teacherOnboardingSaving) return false;
+  teacherOnboardingSaving = true;
+  render();
+  try {
+    const row = { user_id: currentUserId, current_step: teacherOnboardingStep, updated_at: new Date().toISOString() };
+    if (completed) row.completed_at = new Date().toISOString();
+    const { error } = await sb.from('teacher_onboarding_progress').upsert(row, { onConflict: 'user_id' });
+    if (error) throw error;
+    return true;
+  } catch (e) {
+    console.warn('Could not save teacher onboarding progress:', e && e.message ? e.message : e);
+    alert('Your progress could not be saved. Please check your connection and try again.');
+    return false;
+  } finally {
+    teacherOnboardingSaving = false;
+    render();
+  }
+}
+
+async function maybeLoadTeacherOnboarding() {
+  if (currentRole !== 'Teacher' || !isLoggedIn || !currentUserId || teacherOnboardingLoaded || !sb) return;
+  const userId = currentUserId;
+  try {
+    const { data: row, error } = await sb.from('teacher_onboarding_progress')
+      .select('current_step,completed_at').eq('user_id', userId).maybeSingle();
+    if (error) throw error;
+    if (!isLoggedIn || currentRole !== 'Teacher' || currentUserId !== userId) return;
+    teacherOnboardingCompleted = !!(row && row.completed_at);
+    teacherOnboardingStep = Math.max(0, Math.min(Number(row && row.current_step) || 0, TEACHER_ONBOARDING_STEPS.length - 1));
+    teacherOnboardingLoaded = true;
+    render();
+    if (teacherOnboardingCompleted) maybeLoadDailyTeacherTip();
+  } catch (e) {
+    console.warn('Teacher onboarding is unavailable:', e && e.message ? e.message : e);
+    // A missing migration or temporary network failure must not block normal teacher access.
+    teacherOnboardingLoaded = true;
+    teacherOnboardingDeferredThisSession = true;
+    maybeLoadDailyTeacherTip();
+  }
+}
+
+async function moveTeacherOnboarding(delta) {
+  if (teacherOnboardingSaving) return;
+  const next = Math.max(0, Math.min(TEACHER_ONBOARDING_STEPS.length - 1, teacherOnboardingStep + delta));
+  teacherOnboardingStep = next;
+  await saveTeacherOnboardingProgress(false);
+}
+async function deferTeacherOnboarding() {
+  if (teacherOnboardingSaving) return;
+  if (!await saveTeacherOnboardingProgress(false)) return;
+  teacherOnboardingDeferredThisSession = true;
+  render();
+  maybeLoadDailyTeacherTip();
+}
+async function completeTeacherOnboarding() {
+  if (teacherOnboardingSaving) return;
+  if (!await saveTeacherOnboardingProgress(true)) return;
+  teacherOnboardingCompleted = true;
+  teacherOnboardingDeferredThisSession = false;
+  render();
+  maybeLoadDailyTeacherTip();
+}
+
 function teacherDailyTipCandidates() {
   return TEACHER_DAILY_TIPS.filter(t => {
     if (t.id === 'questionbank' && !teacherQbAccess) return false;
@@ -1660,7 +1772,7 @@ function openTeacherDailyTipFeature() {
 }
 
 async function maybeOpenTeacherDailyTipWhenSafe() {
-  if (currentRole !== 'Teacher' || !isLoggedIn || !teacherDailyTipPending || teacherDailyTip || teacherDailyTipClaiming) return;
+  if (currentRole !== 'Teacher' || !isLoggedIn || !teacherDailyTipPending || teacherDailyTip || teacherDailyTipClaiming || (!teacherOnboardingCompleted && !teacherOnboardingDeferredThisSession)) return;
   // Do not cover an active work screen or an in-progress form. Show only after the Dashboard is open.
   if (teacherPortalTab !== 'dashboard') return;
   if (typeof hasUnsavedEditInProgress === 'function' && hasUnsavedEditInProgress()) return;
@@ -1689,6 +1801,7 @@ async function maybeOpenTeacherDailyTipWhenSafe() {
 
 async function maybeLoadDailyTeacherTip() {
   if (currentRole !== 'Teacher' || !isLoggedIn || !currentUserId || teacherDailyTipCheckStarted || !sb) return;
+  if (!teacherOnboardingLoaded || (!teacherOnboardingCompleted && !teacherOnboardingDeferredThisSession)) return;
   teacherDailyTipCheckStarted = true;
   const userId = currentUserId;
   const candidates = teacherDailyTipCandidates();
@@ -9451,6 +9564,7 @@ async function logout(options = {}) {
   resetStarState();
   teacherPortalTab = 'dashboard'; // the next login starts on the Dashboard, so a tab's data is loaded when it is opened
   teacherDailyTip = null; teacherDailyTipPending = null; teacherDailyTipCheckStarted = false; teacherDailyTipClaiming = false;
+  teacherOnboardingLoaded = false; teacherOnboardingCompleted = false; teacherOnboardingDeferredThisSession = false; teacherOnboardingSaving = false; teacherOnboardingStep = 0;
   weeklyPatternTeacherId = ''; weeklyPatternAdminFreqLoaded = false;
   isLoggedIn = false; currentUsername = ''; currentRole = ''; currentLinkedId = ''; currentUserId = ''; parentSelectedChildId = ''; parentSection = 'home'; studentSection = 'home'; studentMeSection = 'progress'; pwIsDefault = false; userMsg.changePw = ''; spAssignments = []; spPapers = {}; spOpen = null; spPhotoUrls = {};
   biometricOfferShown = false; // allow the enrollment banner on the next password login
@@ -24864,6 +24978,7 @@ function renderPortalShell(bodyHtml) {
     ${helpPanelHtml()}
     ${aiHelpPanelHtml()}
     ${supportModalHtml()}
+    ${currentRole === 'Teacher' ? teacherOnboardingHtml() : ''}
     ${currentRole === 'Teacher' ? teacherDailyTipHtml() : ''}
   `;
   window.scrollTo(0, _sy);
