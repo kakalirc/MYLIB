@@ -215,6 +215,11 @@ if (location.hostname !== 'app.libeducation.com') {
   .teacher-bottom-nav { display:none; }
   .teacher-menu-row { display: none; }
   .teacher-home-hello { margin: 0 2px 12px; font-size: 15px; }
+  .teacher-dashboard-tabs { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 16px; padding:8px; background:var(--paper); border:1px solid var(--line); border-radius:10px; }
+  .teacher-dashboard-tab { border:1px solid var(--line); border-radius:8px; background:transparent; color:var(--ink); padding:9px 13px; font:600 13px 'Work Sans',sans-serif; cursor:pointer; white-space:nowrap; }
+  .teacher-dashboard-tab.active { background:var(--forest); border-color:var(--forest); color:#fff; }
+  .teacher-dashboard-panel[hidden] { display:none !important; }
+  @media(max-width:600px) { .teacher-dashboard-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } .teacher-dashboard-tab { white-space:normal; min-height:42px; } }
   .teacher-home-more > summary { cursor: pointer; list-style: none; padding: 2px 0; font-size: 15px; }
   .teacher-home-more > summary::-webkit-details-marker { display: none; }
   .teacher-home-more > summary::before { content: '▸ '; color: var(--muted); }
@@ -1162,7 +1167,7 @@ function isDesktopSidebarCollapsed(role) { return !!desktopSidebarCollapsed[role
 function desktopSidebarRailIcon(key) {
   const normalized = String(key || '').toLowerCase();
   const map = {
-    dashboard:'⌂', pendingactions:'◷', starteacher:'★', myfrequency:'▦', schedule:'▤', frequency:'↻',
+    dashboard:'⌂', pendingactions:'◷', starteacher:'★', myfrequency:'▤', schedule:'▤', frequency:'▤',
     students:'♙', studyplans:'▥', homework:'✓', questionbank:'?', research:'⌕', attendance:'✓', report:'▤',
     availability:'◷', profile:'♙', setup:'⚙', log:'▤', registrations:'＋', chat:'✉', wixbookings:'▣',
     support:'?', rebuildclasses:'↻', qbmonitoring:'▦', fees:'₹', payroll:'▦', expenses:'−', reports:'▥', onboarding:'✉',
@@ -1515,28 +1520,12 @@ function appUsageFeatureLabel(f) {
 // Screen visits and meaningful actions are both considered where the app already tracks them.
 const TEACHER_DAILY_TIPS = [
   {
-    id: 'myfrequency', tab: 'myfrequency', usageKeys: ['tab:myfrequency'],
-    title: 'My Students Class Frequency',
-    lead: 'See your weekly teaching pattern and the classes scheduled over the next 7 days.',
-    what: 'This screen groups your recurring class frequency by weekday. Switch to Next 7 Days to review the actual upcoming scheduled classes, their timings and statuses.',
-    points: ['Weekly Pattern groups your recurring teaching by weekday.', 'Next 7 Days shows upcoming scheduled classes and their current status.', 'Refresh reloads the frequency and schedule information.'],
-    benefit: 'Use it as a weekly reference to understand your teaching commitments and spot timings that need attention.'
-  },
-  {
     id: 'schedule', tab: 'schedule', usageKeys: ['tab:schedule', 'class.schedule'],
     title: 'Class Schedule',
-    lead: 'Set up and review the weekly timetable for the students assigned to you.',
-    what: 'Choose a student (or all students), subject and class type, then define the weekly days and times for classes. You can also review the schedule by day or month.',
-    points: ['Set a recurring weekly pattern for the relevant students and subjects.', 'Review scheduled classes in day or month view.', 'Check class times before making schedule changes.'],
-    benefit: 'A maintained weekly schedule makes your upcoming teaching commitments easier to review.'
-  },
-  {
-    id: 'frequency', tab: 'frequency', usageKeys: ['tab:frequency'],
-    title: 'Class Frequency Setup',
-    lead: 'Record how many classes each of your assigned students has in a typical week.',
-    what: 'Set weekly class counts for each student and subject. You can filter the list by student, subject, configured status and weekday.',
-    points: ['Find entries that are configured or still missing.', 'Filter by weekday or weekly class-count range.', 'Only students and subjects assigned to you are shown.'],
-    benefit: 'This stores the recurring weekly frequency separately; changing it does not change the actual scheduled classes.'
+    lead: 'Manage your timetable, weekly frequency, class timings and upcoming classes from one place.',
+    what: 'Use the tabs inside Class Schedule: Timetable for dated classes, Weekly Setup for recurring frequency and timings, Frequency & Timing for detailed student/subject records, Weekly Overview for your teaching pattern and next 7 days, and Extra Class for one-off scheduling.',
+    points: ['Set weekly frequency and class times together in Weekly Setup.', 'Use Frequency & Timing for detailed filters and edits across assigned student–subject pairs.', 'Review actual scheduled classes in Timetable and Weekly Overview.', 'Schedule a one-off class from Extra Class; subscription checks remain in place.'],
+    benefit: 'One workspace keeps the related class-planning tasks together without mixing up the weekly requirement with the actual timetable.'
   },
   {
     id: 'students', tab: 'students', usageKeys: ['tab:students'],
@@ -2571,8 +2560,20 @@ let newUserLinkId = '';
 let resettingUserId = null;
 let studentViewMonth = monthStr;
 let teacherViewMonth = monthStr;
+let teacherAttendanceReportFilters = { studentId: '', subjectId: '', status: '', classType: '', mode: '' };
+function setTeacherAttendanceReportFilter(key, value) {
+  if (!Object.prototype.hasOwnProperty.call(teacherAttendanceReportFilters, key)) return;
+  teacherAttendanceReportFilters[key] = value;
+  render();
+}
+function resetTeacherAttendanceReportFilters() {
+  teacherAttendanceReportFilters = { studentId: '', subjectId: '', status: '', classType: '', mode: '' };
+  render();
+}
 let teacherPortalTab = 'dashboard';
-let teacherHomeMoreOpen = false; // Home: AI helpers and student notes folded away until opened
+let teacherHomeMoreOpen = true; // Dashboard helpers and student notes are visible by default.
+let teacherDashboardActiveTab = 'myday';
+function setTeacherDashboardTab(tab) { if (!['myday','actions','students','demos','performance','support','notes'].includes(tab)) return; teacherDashboardActiveTab = tab; render(); }
 let teacherFrameworkAccess = null;
 let teacherFrameworkAccessLoading = false;
 async function loadTeacherFrameworkAccess() {
@@ -2589,6 +2590,12 @@ async function loadTeacherFrameworkAccess() {
   }
 }
 let teacherStudentSearch = '';
+let teacherStudentsSubTab = 'students';
+function setTeacherStudentsSubTab(tab) {
+  if (!['students', 'newsubs'].includes(tab)) return;
+  teacherStudentsSubTab = tab;
+  render();
+}
 let teacherWorkspaceStudentId = '';
 let teacherWorkspaceSubjectId = '';
 let studyPlanTeacherStudentId = '';
@@ -3097,19 +3104,15 @@ function teacherMoreAction(what) {
 }
 function setTeacherPortalTab(t) {
   window.libHelpKeepOpen = false;
+  // Legacy bookmarks and in-app links remain valid, but open the consolidated workspace.
+  if (t === 'myfrequency') { t = 'schedule'; teacherScheduleTab = 'overview'; }
+  else if (t === 'frequency') { t = 'schedule'; teacherScheduleTab = 'weekly'; }
+  else if (t === 'availability') { t = 'schedule'; teacherScheduleTab = 'availability'; }
   teacherPortalTab = t;
   if (t === 'dashboard' || t === 'pendingactions') { loadClassFrequencyRows().then(() => render()); loadTeacherPendingExtras(true); }
-  if (t === 'frequency') { frequencyMsg = ''; loadClassFrequencyRows().then(() => render()); }
-  if (t === 'myfrequency') {
-    teacherMyFrequencyLoading = true;
-    teacherMyFrequencyError = '';
+  if (t === 'schedule') {
     Promise.all([loadClassFrequencyRows(), loadScheduledClasses()]).then(() => {
-      teacherMyFrequencyLoading = false;
-      if (teacherPortalTab === 'myfrequency') render();
-    }).catch(e => {
-      teacherMyFrequencyLoading = false;
-      teacherMyFrequencyError = (e && e.message) ? e.message : 'Could not load your timetable.';
-      if (teacherPortalTab === 'myfrequency') render();
+      if (teacherPortalTab === 'schedule') render();
     });
   }
   trackUse('tab:' + t, true);
@@ -8452,12 +8455,13 @@ function studentPoolUsed(studentId, teacherId, type) {
 function studentPoolRemaining(studentId, teacherId, type) {
   return studentPoolSubscribed(studentId, teacherId, type) - studentPoolUsed(studentId, teacherId, type);
 }
-function sharedPoolDetailHtml(studentId, teacherId, type) {
+function sharedPoolDetailHtml(studentId, teacherId, type, subjectFilterId) {
   const subjects = uniqueSubjectsForStudentAndTeacher(studentId, teacherId);
   const contributingSubjects = subjects.filter(subj =>
     studentSubscribed(studentId, subj.id, type) !== 0 || studentUsed(studentId, subj.id, type) !== 0
   );
-  const displaySubjects = contributingSubjects.length ? contributingSubjects : subjects;
+  const allDisplaySubjects = contributingSubjects.length ? contributingSubjects : subjects;
+  const displaySubjects = subjectFilterId ? allDisplaySubjects.filter(subj => subj.id === subjectFilterId || String(subj.name || '').trim().toLowerCase() === String(subjectFilterId).trim().toLowerCase()) : allDisplaySubjects;
   const rows = displaySubjects.map(subj => {
     const purchased = studentSubscribed(studentId, subj.id, type);
     const used = studentUsed(studentId, subj.id, type);
@@ -13407,7 +13411,7 @@ const SUPPORT_KB = {
 - My Attendance Report (Attendance): your classes for the month, by student.
 - Earnings (Dashboard): tap to unlock with your password; shows classes × your rate, demo bonuses, adjustment, paid status and the 📄 Salary Slip once paid.
 - Analytics: My Demo Analysis shows your assigned demos from linked bookings and demo logs (counted once), period totals, completed / converted / pending / lost outcomes, conversion rate (converted ÷ completed), subject conversion, monthly conversions and the assigned-demo register. Class Delivery Intelligence shows scheduled, conducted, absent, pending and overdue classes, delivery / attendance rates, a 14-day trend, teacher/student breakdowns and overdue records. Teacher Performance Intelligence shows your own workload, students, group / individual classes, subject workload, six-month delivery / attendance trends, student engagement and overdue classes. These are read-only reports scoped to your teacher account and depend on recorded source data.
-- Availability (Attendance): your weekly teaching hours, leave dates and a free slots report.
+- My Availability (Class Schedule): set your weekly teaching hours, record leave dates and review your free-slots report. Open Class Schedule → My Availability. This is advisory availability; actual class scheduling rules still apply.
 - My Profile (Account): your details and your online class link.
 - Setup (Account): change your password.
 - Chat: message Admin and others (💬 Chat button at the top).
@@ -16382,6 +16386,7 @@ function startFrequencyEditor(studentId, subjectId) {
   frequencyConfirmPending = false;
   frequencyNewPickerOpen = false;
   frequencyMsg = '';
+  if (currentRole === 'Teacher') { teacherPortalTab = 'schedule'; teacherScheduleTab = 'weekly'; }
   render();
 }
 function closeFrequencyEditor() {
@@ -16579,54 +16584,8 @@ function startNewFrequencyAdmin() {
   frequencyStudentId=''; frequencySubjectId=''; frequencyNewStudentSearch=''; frequencyNewPickerOpen=true;
   render();
 }
-function renderClassFrequencyTeacher(teacher) {
-  frequencyFilterTeacherId = '';
-  const pairs = frequencyEligiblePairs(teacher.id).map(p=>({...p,saved:frequencyRowFor(p.student.id,p.subject.id)}));
-  const filtered = pairs.filter(p=>{
-    if(frequencyFilterStudentId && p.student.id!==frequencyFilterStudentId) return false;
-    if(frequencyFilterSubjectId && p.subject.id!==frequencyFilterSubjectId) return false;
-    if(frequencyFilterStatus==='configured'&&!p.saved) return false;
-    if(frequencyFilterStatus==='missing'&&p.saved) return false;
-    if(frequencyFilterDay&&(!p.saved||(Number(p.saved[frequencyFilterDay])||0)<1)) return false;
-    const total=p.saved?frequencyCountTotal(p.saved):0;
-    if(frequencyFilterMinWeeklyValue()!==null&&total<frequencyFilterMinWeeklyValue())return false;
-    if(frequencyFilterMaxWeeklyValue()!==null&&total>frequencyFilterMaxWeeklyValue())return false;
-    return true;
-  });
-  return `
-    <div class="card">
-      <h2>Class Frequency Setup ${helpBtn('class-frequency-teacher')}</h2>
-      <div class="hint">Only students and subjects assigned to you are shown. Each class is 60 minutes. Weekly frequency settings do not change scheduled classes.</div>
-      <div class="row-form">
-        <select aria-label="Filter by student" onchange="setFrequencyFilter('student',this.value)"><option value="">All my students</option>${byName([...new Map(pairs.map(p=>[p.student.id,p.student])).values()]).map(st=>`<option value="${st.id}" ${frequencyFilterStudentId===st.id?'selected':''}>${esc(studentLabel(st))}</option>`).join('')}</select>
-        <select onchange="setFrequencyFilter('subject',this.value)"><option value="">All my subjects</option>${byName([...new Map(pairs.map(p=>[p.subject.id,p.subject])).values()]).map(s=>`<option value="${s.id}" ${frequencyFilterSubjectId===s.id?'selected':''}>${esc(s.name)}</option>`).join('')}</select>
-        <select onchange="setFrequencyFilter('status',this.value)"><option value="all" ${frequencyFilterStatus==='all'?'selected':''}>All statuses</option><option value="configured" ${frequencyFilterStatus==='configured'?'selected':''}>Configured</option><option value="missing" ${frequencyFilterStatus==='missing'?'selected':''}>Not configured</option></select>
-        <select onchange="setFrequencyFilter('day',this.value)"><option value="">Any weekday</option>${FREQUENCY_DAYS.map(([key,label])=>`<option value="${key}" ${frequencyFilterDay===key?'selected':''}>${label}</option>`).join('')}</select>
-      </div>
-      <div class="row-form">
-        <label>Min classes/week <input type="number" min="0" step="1" value="${escAttr(frequencyMinWeekly)}" style="width:110px" oninput="frequencyMinWeekly=this.value;render()"></label>
-        <label>Max classes/week <input type="number" min="0" step="1" value="${escAttr(frequencyMaxWeekly)}" style="width:110px" placeholder="No limit" oninput="frequencyMaxWeekly=this.value;render()"></label>
-        <button class="btn-primary" onclick="frequencyFiltersApplied=true;render()">Apply Filters</button>
-        <button class="btn-small" onclick="resetFrequencyFilters()">Reset filters</button>
-        <button class="btn-small" onclick="loadClassFrequencyRows().then(()=>render())">↻ Refresh</button>
-      </div>
-      ${frequencyLoading ? '<div class="empty">Loading frequency records…</div>' : ''}
-      ${frequencyLoadError ? `<div class="hint" style="color:var(--brick)">Could not load Class Frequency: ${esc(frequencyLoadError)}. Check the table name, columns and RLS policies.</div>` : ''}
-      ${frequencyMsg ? `<div class="hint" style="color:${frequencyMsg.startsWith('Could not')?'var(--brick)':'var(--forest)'}">${esc(frequencyMsg)}</div>` : ''}
-      <div class="table-scroll"><table>
-        <tr><th>Student</th><th>Subject</th><th>Weekly pattern</th><th>Total/week</th><th>Status</th><th>Action</th></tr>
-        ${frequencyFiltersApplied ? filtered.map(p=>{
-          const total=p.saved?frequencyCountTotal(p.saved):0;
-          const isOpen=frequencyEditorOpen && frequencyEditStudentId===p.student.id && frequencyEditSubjectId===p.subject.id;
-          const pattern=p.saved?FREQUENCY_DAYS.filter(([key])=>Number(p.saved[key])>0).map(([key,label])=>`${label.slice(0,3)} ${p.saved[key]}`).join(', '):'';
-          return `<tr><td>${studentMaintenanceLink(p.student.id)}</td><td>${esc(p.subject.name)}</td><td>${p.saved?esc(pattern||'0 classes'):'—'}</td><td>${p.saved?total:'—'}</td><td><span class="tag ${p.saved?'':'absent'}">${p.saved?'Configured':'Not configured'}</span></td><td><button class="btn-small ${p.saved?'':'btn-primary'}" onclick="startFrequencyEditor('${p.student.id}','${p.subject.id}')">${p.saved?'Edit':'Set up'}</button></td></tr>${isOpen?`<tr><td colspan="6">${renderFrequencyEditor(teacher.id)}</td></tr>`:''}`;
-        }).join('') : ''}
-        ${frequencyFiltersApplied && !filtered.length?'<tr><td colspan="6"><div class="empty">No assigned student–subject pairs match these filters.</div></td></tr>':''}
-        ${!frequencyFiltersApplied?'<tr><td colspan="6"><div class="empty">Set filters above and click Apply Filters to view your assigned student–subject records.</div></td></tr>':''}
-      </table></div>
-    </div>
-    `;
-}
+// Legacy entry-point retained for source compatibility; teachers now configure frequency in Weekly Setup.
+function renderClassFrequencyTeacher(teacher) { return ''; }
 function renderSetup() {
 
   if (setupSubTab === 'frequency') return renderClassFrequencyAdmin();
@@ -17612,7 +17571,7 @@ function renderDashboard() {
   const expiring = expiringSoon();
   // The card counts CLASSES (the unused classes that will be lost), not payments; the list below shows the payments.
   const expiringClasses = Math.round(expiring.reduce((a, r) => a + r.unused, 0) * 100) / 100;
-  if (expirySettings.enabled) cards.push({ num: expiringClasses, label: `Class${expiringClasses===1?'':'es'} expiring in ${EXPIRY_WARN_DAYS} days`, action: "var e=document.getElementById('expiryList'); if(e) e.scrollIntoView({behavior:'smooth'})" });
+  if (expirySettings.enabled) cards.push({ num: expiringClasses, label: `Class${expiringClasses===1?'':'es'} expiring in ${EXPIRY_WARN_DAYS} days`, action: "setTeacherDashboardTab('actions')" });
   const expiryListHtml = expiring.length ? `
     <div class="card" id="expiryList">
       <h2>Expiring in the next ${EXPIRY_WARN_DAYS} days</h2>
@@ -20806,15 +20765,14 @@ function teacherStudentCardHtml(s, teacher) {
       subjRows.push(`<tr><td>${esc(subj.name)}</td><td colspan="3" class="hint">No credits or attendance yet</td></tr>`);
     }
   });
-  const poolSummary = TYPES.filter(ty => studentPoolSubscribed(s.id, teacher.id, ty) || studentPoolUsed(s.id, teacher.id, ty)).map(ty => sharedPoolDetailHtml(s.id, teacher.id, ty)).join('');
   const search = [s.name, s.code, s.parentName, s.email, gradeName, ...studentNums, ...parentNums].join(' ').toLowerCase();
   const term = teacherStudentSearch.trim().toLowerCase();
   const hidden = term && !search.includes(term);
+
   return `
     <div class="card teacher-student-card" data-search="${escAttr(search)}" style="margin-bottom:12px${hidden ? ';display:none' : ''}">
       <h3 style="margin:0 0 2px">${esc(studentLabel(s))}</h3>
       ${classLine ? `<div class="hint" style="margin:0 0 8px">${esc(classLine)}</div>` : ''}
-      <div style="margin:8px 0"><b>Shared subscription balance and deduction source</b>${poolSummary}</div>
       <div style="font-size:14px;line-height:1.8">
         <div><b>Parent:</b> ${s.parentName ? esc(s.parentName) : '<span class="hint">—</span>'}</div>
         <div><b>Parent mobile:</b> ${parentNums.length ? parentNums.map(teacherStudentPhoneLinks).join('') : '<span class="hint">—</span>'}</div>
@@ -20861,6 +20819,15 @@ function newSubsSeenIds(teacher) {
 }
 function markNewSubsSeen(teacher, rows) {
   try { localStorage.setItem(newSubsSeenKey(teacher), JSON.stringify(rows.map(r => r.sub.id))); } catch (e) {}
+}
+let teacherNewSubsStudentId = '';
+let teacherNewSubsSubjectId = '';
+let teacherNewSubsType = '';
+function setTeacherNewSubsFilter(key, value) {
+  if (key === 'student') { teacherNewSubsStudentId = value || ''; teacherNewSubsSubjectId = ''; }
+  else if (key === 'subject') teacherNewSubsSubjectId = value || '';
+  else if (key === 'type') teacherNewSubsType = value || '';
+  render();
 }
 function teacherNewSubsHtml(teacher) {
   const rows = teacherNewSubscriptions(teacher);
@@ -21086,22 +21053,80 @@ function teacherOpenHomeworkReview(studentId) {
   hwFilterStatus = 'submitted';
   render();
 }
+let teacherSharedPoolSelectedStudentIds = [];
+let teacherSharedPoolSearch = '';
+let teacherSharedPoolType = '';
+let teacherSharedPoolSubjectId = '';
+function setTeacherSharedPoolSearch(value) {
+  teacherSharedPoolSearch = value || '';
+  render();
+}
+function setTeacherSharedPoolStudent(id) {
+  teacherSharedPoolSelectedStudentIds = id ? [id] : [];
+  teacherSharedPoolSubjectId = '';
+  render();
+}
+function setTeacherSharedPoolFilter(key, value) {
+  if (key === 'type') teacherSharedPoolType = value || '';
+  else if (key === 'subject') teacherSharedPoolSubjectId = value || '';
+  render();
+}
+function teacherSharedPoolLookupHtml(teacher, students) {
+  const eligible = students;
+  teacherSharedPoolSelectedStudentIds = (teacherSharedPoolSelectedStudentIds || []).filter(id => eligible.some(st => st.id === id));
+  if (teacherSharedPoolType && !TYPES.includes(teacherSharedPoolType)) teacherSharedPoolType = '';
+  const selectedStudentId = teacherSharedPoolSelectedStudentIds[0] || '';
+  const selected = selectedStudentId ? eligible.filter(st => st.id === selectedStudentId) : eligible;
+  const studentOptions = '<option value="">All students</option>' + eligible.map(st => '<option value="' + escAttr(st.id) + '"' + (selectedStudentId === st.id ? ' selected' : '') + '>' + esc(studentLabel(st)) + '</option>').join('');
+  const typeOptions = '<option value="">All class types</option>' + TYPES.map(ty => '<option value="' + escAttr(ty) + '"' + (teacherSharedPoolType === ty ? ' selected' : '') + '>' + esc(ty) + '</option>').join('');
+  const subjectMap = new Map();
+  selected.forEach(st => uniqueSubjectsForStudentAndTeacher(st.id, teacher.id).forEach(sub => {
+    const key = String(sub.name || '').trim().toLowerCase();
+    if (key && !subjectMap.has(key)) subjectMap.set(key, String(sub.name).trim());
+  }));
+  const subjectList = Array.from(subjectMap.entries()).sort((a,b) => a[1].localeCompare(b[1]));
+  if (!subjectMap.has(String(teacherSharedPoolSubjectId || '').trim().toLowerCase())) teacherSharedPoolSubjectId = '';
+  const subjectOptions = '<option value="">All subjects</option>' + subjectList.map(([key,name]) => '<option value="' + escAttr(name) + '"' + (String(teacherSharedPoolSubjectId).trim().toLowerCase() === key ? ' selected' : '') + '>' + esc(name) + '</option>').join('');
+  return '<div class="teacher-student-filters" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));align-items:start;gap:14px;margin-top:14px">' +
+    '<label style="display:block;min-width:0;font-weight:600">Search students<input type="search" placeholder="Search name, parent, phone or email…" value="' + escAttr(teacherStudentSearch) + '" oninput="teacherStudentsFilter(this.value)" style="display:block;width:100%;box-sizing:border-box;margin-top:7px;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:var(--paper)"></label>' +
+    '<label style="display:block;min-width:0;font-weight:600">Student<select aria-label="Filter by student" onchange="setTeacherSharedPoolStudent(this.value)" style="display:block;width:100%;box-sizing:border-box;margin-top:7px;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:var(--paper)">' + studentOptions + '</select></label>' +
+    '<label style="display:block;min-width:0;font-weight:600">Class type<select onchange="setTeacherSharedPoolFilter(&quot;type&quot;,this.value)" style="display:block;width:100%;box-sizing:border-box;margin-top:7px;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:var(--paper)">' + typeOptions + '</select></label>' +
+    '<label style="display:block;min-width:0;font-weight:600">Subject<select onchange="setTeacherSharedPoolFilter(&quot;subject&quot;,this.value)" style="display:block;width:100%;box-sizing:border-box;margin-top:7px;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:var(--paper)">' + subjectOptions + '</select></label>' +
+    '</div>';
+}
+function teacherSharedPoolDetailsHtml(teacher, students) {
+  const selectedIds = teacherSharedPoolSelectedStudentIds || [];
+  const selected = selectedIds.length ? students.filter(st => selectedIds.includes(st.id)) : students;
+  const details = selected.map(student => {
+    const types = TYPES.filter(ty => (!teacherSharedPoolType || ty === teacherSharedPoolType) && (studentPoolSubscribed(student.id, teacher.id, ty) !== 0 || studentPoolUsed(student.id, teacher.id, ty) !== 0));
+    return '<div style="border-top:1px solid var(--line);padding-top:12px;margin-top:12px"><h4 style="margin:0 0 8px">' + esc(studentLabel(student)) + '</h4>' + (types.map(ty => sharedPoolDetailHtml(student.id, teacher.id, ty, teacherSharedPoolSubjectId)).join('') || '<div class="hint">No entries for this selection.</div>') + '</div>';
+  }).join('');
+  return '<div class="card" id="teacherSharedPool" style="border-left:4px solid var(--forest)"><h3 style="margin-top:0">Shared subscription balance and deduction source</h3>' + (!selected.length ? '<div class="hint">Select one or more students above to view their shared balances and deduction sources.</div>' : details) + '</div>';
+}
 function renderTeacherStudents(teacher) {
   const list = byName(studentsForTeacher(teacher.id).filter(s=>!s.archived));
-  if (!list.length) return `<div class="card"><h2>My Students</h2><div class="empty">No students are enrolled in your subjects yet.</div></div>`;
   const cards = list.map(s => teacherStudentCardHtml(s, teacher));
   const anyShown = cards.some(c => !c.includes(';display:none"'));
+  const active = teacherStudentsSubTab === 'newsubs' ? 'newsubs' : 'students';
   return `
-    <div class="card">
-      <h2>My Students <span class="hint" style="font-weight:400">(${list.length})</span> ${helpBtn('my-students')}</h2>
-      <div class="hint" style="margin:0 0 8px">Contact details and class balances for students enrolled in your subjects.</div>
-      <input type="search" placeholder="Search name, parent, phone or email…" value="${escAttr(teacherStudentSearch)}" oninput="teacherStudentsFilter(this.value)" style="width:100%;max-width:360px">
+    <div class="tabs" role="tablist" aria-label="My Students sections">
+      <div class="tab ${active === 'students' ? 'active' : ''}" role="tab" aria-selected="${active === 'students'}" onclick="setTeacherStudentsSubTab('students')">Student Subscription &amp; Balances (${list.length})</div>
+      <div class="tab ${active === 'newsubs' ? 'active' : ''}" role="tab" aria-selected="${active === 'newsubs'}" onclick="setTeacherStudentsSubTab('newsubs')">New Subscriptions</div>
     </div>
-    ${teacherNewSubsHtml(teacher)}
-    ${cards.join('')}
-    <div id="teacherStudentsNone" class="card" style="${anyShown ? 'display:none' : ''}"><div class="empty">No student matches this search.</div></div>`;
+    <section id="teacherStudentsPanel" ${active === 'students' ? '' : 'hidden'}>
+      <div class="card">
+        <h2>My Students <span class="hint" style="font-weight:400">(${list.length})</span> ${helpBtn('my-students')}</h2>
+        <div class="hint" style="margin:0 0 8px">Student contact details, subject-level subscription balances and attendance history.</div>
+        ${teacherSharedPoolLookupHtml(teacher, list)}
+      </div>
+      ${teacherSharedPoolDetailsHtml(teacher, list)}
+      ${list.length ? cards.join('') : '<div class="card"><div class="empty">No students are enrolled in your subjects yet.</div></div>'}
+      <div id="teacherStudentsNone" class="card" style="${anyShown ? 'display:none' : ''}"><div class="empty">No student matches this search.</div></div>
+    </section>
+    <section id="teacherNewSubscriptionsPanel" ${active === 'newsubs' ? '' : 'hidden'}>
+      ${teacherNewSubsHtml(teacher)}
+    </section>`;
 }
-
 function renderTeacherStudyPlans(teacher) {
   const myStudents = byName(data.students.filter(s=>!s.archived && subjectsForStudentAndTeacher(s.id,teacher.id).length));
   if (!myStudents.length) return `<div class="card"><div class="empty">No students are mapped to you yet. Once a student is enrolled in your subjects, they will appear here.</div></div>`;
@@ -21819,7 +21844,7 @@ function renderParentPortal() {
 
 // ---------- Class Scheduler (Teacher) ----------
 let teacherScheduleViewMode = 'day'; // 'day' | 'month'
-let teacherScheduleTab = 'timetable'; // 'timetable' | 'weekly' | 'extra'
+let teacherScheduleTab = 'timetable'; // 'timetable' | 'weekly' | 'overview' | 'extra'
 let teacherScheduleFilterStudent = ''; // '' = All
 let teacherScheduleFilterSubject = ''; // '' = All
 let teacherScheduleDate = todayStr;
@@ -22359,12 +22384,30 @@ async function submitWeeklyPattern(teacherId) {
   else weeklyGeneratedView=null;
   weeklyPatternMsg=parts.join(' '); weeklyPatternPreview=null; render();
 }
+function setTeacherScheduleSection(section) {
+  const allowed = ['timetable','weekly','overview','extra','availability'];
+  // Legacy in-workspace frequency links now open the single Weekly Setup workflow.
+  if (section === 'frequency') section = 'weekly';
+  teacherScheduleTab = allowed.includes(section) ? section : 'timetable';
+  if (teacherScheduleTab === 'overview') {
+    teacherMyFrequencyLoading = true; teacherMyFrequencyError = '';
+    Promise.all([loadClassFrequencyRows(), loadScheduledClasses()]).then(() => {
+      teacherMyFrequencyLoading = false;
+      if (teacherPortalTab === 'schedule' && teacherScheduleTab === 'overview') render();
+    }).catch(e => {
+      teacherMyFrequencyLoading = false;
+      teacherMyFrequencyError = (e && e.message) ? e.message : 'Could not load your timetable.';
+      if (teacherPortalTab === 'schedule' && teacherScheduleTab === 'overview') render();
+    });
+  }
+  render();
+}
 function renderTeacherSchedule(teacher, isAdminCaller) {
   if (weeklyPatternTeacherId !== teacher.id) {
     // A different teacher's card: start from a clean draft so another teacher's student is never carried over.
     if (weeklyPatternTeacherId) { weeklyPatternDraft = { studentId: 'all', subjectId: 'all', classType: 'all', startDate: todayStr, days: [] }; weeklyPatternPreview = null; weeklyGeneratedView = null; weeklyPatternMsg = ''; }
     weeklyPatternTeacherId = teacher.id;
-    teacherScheduleTab = 'timetable';
+    if (!['timetable','weekly','overview','extra','availability'].includes(teacherScheduleTab)) teacherScheduleTab = 'timetable';
   }
   // Admins don't load Class Frequency at login; load it once so the weekly card can find each student's saved frequency.
   if (isAdminCaller && !weeklyPatternAdminFreqLoaded && !frequencyLoading) { weeklyPatternAdminFreqLoaded = true; loadClassFrequencyRows().then(() => render()); }
@@ -22517,12 +22560,18 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
   // Teacher view separates the live timetable from recurring weekly-pattern configuration.
   // Admin retains the existing combined layout and ordering.
   const teacherTabsHtml = `
-    <div class="row-form" role="tablist" aria-label="Class schedule views" style="gap:8px;margin-bottom:12px">
-      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='timetable'?'true':'false'}" class="btn-small ${teacherScheduleTab==='timetable'?'btn-primary':''}" onclick="teacherScheduleTab='timetable';render();">Timetable</button>
-      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='weekly'?'true':'false'}" class="btn-small ${teacherScheduleTab==='weekly'?'btn-primary':''}" onclick="teacherScheduleTab='weekly';render();">Weekly Pattern</button>
-      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='extra'?'true':'false'}" class="btn-small ${teacherScheduleTab==='extra'?'btn-primary':''}" onclick="teacherScheduleTab='extra';render();">Extra Class</button>
+    <div class="row-form" role="tablist" aria-label="Class schedule workspace" style="gap:8px;margin-bottom:12px;flex-wrap:wrap">
+      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='timetable'?'true':'false'}" class="btn-small ${teacherScheduleTab==='timetable'?'btn-primary':''}" onclick="setTeacherScheduleSection('timetable')">Timetable</button>
+      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='weekly'?'true':'false'}" class="btn-small ${teacherScheduleTab==='weekly'?'btn-primary':''}" onclick="setTeacherScheduleSection('weekly')">Weekly Setup</button>
+      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='overview'?'true':'false'}" class="btn-small ${teacherScheduleTab==='overview'?'btn-primary':''}" onclick="setTeacherScheduleSection('overview')">Weekly Overview</button>
+      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='extra'?'true':'false'}" class="btn-small ${teacherScheduleTab==='extra'?'btn-primary':''}" onclick="setTeacherScheduleSection('extra')">Extra Class</button>
+      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='availability'?'true':'false'}" class="btn-small ${teacherScheduleTab==='availability'?'btn-primary':''}" onclick="setTeacherScheduleSection('availability')">My Availability</button>
     </div>
-    ${teacherScheduleTab==='timetable' ? scheduleListHtml + existingFutureClassesHtml + generatedClassesHtml : teacherScheduleTab==='extra' ? extraClassHtml : weeklyPatternHtml}
+    ${teacherScheduleTab==='timetable' ? scheduleListHtml + existingFutureClassesHtml + generatedClassesHtml
+      : teacherScheduleTab==='extra' ? extraClassHtml
+      : teacherScheduleTab==='availability' ? teacherLeaveManageHtml(teacher.id) + availabilityManageHtml(teacher.id, 'My') + availabilityReportHtml(teacher.id)
+      : teacherScheduleTab==='overview' ? renderTeacherMyStudentsClassFrequency(teacher)
+      : weeklyPatternHtml}
   `;
   return `
     ${isAdminCaller ? weeklyPatternHtml + existingFutureClassesHtml + generatedClassesHtml + extraClassHtml + scheduleListHtml : teacherTabsHtml}
@@ -22809,33 +22858,15 @@ function renderTeacherSetup() {
   `;
 }
 function openScheduleSetupFrequency(studentId, subjectId) {
-  frequencySearch = '';
-  frequencyFilterSubjectId = subjectId;
-  frequencyFilterStatus = 'all';
-  frequencyFilterDay = '';
-  frequencyFiltersApplied = true;
-  frequencyEditStudentId = studentId;
-  frequencyEditSubjectId = subjectId;
-  frequencyDraft = Object.fromEntries(FREQUENCY_DAYS.map(([key]) => [key, (frequencyRowFor(studentId, subjectId) ? Math.max(0, Number(frequencyRowFor(studentId, subjectId)[key]) || 0) : 0)]));
-  frequencyEditorOpen = true;
-  frequencyConfirmPending = false;
-  frequencyNewPickerOpen = false;
-  frequencyMsg = '';
-  teacherPortalTab = 'frequency';
-  teacherMobileTabMenuOpen = false;
-  loadClassFrequencyRows().then(function(){
-    var saved = frequencyRowFor(studentId, subjectId);
-    frequencyDraft = Object.fromEntries(FREQUENCY_DAYS.map(([key]) => [key, saved ? Math.max(0, Number(saved[key]) || 0) : 0]));
-    render();
-  });
-  render();
+  // Backward-compatible Student 360 link: use the consolidated frequency + timing setup.
+  return openScheduleSetupSchedule(studentId, subjectId, 'all');
 }
 async function openScheduleSetupSchedule(studentId, subjectId, classType) {
   weeklyPatternMsg = 'Loading student schedule details…';
   weeklyGeneratedView = null;
   weeklyPatternDraft = { studentId, subjectId, classType:classType||'all', startDate:todayStr, frequencyCounts:null, days:[] };
   weeklyPatternPreview=null;
-  teacherPortalTab = 'schedule'; teacherMobileTabMenuOpen = false; render();
+  teacherPortalTab = 'schedule'; teacherScheduleTab = 'weekly'; teacherMobileTabMenuOpen = false; render();
   await Promise.all([loadClassFrequencyRows(), loadScheduledClasses()]);
   const saved=frequencyRowFor(studentId,subjectId);
   const availableTypes=scheduleTypeOptionsFor(studentId,subjectId);
@@ -23824,15 +23855,15 @@ function renderTeacherDashboard(teacher) {
   const newSubsUnseen = newSubs.filter(r => !newSubsSeen.has(r.sub.id)).length;
   const cards = [
     { num: classesToday, label: `Class${classesToday===1?'':'es'} given today`, tab: 'attendance' },
-    { num: earningsRevealed ? '₹'+teacherNet.toFixed(0) : '₹ ●●●●', zero: teacherNet === 0, label: `Earned this month so far`, tab: null, action: "var el=document.getElementById('earningsReveal');if(el)el.scrollIntoView({behavior:'smooth'})" },
-    { num: needingRenewal, label: `Student${needingRenewal===1?'':'s'} needing renewal`, tab: null, action: "var el=document.getElementById('teacherRenewalSection');if(el)el.scrollIntoView({behavior:'smooth'})" },
+    { num: earningsRevealed ? '₹'+teacherNet.toFixed(0) : '₹ ●●●●', zero: teacherNet === 0, label: `Earned this month so far`, tab: null, action: "setTeacherDashboardTab('performance')" },
+    { num: needingRenewal, label: `Student${needingRenewal===1?'':'s'} needing renewal`, tab: null, action: "setTeacherDashboardTab('students')" },
     { num: unreadChats, label: `Unread chat${unreadChats===1?'':'s'}`, tab: 'chat' },
     { num: newSubs.length, label: `New subscription${newSubs.length===1?'':'s'} (last ${NEW_SUBS_DAYS} days)` + (newSubsUnseen ? ` · <b style="color:var(--forest)">${newSubsUnseen} not seen yet</b>` : ''), tab: null, action: "setTeacherPortalTab('students');var e=document.getElementById('teacherNewSubs');if(e)e.scrollIntoView({behavior:'smooth'})" },
-    ...(demosToday > 0 ? [{ num: demosToday, zero: false, label: 'Demo'+(demosToday===1?' class':' classes')+' today', tab: null, action: "var el=document.getElementById('teacherDemoSection');if(el)el.scrollIntoView({behavior:'smooth'})" }] : []),
-    ...(data.demoLogs.filter(d=>d.teacherId===teacher.id).length ? [{ num: '₹'+demoBonusForTeacher(teacher.id, teacherEarningsMonth).toFixed(0), zero: demoBonusForTeacher(teacher.id, teacherEarningsMonth)===0, label: 'Demo bonus this month', tab: null, action: "var el=document.getElementById('teacherDemoSection');if(el)el.scrollIntoView({behavior:'smooth'})" }] : []),
+    ...(demosToday > 0 ? [{ num: demosToday, zero: false, label: 'Demo'+(demosToday===1?' class':' classes')+' today', tab: null, action: "setTeacherDashboardTab('demos')" }] : []),
+    ...(data.demoLogs.filter(d=>d.teacherId===teacher.id).length ? [{ num: '₹'+demoBonusForTeacher(teacher.id, teacherEarningsMonth).toFixed(0), zero: demoBonusForTeacher(teacher.id, teacherEarningsMonth)===0, label: 'Demo bonus this month', tab: null, action: "setTeacherDashboardTab('demos')" }] : []),
     ...(studentsWithoutPlan > 0 ? [{ num: studentsWithoutPlan, zero: false, label: `Student${studentsWithoutPlan===1?'':'s'} without a study plan`, tab: null, action: "setTeacherPortalTab('studyplans')" }] : []),
   ];
-  if (expirySettings.enabled) cards.push({ num: expiringClasses, label: `Class${expiringClasses===1?'':'es'} expiring in ${EXPIRY_WARN_DAYS} days`, action: "var e=document.getElementById('expiryList'); if(e) e.scrollIntoView({behavior:'smooth'})" });
+  if (expirySettings.enabled) cards.push({ num: expiringClasses, label: `Class${expiringClasses===1?'':'es'} expiring in ${EXPIRY_WARN_DAYS} days`, action: "setTeacherDashboardTab('actions')" });
   const expiryListHtml = expiring.length ? `
     <div class="card" id="expiryList">
       <h2>Expiring in the next ${EXPIRY_WARN_DAYS} days</h2>
@@ -23964,11 +23995,6 @@ function renderTeacherDashboard(teacher) {
     if (p.prep.length) watch.push(sec('pendPrep', '🧠 Lesson prep not done' + starPill(p.prep.length * 2), p.prep.length, 'Classes today and tomorrow where you have no saved Lesson prep brief for the student in the last ' + PENDING_PREP_DAYS + ' days.',
       table(['Date', 'Time', 'Student', 'Subject', ''], p.prep.map(sc => '<tr>' + td(esc(dayDate(sc.date))) + td(esc(sc.time || '—')) + td(scStudent(sc)) + td(scSubject(sc)) + td('<button class="btn-small" onclick="teacherPendingPrep(\'' + sc.subjectId + '\',\'' + sc.studentId + '\')">Prepare</button>') + '</tr>')), 'var(--line)'));
     if (expiryListHtml) watch.push(expiryListHtml);
-    const tRenewal = renewalRows(teacher.id);
-    if (tRenewal.length) watch.push(sec('pendRenewal', 'Students needing renewal', tRenewal.length, 'Your students whose remaining classes have reached zero, or who have never subscribed to a subject you teach.',
-      table(['Student', 'Subject', 'Type', 'Remaining'], tRenewal.map(r => '<tr>' + td(esc(r.studentName)) + td(esc(r.subjectName)) + td(r.neverSubscribed ? '<span class="hint">Never subscribed</span>' : r.type) + td(r.remaining) + '</tr>')), 'var(--line)'));
-    if (lowBalStudents.length) watch.push(sec('pendLowBal', '⚠️ Low balance', lowBalStudents.length, 'Students running low on classes with you.',
-      table(['Student', 'Subject', 'Classes left'], lowBalStudents.map(b => '<tr>' + td(studentMaintenanceLink(b.student.id)) + td(esc(b.subjectName)) + td('<b style="color:' + (b.remaining <= 2 ? 'var(--brick)' : '#e67e22') + '">' + b.remaining + '</b>') + '</tr>')), 'var(--line)'));
     if (notSeenList.length) watch.push(sec('pendNotSeen', '👀 Students not seen in 10+ days', notSeenList.length, 'Your students whose last class with you was more than 10 days ago.',
       table(['Student', 'Last class', 'Days ago'], notSeenList.map(n => '<tr>' + td(studentMaintenanceLink(n.student.id)) + td(esc(dayDate(n.lastDate))) + td(n.days) + '</tr>'))
       + '<button class="btn-small" style="margin-top:8px" onclick="setTeacherPortalTab(\'students\')">Open My Students</button>', 'var(--line)'));
@@ -23996,35 +24022,17 @@ function renderTeacherDashboard(teacher) {
   return `
     <div class="teacher-home-hello">Welcome back, <b>${esc(teacher.name)}</b> <span class="hint"><span class="nav-hint-desktop">· Use the menu on the left for everything else.</span><span class="nav-hint-mobile">· Tap ☰ below for every page.</span></span></div>
     <!--TEACHER-MENU-BAR-->
-    ${todayCardHtml}
-    ${teacherPendingBannerHtml(pend)}
-    <div class="card" id="teacherEarningsCard">
-      <h2 style="margin-top:0">💰 My Earnings</h2>
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <label style="font-size:13px;color:var(--hint)"><b>Earnings for</b>
-          <input type="month" value="${teacherEarningsMonth}" max="${monthStr}" onchange="teacherEarningsMonth=this.value;render()" style="margin-left:6px;font-size:13px;border:1px solid var(--line);border-radius:6px;padding:2px 6px">
-        </label>
-        <button class="btn-small" onclick="teacherEarningsMonth=monthStr;render()">This month</button>
-      </div>
-      <div id="earningsReveal" style="margin-top:10px">
-      ${earningsRevealed ? `<div style="font-size:13px;color:var(--hint)">${earningsRevealContent}</div><button class="btn-small" style="margin-top:6px" onclick="hideEarnings()">🔒 Hide</button>
-      ${teacherPaid ? `<div style="margin-top:10px"><button class="btn-small" onclick="printSalarySlip('${teacher.id}','${teacherEarningsMonth}')">📄 Salary Slip</button></div>` : ''}` :
-      `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <span style="font-size:13px;color:var(--hint);filter:blur(4px);user-select:none">₹●●●●</span>
-        <span style="font-size:12px;color:var(--muted)">🔒 Enter password to view earnings</span>
-      </div>
-      <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
-        <input type="password" autocomplete="new-password" placeholder="Your password" value="${esc(earningsRevealPwd)}"
-          oninput="earningsRevealPwd=this.value" onkeydown="if(event.key==='Enter')revealEarnings()"
-          style="padding:6px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;width:160px">
-        <button class="btn-small btn-primary" onclick="revealEarnings()" ${earningsRevealLoading?'disabled':''}>Reveal</button>
-        ${earningsRevealError ? `<span style="font-size:12px;color:var(--brick)">${esc(earningsRevealError)}</span>` : ''}
-      </div>`}
-      </div>
-    </div>
-    ${starSafe(() => starDashLineHtml(teacher), 'dashboard')}
-    ${celebHtml}
-    ${milestonesHtml}
+    <nav class="teacher-dashboard-tabs" aria-label="Teacher dashboard sections">
+      <button type="button" class="teacher-dashboard-tab ${teacherDashboardActiveTab==='myday'?'active':''}" aria-pressed="${teacherDashboardActiveTab==='myday'}" onclick="setTeacherDashboardTab('myday')">🗓️ My Day</button>
+      <button type="button" class="teacher-dashboard-tab ${teacherDashboardActiveTab==='actions'?'active':''}" aria-pressed="${teacherDashboardActiveTab==='actions'}" onclick="setTeacherDashboardTab('actions')">📌 Action Centre</button>
+      <button type="button" class="teacher-dashboard-tab ${teacherDashboardActiveTab==='students'?'active':''}" aria-pressed="${teacherDashboardActiveTab==='students'}" onclick="setTeacherDashboardTab('students')">👩‍🎓 Student Care</button>
+      <button type="button" class="teacher-dashboard-tab ${teacherDashboardActiveTab==='demos'?'active':''}" aria-pressed="${teacherDashboardActiveTab==='demos'}" onclick="setTeacherDashboardTab('demos')">🎯 My Demos</button>
+      <button type="button" class="teacher-dashboard-tab ${teacherDashboardActiveTab==='performance'?'active':''}" aria-pressed="${teacherDashboardActiveTab==='performance'}" onclick="setTeacherDashboardTab('performance')">💰 My Performance</button>
+      <button type="button" class="teacher-dashboard-tab ${teacherDashboardActiveTab==='support'?'active':''}" aria-pressed="${teacherDashboardActiveTab==='support'}" onclick="setTeacherDashboardTab('support')">✨ AI & Teaching Support</button>
+      <button type="button" class="teacher-dashboard-tab ${teacherDashboardActiveTab==='notes'?'active':''}" aria-pressed="${teacherDashboardActiveTab==='notes'}" onclick="setTeacherDashboardTab('notes')">📝 Student Notes</button>
+    </nav>
+    <section class="teacher-dashboard-panel" data-dashboard-panel="myday" ${teacherDashboardActiveTab!=='myday'?'hidden':''}>
+      ${todayCardHtml}
     <div class="stat-grid">
       ${cards.map(c=>`
         <div class="stat-card" onclick="${c.action ? c.action : (c.tab==='chat' ? 'toggleChatPanel()' : `setTeacherPortalTab('${c.tab}')`)}">
@@ -24046,6 +24054,14 @@ function renderTeacherDashboard(teacher) {
         ${teacherResearchAccess && aiMasterEnabled ? `<button class="btn-small" onclick="setTeacherPortalTab('research')">Research</button>` : ''}
       </div>
     </div>
+    </section>
+    <section class="teacher-dashboard-panel" data-dashboard-panel="actions" ${teacherDashboardActiveTab!=='actions'?'hidden':''}>
+    ${teacherPendingBannerHtml(pend)}
+      ${timingReviewHtml}
+      ${expiryListHtml}
+    </section>
+    <section class="teacher-dashboard-panel" data-dashboard-panel="students" ${teacherDashboardActiveTab!=='students'?'hidden':''}>
+    ${milestonesHtml}
     ${(()=>{
       const tRenewalRows = renewalRows(teacher.id);
       if (!tRenewalRows.length) return '';
@@ -24053,6 +24069,36 @@ function renderTeacherDashboard(teacher) {
          + tRenewalRows.map(r=>'<tr><td>'+studentMaintenanceLink(r.studentId, r.studentName)+'</td><td>'+esc(r.subjectName)+'</td><td>'+(r.neverSubscribed?'<span class="hint">Never subscribed</span>':r.type)+'</td><td>'+r.subscribed+'</td><td>'+r.used+'</td><td class="low">'+r.remaining+'</td></tr>').join('')
         + '</table></div></div>';
     })()}
+    ${(()=>{
+      if (!lowBalStudents.length) return '';
+      var h='<div class="card" style="border-left:4px solid #e67e22">';
+      h+='<h2 style="color:#e67e22">⚠️ Low Balance Alert</h2>';
+      h+='<div class="hint">Your students who are running low on classes — a gentle nudge to renew before they run out.</div>';
+      h+='<div class="table-scroll"><table><tr><th>Student</th><th>Subject</th><th>Classes left</th></tr>';
+      lowBalStudents.forEach(function(b){
+        var color=b.remaining<=2?'var(--brick)':'#e67e22';
+        h+='<tr><td>'+studentMaintenanceLink(b.student.id, studentLabel(b.student))+'</td><td>'+esc(b.subjectName)+'</td>';
+        h+='<td style="color:'+color+';font-weight:700">'+b.remaining+(b.remaining===1?' class':' classes')+' left</td></tr>';
+      });
+      h+='</table></div></div>';
+      return h;
+    })()}
+    ${(()=>{
+      if (!notSeenList.length) return '';
+      var h='<div class="card" style="border-left:4px solid var(--brick)">';
+      h+='<h2 style="color:var(--brick)">📅 Not seen in a while</h2>';
+      h+='<div class="hint">Students you haven\'t had a class with in 10+ days. A quick check-in goes a long way!</div>';
+      h+='<div class="table-scroll"><table><tr><th>Student</th><th>Last class</th><th>Days ago</th></tr>';
+      notSeenList.forEach(function(n){
+        h+='<tr><td>'+studentMaintenanceLink(n.student.id, studentLabel(n.student))+'</td>';
+        h+='<td>'+esc(n.lastDate)+'</td>';
+        h+='<td style="color:var(--brick);font-weight:600">'+n.days+' days</td></tr>';
+      });
+      h+='</table></div></div>';
+      return h;
+    })()}
+    </section>
+    <section class="teacher-dashboard-panel" data-dashboard-panel="demos" ${teacherDashboardActiveTab!=='demos'?'hidden':''}>
     ${(()=>{
       const myDemos = data.demoLogs.filter(d => d.teacherId === teacher.id);
       if (!myDemos.length) return '';
@@ -24083,69 +24129,72 @@ function renderTeacherDashboard(teacher) {
         + (totalBonus > 0 ? `<div style="margin-top:8px;font-size:13px;color:var(--forest)"><b>Total bonus earned (all time): ₹${totalBonus.toFixed(0)}</b></div>` : '')
         + '</div>';
     })()}
-    ${(()=>{
-      if (!lowBalStudents.length) return '';
-      var h='<div class="card" style="border-left:4px solid #e67e22">';
-      h+='<h2 style="color:#e67e22">⚠️ Low Balance Alert</h2>';
-      h+='<div class="hint">Your students who are running low on classes — a gentle nudge to renew before they run out.</div>';
-      h+='<div class="table-scroll"><table><tr><th>Student</th><th>Subject</th><th>Classes left</th></tr>';
-      lowBalStudents.forEach(function(b){
-        var color=b.remaining<=2?'var(--brick)':'#e67e22';
-        h+='<tr><td>'+studentMaintenanceLink(b.student.id, studentLabel(b.student))+'</td><td>'+esc(b.subjectName)+'</td>';
-        h+='<td style="color:'+color+';font-weight:700">'+b.remaining+(b.remaining===1?' class':' classes')+' left</td></tr>';
-      });
-      h+='</table></div></div>';
-      return h;
-    })()}
-    ${(()=>{
-      if (!notSeenList.length) return '';
-      var h='<div class="card" style="border-left:4px solid var(--brick)">';
-      h+='<h2 style="color:var(--brick)">📅 Not seen in a while</h2>';
-      h+='<div class="hint">Students you haven\'t had a class with in 10+ days. A quick check-in goes a long way!</div>';
-      h+='<div class="table-scroll"><table><tr><th>Student</th><th>Last class</th><th>Days ago</th></tr>';
-      notSeenList.forEach(function(n){
-        h+='<tr><td>'+studentMaintenanceLink(n.student.id, studentLabel(n.student))+'</td>';
-        h+='<td>'+esc(n.lastDate)+'</td>';
-        h+='<td style="color:var(--brick);font-weight:600">'+n.days+' days</td></tr>';
-      });
-      h+='</table></div></div>';
-      return h;
-    })()}
-    <details class="card teacher-home-more" ${teacherHomeMoreOpen ? 'open' : ''} ontoggle="teacherHomeMoreOpen=this.open">
-      <summary><b>${aiOn() ? '✨ AI helpers and student notes' : '📝 Student notes'}</b> <span class="hint">tap to open</span></summary>
-      ${aiOn() ? aiTeacherMonthCardHtml(teacher) : ''}
-    ${(()=>{
-      if (!_myStudents.length) return '';
-      var h='<div class="card">';
-      h+='<h2>📝 Student Notes</h2>';
-      h+='<div class="hint">One note per student — saved to your account and visible to the student in their portal.</div>';
-      // Search box
-      h+='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">';
-      h+='<input type="text" id="teacherNoteSearchBox" autocomplete="off" value="'+esc(teacherNoteSearchTerm)+'" placeholder="Search by name, ID, parent, or mobile…" oninput="filterTeacherNotePicker()" style="flex:1;min-width:160px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px">';
-      if (teacherNoteSearchTerm) { h+='<button class="btn-small" onclick="teacherNoteSearchTerm=\'\';teacherNotePickId=\'\';render()">✕ Clear</button>'; }
-      h+='</div>';
-      // Select (populated by filterTeacherNotePicker on input; pre-populated here for initial render)
-      var noteSelectOpts = '<option value="">Choose a student…</option>';
-      byName(_teacherNoteStudentPool.filter(function(s){ return !s.archived && studentMatchesSearch(s, teacherNoteSearchTerm); })).forEach(function(s){
-        var hasNote = teacherNotes.some(function(n){ return n.teacherId===teacher.id && n.studentId===s.id && n.note; });
-        noteSelectOpts += '<option value="'+s.id+'"'+(teacherNotePickId===s.id?' selected':'')+'>'+esc(studentLabel(s))+(hasNote?' ✎':'')+'</option>';
-      });
-      byName(_teacherNoteStudentPool.filter(function(s){ return s.archived && studentMatchesSearch(s, teacherNoteSearchTerm) && teacherNotes.some(function(n){ return n.teacherId===teacher.id && n.studentId===s.id && n.note; }); })).forEach(function(s){
-        noteSelectOpts += '<option value="'+s.id+'"'+(teacherNotePickId===s.id?' selected':'')+'>'+esc(studentLabel(s))+' (archived) ✎</option>';
-      });
-      h+='<div style="margin-bottom:10px"><select id="teacherNotePickerSelect" data-teacher-id="'+teacher.id+'" onchange="teacherNotePickId=this.value;render()" style="width:100%;padding:6px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px">'+noteSelectOpts+'</select></div>';
-      if (teacherNotePickId) {
-        var curNote=getTeacherNote(teacher.id,teacherNotePickId);
-        var stObj=_myStudents.find(function(s){ return s.id===teacherNotePickId; });
-        h+='<div style="font-size:13px;font-weight:600;margin-bottom:4px">'+(stObj?esc(stObj.name):'Student')+'\'s note:</div>';
-        h+='<textarea id="teacherNoteArea" rows="3" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;resize:vertical" placeholder="Write a note for this student — visible to them in their portal…" onblur="saveTeacherNote(\''+teacher.id+'\',\''+teacherNotePickId+'\',this.value)">'+esc(curNote)+'</textarea>';
-        h+='<div style="font-size:11px;color:var(--muted);margin-top:3px">Saved to your account. The student can read this note in their portal.</div>';
-      }
-      h+='</div>';
-      return h;
-    })()}
-    ${teacherPrivateNoteCardHtml(teacher)}
-    </details>
+    </section>
+    <section class="teacher-dashboard-panel" data-dashboard-panel="performance" ${teacherDashboardActiveTab!=='performance'?'hidden':''}>
+    <div class="card" id="teacherEarningsCard">
+      <h2 style="margin-top:0">💰 My Earnings</h2>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <label style="font-size:13px;color:var(--hint)"><b>Earnings for</b>
+          <input type="month" value="${teacherEarningsMonth}" max="${monthStr}" onchange="teacherEarningsMonth=this.value;render()" style="margin-left:6px;font-size:13px;border:1px solid var(--line);border-radius:6px;padding:2px 6px">
+        </label>
+        <button class="btn-small" onclick="teacherEarningsMonth=monthStr;render()">This month</button>
+      </div>
+      <div id="earningsReveal" style="margin-top:10px">
+      ${earningsRevealed ? `<div style="font-size:13px;color:var(--hint)">${earningsRevealContent}</div><button class="btn-small" style="margin-top:6px" onclick="hideEarnings()">🔒 Hide</button>
+      ${teacherPaid ? `<div style="margin-top:10px"><button class="btn-small" onclick="printSalarySlip('${teacher.id}','${teacherEarningsMonth}')">📄 Salary Slip</button></div>` : ''}` :
+      `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <span style="font-size:13px;color:var(--hint);filter:blur(4px);user-select:none">₹●●●●</span>
+        <span style="font-size:12px;color:var(--muted)">🔒 Enter password to view earnings</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
+        <input type="password" autocomplete="new-password" placeholder="Your password" value="${esc(earningsRevealPwd)}"
+          oninput="earningsRevealPwd=this.value" onkeydown="if(event.key==='Enter')revealEarnings()"
+          style="padding:6px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;width:160px">
+        <button class="btn-small btn-primary" onclick="revealEarnings()" ${earningsRevealLoading?'disabled':''}>Reveal</button>
+        ${earningsRevealError ? `<span style="font-size:12px;color:var(--brick)">${esc(earningsRevealError)}</span>` : ''}
+      </div>`}
+      </div>
+    </div>
+    ${starSafe(() => starDashLineHtml(teacher), 'dashboard')}
+    ${celebHtml}
+    </section>
+    <section class="teacher-dashboard-panel" data-dashboard-panel="support" ${teacherDashboardActiveTab!=='support'?'hidden':''}>
+      <section class="card teacher-home-more" aria-label="AI and teaching support">
+        <h2>✨ AI & Teaching Support</h2>
+        ${aiOn() ? aiTeacherMonthCardHtml(teacher) : '<div class="hint">AI teaching support is currently unavailable.</div>'}
+      </section>
+    </section>
+    <section class="teacher-dashboard-panel" data-dashboard-panel="notes" ${teacherDashboardActiveTab!=='notes'?'hidden':''}>
+      ${(()=>{
+        if (!_myStudents.length) return '';
+        var h='<div class="card">';
+        h+='<h2>📝 Student Notes</h2>';
+        h+='<div class="hint">One note per student — saved to your account and visible to the student in their portal.</div>';
+        h+='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">';
+        h+='<input type="text" id="teacherNoteSearchBox" autocomplete="off" value="'+esc(teacherNoteSearchTerm)+'" placeholder="Search by name, ID, parent, or mobile…" oninput="filterTeacherNotePicker()" style="flex:1;min-width:160px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px">';
+        if (teacherNoteSearchTerm) { h+='<button class="btn-small" onclick="teacherNoteSearchTerm=\'\';teacherNotePickId=\'\';render()">✕ Clear</button>'; }
+        h+='</div>';
+        var noteSelectOpts = '<option value="">Choose a student…</option>';
+        byName(_teacherNoteStudentPool.filter(function(s){ return !s.archived && studentMatchesSearch(s, teacherNoteSearchTerm); })).forEach(function(s){
+          var hasNote = teacherNotes.some(function(n){ return n.teacherId===teacher.id && n.studentId===s.id && n.note; });
+          noteSelectOpts += '<option value="'+s.id+'"'+(teacherNotePickId===s.id?' selected':'')+'>'+esc(studentLabel(s))+(hasNote?' ✎':'')+'</option>';
+        });
+        byName(_teacherNoteStudentPool.filter(function(s){ return s.archived && studentMatchesSearch(s, teacherNoteSearchTerm) && teacherNotes.some(function(n){ return n.teacherId===teacher.id && n.studentId===s.id && n.note; }); })).forEach(function(s){
+          noteSelectOpts += '<option value="'+s.id+'"'+(teacherNotePickId===s.id?' selected':'')+'>'+esc(studentLabel(s))+' (archived) ✎</option>';
+        });
+        h+='<div style="margin-bottom:10px"><select id="teacherNotePickerSelect" data-teacher-id="'+teacher.id+'" onchange="teacherNotePickId=this.value;render()" style="width:100%;padding:6px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px">'+noteSelectOpts+'</select></div>';
+        if (teacherNotePickId) {
+          var curNote=getTeacherNote(teacher.id,teacherNotePickId);
+          var stObj=_myStudents.find(function(s){ return s.id===teacherNotePickId; });
+          h+='<div style="font-size:13px;font-weight:600;margin-bottom:4px">'+(stObj?esc(stObj.name):'Student')+'\'s note:</div>';
+          h+='<textarea id="teacherNoteArea" rows="3" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;resize:vertical" placeholder="Write a note for this student — visible to them in their portal…" onblur="saveTeacherNote(\''+teacher.id+'\',\''+teacherNotePickId+'\',this.value)">'+esc(curNote)+'</textarea>';
+          h+='<div style="font-size:11px;color:var(--muted);margin-top:3px">Saved to your account. The student can read this note in their portal.</div>';
+        }
+        h+='</div>';
+        return h;
+      })()}
+      ${teacherPrivateNoteCardHtml(teacher)}
+    </section>
     `;
 }
 async function revealEarnings() {
@@ -24353,7 +24402,7 @@ async function refreshTeacherMyFrequency() {
     teacherMyFrequencyError = (e && e.message) ? e.message : 'Could not refresh the timetable.';
   } finally {
     teacherMyFrequencyLoading = false;
-    if (teacherPortalTab === 'myfrequency') render();
+    if (teacherPortalTab === 'schedule' && teacherScheduleTab === 'overview') render();
   }
 }
 function renderTeacherMyStudentsClassFrequency(teacher) {
@@ -24428,10 +24477,7 @@ function renderTeacherPortal() {
     { label: 'My Classes', tabs: [
       ['attendance', 'Give Attendance'],
       ['schedule', 'Class Schedule'],
-      ['myfrequency', 'My Weekly Frequency'],
-      ['frequency', 'Frequency Setup (Advanced)'],
       ['report', 'My Attendance Report'],
-      ['availability', 'Availability'],
     ]},
     { label: 'My Students', tabs: [
       ['students', 'My Students'],
@@ -24527,9 +24573,6 @@ function teacherPortalBodyHtml(teacher) {
   if (teacherPortalTab === 'dashboard' || teacherPortalTab === 'pendingactions') {
     return renderTeacherDashboard(teacher);
   }
-  if (teacherPortalTab === 'myfrequency') {
-    return renderTeacherMyStudentsClassFrequency(teacher);
-  }
   if (teacherPortalTab === 'teacherperformance') {
     return `<div class="card" style="padding:0;overflow:hidden"><iframe src="teacher-performance-intelligence/index.html" title="Teacher Performance Intelligence" style="display:block;width:100%;height:calc(100vh - 150px);min-height:820px;border:0;background:var(--paper)" loading="lazy" referrerpolicy="same-origin"></iframe></div>`;
   }
@@ -24546,7 +24589,8 @@ function teacherPortalBodyHtml(teacher) {
     return renderTeacherSchedule(teacher, false);
   }
   if (teacherPortalTab === 'frequency') {
-    return renderClassFrequencyTeacher(teacher);
+    teacherPortalTab = 'schedule'; teacherScheduleTab = 'weekly';
+    return renderTeacherSchedule(teacher, false);
   }
   if (teacherPortalTab === 'students') {
     return renderTeacherStudents(teacher);
@@ -24567,7 +24611,9 @@ function teacherPortalBodyHtml(teacher) {
     return renderTeacherResearch(teacher);
   }
   if (teacherPortalTab === 'availability') {
-    return teacherLeaveManageHtml(teacher.id) + availabilityManageHtml(teacher.id) + availabilityReportHtml(teacher.id);
+    // Legacy page state now opens the consolidated Class Schedule > My Availability tab.
+    teacherPortalTab = 'schedule'; teacherScheduleTab = 'availability';
+    return renderTeacherSchedule(teacher, false);
   }
   if (teacherPortalTab === 'attendance') {
     return renderTeacherAttendance(teacher);
@@ -24583,14 +24629,25 @@ function teacherPortalBodyHtml(teacher) {
     return starSafe(() => renderStarTeacher(teacher), 'page');
   }
   const monthSessions = data.sessions.filter(s=>s.teacherId===teacher.id && s.date.startsWith(teacherViewMonth));
-  const presentSessions = monthSessions.filter(s=>s.status==='Present');
+  const reportFilters = teacherAttendanceReportFilters;
+  const teacherSessions = data.sessions.filter(s => s.teacherId === teacher.id);
+  const reportStudents = byName(studentsForTeacher(teacher.id).filter(st => teacherSessions.some(s => s.studentId === st.id)));
+  const reportSubjects = [...new Map(teacherSessions.map(s => [s.subjectId, { id: s.subjectId, name: subjectName(s.subjectId) }])).values()].sort((a,b)=>a.name.localeCompare(b.name));
+  const filteredMonthSessions = monthSessions.filter(s =>
+    (!reportFilters.studentId || s.studentId === reportFilters.studentId) &&
+    (!reportFilters.subjectId || s.subjectId === reportFilters.subjectId) &&
+    (!reportFilters.status || s.status === reportFilters.status) &&
+    (!reportFilters.classType || s.classType === reportFilters.classType) &&
+    (!reportFilters.mode || s.mode === reportFilters.mode)
+  );
+  const presentSessions = filteredMonthSessions.filter(s=>s.status==='Present');
   const byType = {};
   TYPES.forEach(ty => { byType[ty] = presentSessions.filter(s=>s.classType===ty).reduce((a,s)=>a+s.count,0); });
   const total = TYPES.reduce((a,ty)=>a+byType[ty],0);
-  const totalAbsent = monthSessions.filter(s=>s.status==='Absent').reduce((a,s)=>a+s.count,0);
+  const totalAbsent = filteredMonthSessions.filter(s=>s.status==='Absent').reduce((a,s)=>a+s.count,0);
   const distinctStudents = new Set(presentSessions.map(s=>s.studentId)).size;
 
-  const allMonthSessions = data.sessions.filter(s=>s.teacherId===teacher.id && s.date.startsWith(teacherViewMonth)).sort((a,b)=>a.date.localeCompare(b.date));
+  const allMonthSessions = filteredMonthSessions.sort((a,b)=>a.date.localeCompare(b.date));
   const rows = allMonthSessions.length ? `
     <div class="table-scroll"><table>
       <tr><th>Date</th><th>Student</th><th>Subject</th><th>Type</th><th>Mode</th><th>Status</th><th>Classes</th><th>Remarks</th></tr>
@@ -24627,8 +24684,28 @@ function teacherPortalBodyHtml(teacher) {
   return `
     <div class="card">
       <h2>My Attendance Report — ${teacherViewMonth} <button class="help-btn" onclick="openHelp('my-attendance',event)">?</button></h2>
-      <div class="row-form"><input type="month" value="${teacherViewMonth}" onchange="setTeacherViewMonth(this.value)"></div>
-      <div class="hint">${TYPES.map(ty=>`${ty}: <b>${byType[ty]}</b>`).join(' · ')} — Total: <b>${total}</b> classes${totalAbsent>0?` · <span style="color:var(--brick)">Absent: ${totalAbsent}</span>`:''} · ${distinctStudents} student${distinctStudents===1?'':'s'} taught</div>
+      <div class="row-form">
+        <input type="month" aria-label="Attendance month" value="${teacherViewMonth}" onchange="setTeacherViewMonth(this.value)">
+        <select aria-label="Filter by student" onchange="setTeacherAttendanceReportFilter('studentId',this.value)">
+          <option value="">All Students</option>${reportStudents.map(st=>`<option value="${st.id}" ${reportFilters.studentId===st.id?'selected':''}>${esc(studentLabel(st))}</option>`).join('')}
+        </select>
+        <select aria-label="Filter by subject" onchange="setTeacherAttendanceReportFilter('subjectId',this.value)">
+          <option value="">All Subjects</option>${reportSubjects.map(sub=>`<option value="${sub.id}" ${reportFilters.subjectId===sub.id?'selected':''}>${esc(sub.name)}</option>`).join('')}
+        </select>
+        <select aria-label="Filter by attendance status" onchange="setTeacherAttendanceReportFilter('status',this.value)">
+          <option value="">All Statuses</option><option value="Present" ${reportFilters.status==='Present'?'selected':''}>Present</option><option value="Absent" ${reportFilters.status==='Absent'?'selected':''}>Absent</option>
+        </select>
+      </div>
+      <div class="row-form">
+        <select aria-label="Filter by class type" onchange="setTeacherAttendanceReportFilter('classType',this.value)">
+          <option value="">All Class Types</option>${TYPES.map(ty=>`<option value="${ty}" ${reportFilters.classType===ty?'selected':''}>${esc(ty)}</option>`).join('')}
+        </select>
+        <select aria-label="Filter by mode" onchange="setTeacherAttendanceReportFilter('mode',this.value)">
+          <option value="">All Modes</option><option value="Online" ${reportFilters.mode==='Online'?'selected':''}>Online</option><option value="Offline" ${reportFilters.mode==='Offline'?'selected':''}>Offline</option>
+        </select>
+        <button class="btn-small" type="button" onclick="resetTeacherAttendanceReportFilters()">Clear Filters</button>
+      </div>
+      <div class="hint">${TYPES.map(ty=>`${ty}: <b>${byType[ty]}</b>`).join(' · ')} — Total: <b>${total}</b> classes${totalAbsent>0?` · <span style="color:var(--brick)">Absent: ${totalAbsent}</span>`:''} · ${distinctStudents} student${distinctStudents===1?'':'s'} taught · Showing ${allMonthSessions.length} of ${monthSessions.length} records</div>
       ${rows}
     </div>
     <div class="card">
