@@ -20913,7 +20913,16 @@ function renderTeacherStudentWorkspace(teacher) {
   const lessonPrepEnabled = !!(teacherResearchAccess && aiMasterEnabled);
   const activeTab = teacherWorkspaceActiveTab || 'methodology';
   const workspaceTabs = [['methodology','LIB Methodology'],['overview','Overview'],['lifecycle','Student Lifecycle'],['studyplan','Study Plan'],['lessonprep','Lesson Prep'],['schedule','Schedule'],['attendance','Attendance'],['homework','Homework'],['progress','Progress'],['notes','Notes'],['subscription','Subscription']];
-  const tabNavHtml = '<nav aria-label="Student 360 sections" style="display:flex;gap:7px;overflow-x:auto;padding:4px 0 12px;margin:0 0 8px;border-bottom:1px solid var(--line);-webkit-overflow-scrolling:touch">' + workspaceTabs.map(([key,label]) => '<button type="button" class="btn-small '+(activeTab===key?'btn-primary':'')+'" aria-pressed="'+(activeTab===key?'true':'false')+'" onclick="teacherWorkspaceSetTab(\''+key+'\')" style="white-space:nowrap;flex:0 0 auto">'+label+'</button>').join('') + '</nav>';
+  const primaryWorkspaceTabs = workspaceTabs.filter(([key]) => ['methodology','overview','lifecycle','studyplan','lessonprep'].includes(key));
+  const moreWorkspaceTabs = workspaceTabs.filter(([key]) => !['methodology','overview','lifecycle','studyplan','lessonprep'].includes(key));
+  const activeMoreTab = moreWorkspaceTabs.find(([key]) => key === activeTab);
+  const tabButton = ([key,label]) => '<button type="button" class="btn-small '+(activeTab===key?'btn-primary':'')+'" aria-pressed="'+(activeTab===key?'true':'false')+'" onclick="teacherWorkspaceSetTab(\''+key+'\')" style="white-space:nowrap;flex:0 0 auto">'+label+'</button>';
+  const tabNavHtml = '<nav aria-label="Student 360 sections" style="position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 0 10px;margin:0 0 10px;background:var(--card);border-bottom:1px solid var(--line)">' +
+    primaryWorkspaceTabs.map(tabButton).join('') +
+    '<details style="position:relative;flex:0 0 auto"><summary class="btn-small '+(activeMoreTab?'btn-primary':'')+'" style="list-style:none;cursor:pointer;white-space:nowrap;padding:8px 12px">'+(activeMoreTab?'More · '+activeMoreTab[1]:'More')+' <span aria-hidden="true">▾</span></summary>' +
+    '<div style="position:absolute;right:0;top:calc(100% + 6px);min-width:190px;padding:6px;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);display:grid;gap:4px">' +
+    moreWorkspaceTabs.map(([key,label]) => '<button type="button" class="btn-small '+(activeTab===key?'btn-primary':'')+'" aria-pressed="'+(activeTab===key?'true':'false')+'" onclick="teacherWorkspaceSetTab(\''+key+'\')" style="text-align:left;width:100%">'+label+'</button>').join('') +
+    '</div></details></nav>';
   const methodologyHtml = '<section class="card" aria-label="LIB Teaching Methodology" style="display:'+(activeTab==='methodology'?'block':'none')+'">' +
     '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div style="font-size:26px">📘</div><div><h2 style="margin:0">LIB Teaching Methodology</h2><div class="hint">Understand · Plan · Teach · Practise · Evaluate · Improve</div></div></div>' +
     '<p style="margin:12px 0 14px">At LIB, a class is successful when the student understands the concept and can demonstrate that understanding independently — not merely when a class has been conducted.</p>' +
@@ -20975,19 +20984,23 @@ function renderTeacherStudentWorkspace(teacher) {
         <h2 style="margin:0;flex:1">👩‍🎓 Student Workspace ${helpBtn('studentworkspace')}</h2>
         <button class="btn-small" onclick="setTeacherPortalTab('students')">My Students list</button>
       </div>
-      <div class="row-form" style="margin-top:12px">
-        <label>Student</label><select onchange="teacherWorkspaceStudentId=this.value;teacherWorkspaceSubjectId='';render()">${studentOptions}</select>
+      <div style="display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-top:10px">
+        <label style="display:flex;flex:2 1 300px;min-width:240px;align-items:center;gap:8px;font-size:13px">Student
+          <select aria-label="Select student" onchange="teacherWorkspaceStudentId=this.value;teacherWorkspaceSubjectId='';render()" style="flex:1;min-width:0;margin:0">${studentOptions}</select>
+        </label>
+        <label style="display:flex;flex:1 1 180px;min-width:160px;align-items:center;gap:8px;font-size:13px">Subject
+          <select aria-label="Select subject" onchange="teacherWorkspaceSubjectId=this.value;render()" ${!mySubjects.length?'disabled':''} style="flex:1;min-width:0;margin:0"><option value="">Select subject…</option>${subjOptions}</select>
+        </label>
+        <div style="display:flex;align-items:center;gap:7px;flex:0 1 auto;min-height:38px">
+          <span class="hint" style="white-space:nowrap">${[gradeName,boardName].filter(Boolean).map(esc).join(' · ') || 'Student details'}</span>
+          ${remainingHtml ? '<span class="tag" title="Shared Group and Shared Individual class balances">Balance '+TYPES.reduce((total,ty)=>total+studentPoolSubscribed(student.id,teacher.id,ty)-studentPoolUsed(student.id,teacher.id,ty),0)+' left</span>' : ''}
+        </div>
       </div>
-      <div class="row-form">
-        <label>Subject</label><select onchange="teacherWorkspaceSubjectId=this.value;render()" ${!mySubjects.length?'disabled':''}><option value="">Select subject…</option>${subjOptions}</select>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:5px;font-size:12px;color:var(--muted)">
+        ${student.parentName?'<span><b>Parent:</b> '+esc(student.parentName)+'</span>':''}
+        ${student.mobileNumber?'<span><b>Contact:</b> '+esc(student.mobileNumber)+'</span>':''}
+        ${remainingHtml ? '<details style="position:relative"><summary style="cursor:pointer">Balance details</summary><div style="padding:6px 0">'+remainingHtml+'</div></details>' : ''}
       </div>
-      <h3 style="margin:10px 0 2px">${esc(studentLabel(student))}</h3>
-      <div class="hint">${[gradeName,boardName].filter(Boolean).map(esc).join(' · ') || 'Student details'}</div>
-      <div style="font-size:13px;margin-top:6px;line-height:1.7">
-        ${student.parentName?'<b>Parent:</b> '+esc(student.parentName)+' · ':''}
-        ${student.mobileNumber?'<b>Contact:</b> '+esc(student.mobileNumber):''}
-      </div>
-      ${remainingHtml ? `<div style="margin-top:8px"><b style="font-size:12px">Class balance</b><div>${remainingHtml}</div></div>` : ''}
       <!-- Weekly frequency and timing setup are managed exclusively in Class Schedule. -->
     </div>
     ${tabNavHtml}
