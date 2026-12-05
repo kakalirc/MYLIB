@@ -24425,7 +24425,14 @@ function renderTeacherPortal() {
   if (teacherFrameworkAccess === null && !teacherFrameworkAccessLoading) loadTeacherFrameworkAccess();
   // Menu groups (same page names as before, grouped by how often teachers use them).
   const teacherTabGroups = [
-    { label: 'My Classes', tabs: [
+    // Keep the most frequent teaching workflows together. These are navigation
+    // groups only: every existing tab key and its underlying workflow is preserved.
+    { label: 'Students', tabs: [
+      ['students', 'My Students'],
+      ['studentworkspace', 'Student 360°'],
+      ['studyplans', 'Study Plans'],
+    ]},
+    { label: 'Schedule & Attendance', tabs: [
       ['attendance', 'Give Attendance'],
       ['schedule', 'Class Schedule'],
       ['myfrequency', 'My Weekly Frequency'],
@@ -24433,11 +24440,8 @@ function renderTeacherPortal() {
       ['report', 'My Attendance Report'],
       ['availability', 'Availability'],
     ]},
-    { label: 'My Students', tabs: [
-      ['students', 'My Students'],
-      ['studentworkspace', 'Student 360°'],
-      ['studyplans', 'Study Plans'],
-      ['homework', 'Homework']
+    { label: 'My Work', tabs: [
+      ['homework', 'Homework'],
     ]},
     { label: 'Teaching Resources', tabs: [
       ...(teacherQbAccess ? [['questionbank', 'Question Bank']] : []),
