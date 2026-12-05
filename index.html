@@ -1163,7 +1163,7 @@ function desktopSidebarRailIcon(key) {
   const normalized = String(key || '').toLowerCase();
   const map = {
     dashboard:'⌂', pendingactions:'◷', starteacher:'★', myfrequency:'▦', schedule:'▤', frequency:'↻',
-    students:'♙', studyplans:'▥', lessonplans:'▤', homework:'✓', questionbank:'?', research:'⌕', attendance:'✓', report:'▤',
+    students:'♙', studyplans:'▥', homework:'✓', questionbank:'?', research:'⌕', attendance:'✓', report:'▤',
     availability:'◷', profile:'♙', setup:'⚙', log:'▤', registrations:'＋', chat:'✉', wixbookings:'▣',
     support:'?', rebuildclasses:'↻', qbmonitoring:'▦', fees:'₹', payroll:'▦', expenses:'−', reports:'▥', onboarding:'✉',
     parents:'♧', users:'⚙', admins:'♙', ai:'✧', audit:'≡', superadmin:'★',
@@ -1498,7 +1498,7 @@ const APP_USAGE_ACTIONS = [
   ['chat.send', 'Chat message sent'], ['ai.use', 'AI button used'],
 ];
 const APP_USAGE_SCREENS = {
-  schedule: 'Class Schedule', students: 'Students', studentworkspace: 'Student Workspace', studyplans: 'Study Plans', lessonplans: 'Lesson Plans', homework: 'Homework', questionbank: 'Question Bank', qbmonitoring: 'Question Bank Monitoring',
+  schedule: 'Class Schedule', students: 'Students', studentworkspace: 'Student Workspace', studyplans: 'Study Plans', homework: 'Homework', questionbank: 'Question Bank', qbmonitoring: 'Question Bank Monitoring',
   research: 'Research', researchmonitor: 'Research Monitoring', staradmin: 'Star Teacher Monitoring', appusage: 'App Usage', aiusage: 'AI Usage', attendance: 'Give Attendance', report: 'Attendance Report', availability: 'Availability', profile: 'My Profile',
   setup: 'Setup / Teachers & Subjects', dashboard: 'Dashboard', log: 'Class Log', chat: 'Communication', wixbookings: 'Demo Bookings',
   fees: 'Fees', rebuildclasses: 'Rebuild Pending Classes', expenses: 'Expenses', reports: 'Reports & Export', payroll: 'Payroll', parents: 'Parents', admins: 'Manage Admins', users: 'Settings', superadmin: 'Superadmin tools',
@@ -2594,9 +2594,6 @@ let teacherWorkspaceSubjectId = '';
 let studyPlanTeacherStudentId = '';
 let studyPlanTeacherSubjectId = '';
 let studyPlanMsg = '';
-let lessonPlanStudentId = ''; let lessonPlanSubjectId = ''; let lessonPlanTopicId = ''; let lessonPlanScheduledClassId = '';
-let lessonPlanEditingId = ''; let lessonPlanDraft = { title:'', objectives:'', steps:'', materials:'', homework:'', assessment:'' };
-let lessonPlanMsg = ''; let lessonPlanSaving = false; let lessonPlanExceptionReason = '';
 let studyPlanSaving = false;
 let studyPlanDraftItems = []; // { id, topic, status: 'not_started'|'in_progress'|'done', notes }
 let studyPlanViewMode = 'report'; // 'report' | 'edit'
@@ -3121,7 +3118,6 @@ function setTeacherPortalTab(t) {
   if (t === 'attendance') { logDraft.teacherId = currentLinkedId; logDraft.date = todayStr; logMsg = ''; }
   if (t === 'report') { loadTeacherPayrollRecords().then(() => render()); return; }
   if (t === 'studyplans') { studyPlanTeacherStudentId = ''; studyPlanTeacherSubjectId = ''; studyPlanDraftItems = []; studyPlanMsg = ''; studyPlanViewMode = 'report'; studyPlanFilterStatus = 'all'; studyPlanFilterSubjectId = ''; studyPlanFilterStudent = ''; studyPlanPendingSubjectId = ''; loadStudyPlans().then(() => render()); return; }
-  if (t === 'lessonplans') { lessonPlanStudentId=''; lessonPlanSubjectId=''; lessonPlanTopicId=''; lessonPlanEditingId=''; lessonPlanMsg=''; Promise.all([loadStudyPlans(),loadTeacherLessonPlans()]).then(()=>render()); return; }
   if (t === 'homework') {
     // Open on handed-in work when there is any to review, otherwise on Assigned (as before).
     const hasToReview = () => homeworkData.some(h => h.teacherId === currentLinkedId && h.status === 'submitted');
@@ -3129,7 +3125,7 @@ function setTeacherPortalTab(t) {
     loadHomework().then(() => { if (teacherPortalTab === 'homework' && hwFilterStatus === 'assigned' && hasToReview()) hwFilterStatus = 'submitted'; render(); });
     return;
   }
-  if (t === 'studentworkspace') { Promise.all([loadStudyPlans(), loadHomework(), loadScheduledClasses(), loadClassFrequencyRows(), loadTeacherLessonPlans()]).then(() => { if (teacherPortalTab === 'studentworkspace') render(); }); }
+  if (t === 'studentworkspace') { Promise.all([loadStudyPlans(), loadHomework(), loadScheduledClasses(), loadClassFrequencyRows()]).then(() => { if (teacherPortalTab === 'studentworkspace') render(); }); }
   if (t === 'questionbank' && !teacherQbAccess) { teacherPortalTab = 'dashboard'; render(); return; }
   if (t === 'research' && !teacherResearchAccess) { teacherPortalTab = 'dashboard'; render(); return; }
   if (t === 'starteacher') { if (!starOn) { teacherPortalTab = 'dashboard'; render(); return; } loadTeacherPendingExtras(true); loadStarExtras(); }
@@ -7257,8 +7253,6 @@ async function loadStudyPlans() {
     data.studyPlans = rows.map(r => ({
       id: r.id, teacherId: r.teacher_id, studentId: r.student_id, subjectId: r.subject_id,
       items: r.items || [], createdAt: r.created_at, updatedAt: r.updated_at,
-      approvalStatus: r.approval_status || ((r.items || []).length ? 'approved' : 'draft'),
-      approvedAt: r.approved_at || null, approvedBy: r.approved_by || null
     }));
   }
 }
@@ -7278,22 +7272,11 @@ async function saveStudyPlan() {
   } else {
     const { data: row, error: e } = await sb.from('study_plans').insert(Object.assign({ created_at: now }, payload)).select().single();
     error = e;
-    if (!e && row) data.studyPlans.push({ id: row.id, teacherId: teacher.id, studentId: studyPlanTeacherStudentId, subjectId: studyPlanTeacherSubjectId, items: JSON.parse(JSON.stringify(studyPlanDraftItems)), createdAt: row.created_at, updatedAt: row.updated_at, approvalStatus: row.approval_status || 'draft', approvedAt: row.approved_at || null });
+    if (!e && row) data.studyPlans.push({ id: row.id, teacherId: teacher.id, studentId: studyPlanTeacherStudentId, subjectId: studyPlanTeacherSubjectId, items: JSON.parse(JSON.stringify(studyPlanDraftItems)), createdAt: row.created_at, updatedAt: row.updated_at });
   }
   studyPlanSaving = false;
   studyPlanMsg = error ? 'Error: ' + error.message : 'Study plan saved ✓';
   if (!error) trackUse('studyplan.save');
-  render();
-}
-async function approveStudyPlan() {
-  const existing = data.studyPlans.find(p=>p.studentId===studyPlanTeacherStudentId&&p.subjectId===studyPlanTeacherSubjectId);
-  if (!existing) { studyPlanMsg = 'Save the Study Plan before approving it.'; render(); return; }
-  if (!(existing.items||[]).some(i => (i.topic||'').trim())) { studyPlanMsg = 'Add at least one topic before approving the Study Plan.'; render(); return; }
-  studyPlanSaving = true; studyPlanMsg = ''; render();
-  const { data: result, error } = await sb.rpc('approve_student_study_plan', { p_study_plan_id: existing.id });
-  studyPlanSaving = false;
-  if (error) studyPlanMsg = 'Approval failed: ' + error.message;
-  else { await loadStudyPlans(); studyPlanMsg = 'Study Plan approved ✓'; }
   render();
 }
 function setStudyPlanStudent(val) {
@@ -20946,8 +20929,6 @@ function renderTeacherStudentWorkspace(teacher) {
   const planItems = plan && Array.isArray(plan.items) ? plan.items : [];
   const planDone = planItems.filter(i => i.status === 'done').length;
   const planProgress = planItems.length ? Math.round(planDone / planItems.length * 100) : 0;
-  const lessonPlansForStudent = (data.lessonPlans || []).filter(p => p.student_id === student.id && subject && p.subject_id === subject.id);
-  const readyLessonPlans = lessonPlansForStudent.filter(p => p.status === 'ready');
   const myHw = homeworkData.filter(h => h.teacherId === teacher.id && h.studentId === student.id && (!subject || h.subjectId === subject.id));
   const awaitingReview = myHw.filter(h => h.status === 'submitted').length;
   const overdueHw = myHw.filter(h => hwIsLate(h)).length;
@@ -20955,16 +20936,14 @@ function renderTeacherStudentWorkspace(teacher) {
   const nextClass = upcoming[0] || null;
   const allSessions = data.sessions.filter(s => s.teacherId === teacher.id && s.studentId === student.id && (!subject || s.subjectId === subject.id)).sort((a,b) => b.date.localeCompare(a.date));
   const sessions = allSessions.slice(0,5);
-  const readyForNextClass = nextClass ? readyLessonPlans.some(p=>p.scheduled_class_id===nextClass.id) : readyLessonPlans.length>0;
   const lifecycleRows = [
     ['Student assigned', true, 'Assigned'],
     ['Class schedule', !!(frequencyRow || upcoming.length), (frequencyRow || upcoming.length) ? 'Configured' : 'Needs setup'],
-    ['Study Plan', !!plan && plan.approvalStatus === 'approved', !plan ? 'Missing' : plan.approvalStatus === 'approved' ? 'Approved' : 'Needs approval'],
-    ['Lesson Plan', readyForNextClass, nextClass ? (readyForNextClass ? 'Ready for next class' : 'Prepare for next class') : (readyLessonPlans.length ? readyLessonPlans.length + ' Ready' : 'Needs preparation')],
+    ['Study Plan', !!plan && planItems.length > 0, !plan || !planItems.length ? 'Missing' : planProgress + '% complete'],
     ['Teaching & attendance', allSessions.length > 0, allSessions.length ? 'Records available' : 'No records yet'],
     ['Homework', myHw.length > 0, myHw.length ? myHw.length + ' assigned' : 'Not assigned']
   ];
-  const lifecycleHtml = `<div class="card"><h3 style="margin:0 0 8px">Student Lifecycle</h3><div class="hint" style="margin-bottom:10px">A quick view of the academic workflow for this student and subject.</div>${lifecycleRows.map(([label,done,status])=>`<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)"><span style="color:${done?'var(--forest)':'var(--gold)'}">${done?'✓':'○'}</span><span style="flex:1;font-size:13px">${label}</span><span class="tag">${status}</span></div>`).join('')}<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn-small" onclick="teacherWorkspaceGo('studyplans')">Study Plan</button><button class="btn-small" onclick="teacherWorkspaceGo('lessonplans')">Lesson Plans</button><button class="btn-small" onclick="teacherWorkspaceGo('attendance')">Attendance</button></div></div>`;
+  const lifecycleHtml = `<div class="card"><h3 style="margin:0 0 8px">Student Lifecycle</h3><div class="hint" style="margin-bottom:10px">A quick view of the academic workflow for this student and subject.</div>${lifecycleRows.map(([label,done,status])=>`<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)"><span style="color:${done?'var(--forest)':'var(--gold)'}">${done?'✓':'○'}</span><span style="flex:1;font-size:13px">${label}</span><span class="tag">${status}</span></div>`).join('')}<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn-small" onclick="teacherWorkspaceGo('studyplans')">Study Plan</button><button class="btn-small" onclick="teacherWorkspaceGo('attendance')">Attendance</button></div></div>`;
   const historySessions = window.libTeacherWorkspaceUtils.filterAttendanceSessions(
     allSessions, teacherWorkspaceHistoryRange, teacherWorkspaceHistoryFrom, teacherWorkspaceHistoryTo
   );
@@ -21018,7 +20997,7 @@ function renderTeacherStudentWorkspace(teacher) {
     </div>
     <div class="card">
       <h3 style="margin:0 0 6px">📚 Study Plan</h3>${progress}${topicHtml}
-      <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn-small btn-primary" onclick="teacherWorkspaceGo('studyplans')">Open / Update Study Plan</button><button class="btn-small" onclick="teacherWorkspaceGo('lessonplans')">Create Lesson Plan</button><button class="btn-small" onclick="teacherWorkspaceGo('research')">✨ AI Lesson Prep</button></div>
+      <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn-small btn-primary" onclick="teacherWorkspaceGo('studyplans')">Open / Update Study Plan</button><button class="btn-small" onclick="teacherWorkspaceGo('research')">✨ AI Lesson Prep</button></div>
     </div>
     ${lifecycleHtml}
     <div class="card">
@@ -21074,9 +21053,6 @@ function teacherWorkspaceGo(tab, action) {
   if (tab === 'studyplans') {
     studyPlanFilterStudent = student.name || studentLabel(student);
     studyPlanFilterSubjectId = subject ? subject.id : '';
-  } else if (tab === 'lessonplans') {
-    lessonPlanStudentId = student.id; lessonPlanSubjectId = subject ? subject.id : ''; lessonPlanTopicId = ''; lessonPlanScheduledClassId = ''; lessonPlanEditingId = '';
-    lessonPlanDraft = {title:'',objectives:'',steps:'',materials:'',homework:'',assessment:''}; lessonPlanMsg = '';
   } else if (tab === 'homework') {
     hwFilterStudentId = student.id;
     hwFilterStatus = action === 'review' ? 'submitted' : '';
@@ -21117,109 +21093,6 @@ function renderTeacherStudents(teacher) {
     ${teacherNewSubsHtml(teacher)}
     ${cards.join('')}
     <div id="teacherStudentsNone" class="card" style="${anyShown ? 'display:none' : ''}"><div class="empty">No student matches this search.</div></div>`;
-}
-
-async function loadTeacherLessonPlans() {
-  if (!sb || currentRole !== 'Teacher' || !currentLinkedId) return;
-  const today=new Date().toISOString().slice(0,10);
-  const [plansResult,classesResult]=await Promise.all([
-    sb.from('lesson_plans').select('*').eq('teacher_id', currentLinkedId).order('created_at', {ascending:false}),
-    sb.from('scheduled_classes').select('*').eq('teacher_id', currentLinkedId).order('date',{ascending:false}).limit(200)
-  ]);
-  if (!plansResult.error) data.lessonPlans = plansResult.data || [];
-  else lessonPlanMsg = 'Could not load Lesson Plans: ' + plansResult.error.message;
-  if (!classesResult.error) data.lessonPlanClasses = classesResult.data || [];
-}
-function lessonPlanSetStudent(id) {
-  lessonPlanStudentId=id; lessonPlanSubjectId=''; lessonPlanTopicId=''; lessonPlanScheduledClassId=''; lessonPlanEditingId='';
-  lessonPlanDraft={title:'',objectives:'',steps:'',materials:'',homework:'',assessment:''}; lessonPlanMsg=''; render();
-}
-function lessonPlanSetSubject(id) {
-  lessonPlanSubjectId=id; lessonPlanTopicId=''; lessonPlanScheduledClassId=''; lessonPlanEditingId='';
-  lessonPlanDraft={title:'',objectives:'',steps:'',materials:'',homework:'',assessment:''}; lessonPlanMsg=''; render();
-}
-function lessonPlanEdit(id) {
-  const p=(data.lessonPlans||[]).find(x=>x.id===id); if(!p) return;
-  lessonPlanEditingId=id; lessonPlanStudentId=p.student_id; lessonPlanSubjectId=p.subject_id;
-  lessonPlanTopicId=p.study_plan_item_id||''; lessonPlanScheduledClassId=p.scheduled_class_id||'';
-  lessonPlanDraft={title:p.title||'',objectives:p.learning_objectives||'',steps:Array.isArray(p.teaching_steps)?p.teaching_steps.join('\n'):'',materials:p.materials||'',homework:p.homework_notes||'',assessment:p.assessment_notes||''};
-  lessonPlanMsg=''; render();
-}
-async function saveTeacherLessonPlan(makeReady) {
-  if(!lessonPlanStudentId||!lessonPlanSubjectId||!lessonPlanTopicId){lessonPlanMsg='Select a student, subject and Study Plan topic.';render();return;}
-  const plan=(data.studyPlans||[]).find(p=>p.studentId===lessonPlanStudentId&&p.subjectId===lessonPlanSubjectId);
-  const item=plan&&(plan.items||[]).find(i=>String(i.id)===String(lessonPlanTopicId));
-  if(!plan||!item){lessonPlanMsg='The selected topic is no longer in this Study Plan. Refresh and select it again.';render();return;}
-  if(!lessonPlanDraft.title.trim()){lessonPlanMsg='Enter a Lesson Plan title.';render();return;}
-  if(makeReady&&!lessonPlanScheduledClassId){lessonPlanMsg='Select the scheduled class before marking this Lesson Plan Ready.';render();return;}
-  lessonPlanSaving=true;lessonPlanMsg='';render();
-  const linkedClass=(data.lessonPlanClasses||[]).find(c=>c.id===lessonPlanScheduledClassId);
-  const payload={teacher_id:currentLinkedId,student_id:lessonPlanStudentId,subject_id:lessonPlanSubjectId,study_plan_id:plan.id,study_plan_item_id:String(item.id),topic_snapshot:item.topic,scheduled_class_id:linkedClass?linkedClass.id:null,planned_for:linkedClass?linkedClass.date:null,title:lessonPlanDraft.title.trim(),learning_objectives:lessonPlanDraft.objectives.trim()||null,teaching_steps:lessonPlanDraft.steps.split('\n').map(x=>x.trim()).filter(Boolean),materials:lessonPlanDraft.materials.trim()||null,homework_notes:lessonPlanDraft.homework.trim()||null,assessment_notes:lessonPlanDraft.assessment.trim()||null,status:'draft',created_by:currentUserId};
-  let result;
-  if(lessonPlanEditingId) result=await sb.from('lesson_plans').update(payload).eq('id',lessonPlanEditingId).select().single();
-  else result=await sb.from('lesson_plans').insert(payload).select().single();
-  lessonPlanSaving=false;
-  if(result.error){lessonPlanMsg='Save failed: '+result.error.message;render();return;}
-  const saved=result.data;
-  if(makeReady){
-    const ready=await sb.from('lesson_plans').update({status:'ready'}).eq('id',saved.id).select().single();
-    if(ready.error){lessonPlanMsg='Saved as draft. It could not be marked Ready: '+ready.error.message;}
-    else lessonPlanMsg='Lesson Plan saved and marked Ready ✓';
-  } else lessonPlanMsg='Lesson Plan saved as draft ✓';
-  await loadTeacherLessonPlans(); render();
-}
-async function markTeacherLessonPlanReady(id) {
-  const {error}=await sb.from('lesson_plans').update({status:'ready'}).eq('id',id);
-  if(error) lessonPlanMsg='Cannot mark Ready: '+error.message;
-  else lessonPlanMsg='Lesson Plan marked Ready ✓';
-  await loadTeacherLessonPlans(); render();
-}
-async function requestLessonPlanException() {
-  const reason=(lessonPlanExceptionReason||'').trim();
-  if(reason.length<10){lessonPlanMsg='Please explain the reason (at least 10 characters).';render();return;}
-  if(!lessonPlanStudentId||!lessonPlanSubjectId){lessonPlanMsg='Select the student and subject first.';render();return;}
-  const {error}=await sb.from('student_lifecycle_exceptions').insert({teacher_id:currentLinkedId,student_id:lessonPlanStudentId,subject_id:lessonPlanSubjectId,stage:'lesson_plan_ready',scheduled_class_id:lessonPlanScheduledClassId||null,reason,requested_by:currentUserId});
-  if(error) lessonPlanMsg='Exception request failed: '+error.message;
-  else {lessonPlanMsg='Exception request sent to Admin for review.';lessonPlanExceptionReason='';}
-  render();
-}
-function renderTeacherLessonPlans(teacher) {
-  const students=byName(data.students.filter(s=>!s.archived&&subjectsForStudentAndTeacher(s.id,teacher.id).length));
-  const subjects=lessonPlanStudentId?byName(subjectsForStudentAndTeacher(lessonPlanStudentId,teacher.id)):[];
-  const plan=(data.studyPlans||[]).find(p=>p.studentId===lessonPlanStudentId&&p.subjectId===lessonPlanSubjectId);
-  const topics=plan?(plan.items||[]).filter(i=>(i.topic||'').trim()):[];
-  const existing=(data.lessonPlans||[]).filter(p=>p.teacher_id===teacher.id);
-  const studentOptions='<option value="">Select student…</option>'+students.map(s=>'<option value="'+s.id+'" '+(lessonPlanStudentId===s.id?'selected':'')+'>'+esc(studentLabel(s))+'</option>').join('');
-  const subjectOptions='<option value="">Select subject…</option>'+subjects.map(x=>'<option value="'+x.id+'" '+(lessonPlanSubjectId===x.id?'selected':'')+'>'+esc(x.name)+'</option>').join('');
-  const topicOptions='<option value="">Select Study Plan topic…</option>'+topics.map(x=>'<option value="'+escAttr(String(x.id))+'" '+(String(lessonPlanTopicId)===String(x.id)?'selected':'')+'>'+esc(x.topic)+'</option>').join('');
-  const canCreate=!!(lessonPlanStudentId&&lessonPlanSubjectId);
-  const statusTag=p=>p.status==='ready'?'<span class="tag" style="color:var(--forest)">✓ Ready</span>':'<span class="tag">Draft</span>';
-  const cards=existing.map(p=>{
-    const st=data.students.find(x=>x.id===p.student_id), su=data.subjects.find(x=>x.id===p.subject_id);
-    return '<div class="card" style="margin-bottom:8px"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>'+esc(p.title)+'</b>'+statusTag(p)+'<span style="margin-left:auto;font-size:12px;color:var(--muted)">'+esc(st?studentLabel(st):'Student')+' · '+esc(su?su.name:'Subject')+'</span></div><div class="hint" style="margin-top:5px">Topic: '+esc(p.topic_snapshot||'—')+'</div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn-small" onclick="lessonPlanEdit(\''+p.id+'\')">Edit</button>'+(p.status!=='ready'?'<button class="btn-small btn-primary" onclick="markTeacherLessonPlanReady(\''+p.id+'\')">Mark Ready</button>':'')+'</div></div>';
-  }).join('');
-  let form='<div class="card"><h2>Lesson Plans '+helpBtn('lesson-plans')+'</h2><div class="hint" style="margin-bottom:12px">Create a class-level teaching plan from a Study Plan topic. AI Lesson Prep remains a separate preparation aid.</div>';
-  form+='<div class="row-form"><select onchange="lessonPlanSetStudent(this.value)" style="max-width:240px">'+studentOptions+'</select><select onchange="lessonPlanSetSubject(this.value)" '+(!lessonPlanStudentId?'disabled':'')+' style="max-width:200px">'+subjectOptions+'</select></div>';
-  if(canCreate){
-    form+='<div style="margin-top:12px">'+(plan&&plan.approvalStatus==='approved'?'<span class="tag" style="color:var(--forest)">Study Plan approved</span>':'<span class="tag" style="color:var(--brick)">Study Plan approval required</span>');
-    form+='<select onchange="lessonPlanTopicId=this.value;render()" style="width:100%;margin-top:8px">'+topicOptions+'</select>';
-    const classOptions=(data.lessonPlanClasses||[]).filter(c=>c.student_id===lessonPlanStudentId&&c.subject_id===lessonPlanSubjectId).map(c=>'<option value="'+c.id+'" '+(lessonPlanScheduledClassId===c.id?'selected':'')+'>'+esc(c.date+' · '+c.time+' · '+(c.class_type||'Class'))+'</option>').join('');
-    form+='<select onchange="lessonPlanScheduledClassId=this.value" style="width:100%;margin-top:8px"><option value="">Select scheduled class (required for Ready)</option>'+classOptions+'</select>';
-    if(!plan||plan.approvalStatus!=='approved'){
-      form+='<div class="hint" style="margin-top:8px">Save a draft now; marking it Ready requires an approved Study Plan. Genuine exceptions require Admin approval.</div><textarea rows="2" placeholder="Reason for exception request (minimum 10 characters)" oninput="lessonPlanExceptionReason=this.value" style="width:100%;margin-top:8px">'+esc(lessonPlanExceptionReason)+'</textarea><button class="btn-small" style="margin-top:6px" onclick="requestLessonPlanException()">Request Admin exception</button>';
-    }
-    form+='<input value="'+escAttr(lessonPlanDraft.title)+'" oninput="lessonPlanDraft.title=this.value" placeholder="Lesson Plan title" style="width:100%;margin-top:10px">';
-    form+='<textarea rows="2" oninput="lessonPlanDraft.objectives=this.value" placeholder="Learning objectives" style="width:100%;margin-top:8px">'+esc(lessonPlanDraft.objectives)+'</textarea>';
-    form+='<textarea rows="4" oninput="lessonPlanDraft.steps=this.value" placeholder="Teaching steps / activities (one per line)" style="width:100%;margin-top:8px">'+esc(lessonPlanDraft.steps)+'</textarea>';
-    form+='<textarea rows="2" oninput="lessonPlanDraft.materials=this.value" placeholder="Teaching materials / resources" style="width:100%;margin-top:8px">'+esc(lessonPlanDraft.materials)+'</textarea>';
-    form+='<textarea rows="2" oninput="lessonPlanDraft.homework=this.value" placeholder="Homework / practice (if applicable)" style="width:100%;margin-top:8px">'+esc(lessonPlanDraft.homework)+'</textarea>';
-    form+='<textarea rows="2" oninput="lessonPlanDraft.assessment=this.value" placeholder="Assessment / understanding check (if applicable)" style="width:100%;margin-top:8px">'+esc(lessonPlanDraft.assessment)+'</textarea>';
-    form+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn-primary" onclick="saveTeacherLessonPlan(false)" '+(lessonPlanSaving?'disabled':'')+'>Save draft</button><button class="btn-secondary" onclick="saveTeacherLessonPlan(true)" '+(lessonPlanSaving||!lessonPlanScheduledClassId||!plan||plan.approvalStatus!=='approved'?'disabled':'')+'>Save & Mark Ready</button><button class="btn-small" onclick="lessonPlanEditingId=\'\';lessonPlanDraft={title:\'\',objectives:\'\',steps:\'\',materials:\'\',homework:\'\',assessment:\'\'};lessonPlanTopicId=\'\';render()">Clear</button></div>';
-    form+='</div>';
-  }
-  if(lessonPlanMsg) form+='<div class="hint" style="margin-top:8px;color:var(--brick)">'+esc(lessonPlanMsg)+'</div>';
-  form+='</div>';
-  return form+'<div class="card"><h2>Saved Lesson Plans</h2>'+(cards||'<div class="empty">No Lesson Plans created yet.</div>')+'</div>';
 }
 
 function renderTeacherStudyPlans(teacher) {
@@ -21343,11 +21216,8 @@ function renderTeacherStudyPlans(teacher) {
             </div>`;
         }
       }
-      const approvalBadge = existing ? (existing.approvalStatus === 'approved'
-        ? '<span class="tag" style="background:rgba(60,140,80,.12);color:var(--forest)">✓ Approved</span>'
-        : '<span class="tag" style="background:rgba(201,154,60,.14);color:var(--ink)">Draft · approval required</span>') : '<span class="tag">Not saved</span>';
       contentHtml = `
-        ${existing ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px"><div class="hint">Last updated: ${new Date(existing.updatedAt).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})}</div>${approvalBadge}</div>` : '<div class="hint" style="margin-bottom:10px;color:var(--gold)">No plan yet for this student+subject. Add topics below or let us suggest a starting list.</div>'}
+        ${existing ? `<div class="hint" style="margin-bottom:10px">Last updated: ${new Date(existing.updatedAt).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})}</div>` : '<div class="hint" style="margin-bottom:10px;color:var(--gold)">No plan yet for this student+subject. Add topics below or let us suggest a starting list.</div>'}
         ${progressBar}
         ${bulkBar}
         ${itemRows}
@@ -21359,7 +21229,6 @@ function renderTeacherStudyPlans(teacher) {
           ${studyPlanDraftItems.length > 0 ? `<button class="btn-secondary" onclick="studyPlanAiInsightCall()" ${studyPlanAiInsight.loading?'disabled':''}>${studyPlanAiInsight.loading?'⏳ Analysing…':'📊 AI Insight'}</button>` : ''}
           ${studyPlanDraftItems.filter(i=>i.notes&&i.notes.trim()).length >= 3 ? `<button class="btn-secondary" onclick="studyPlanAiNotesCall()" ${studyPlanAiNotes.loading?'disabled':''}>${studyPlanAiNotes.loading?'⏳ Summarising…':'📝 Summarise Notes'}</button>` : ''}
           <button class="btn-primary" onclick="saveStudyPlan()" ${studyPlanSaving?'disabled':''}>${studyPlanSaving?'Saving…':'Save plan'}</button>
-          ${existing && existing.approvalStatus !== 'approved' && studyPlanDraftItems.some(i=>(i.topic||'').trim()) ? `<button class="btn-secondary" onclick="approveStudyPlan()" ${studyPlanSaving?'disabled':''}>✓ Approve Study Plan</button>` : ''}
         </div>
         ${studyPlanMsg ? `<div class="hint" style="margin-top:8px;color:${studyPlanMsg.startsWith('Error')?'var(--brick)':'var(--forest)'}">${esc(studyPlanMsg)}</div>` : ''}
         ${studyPlanAiInsight.result || studyPlanAiInsight.error ? `
@@ -21482,22 +21351,16 @@ function renderTeacherStudyPlans(teacher) {
             : r.planStatus==='in_progress'
               ? `<span class="tag" style="background:var(--gold);color:#fff;font-size:10px">🔄 In progress</span>`
               : `<span class="tag" style="background:var(--line);color:var(--muted);font-size:10px">Not started</span>`;
-          const approvalBadge = r.plan && r.plan.approvalStatus === 'approved' ? '<span class="tag" style="color:var(--forest);font-size:10px">✓ Approved</span>' : '<span class="tag" style="color:var(--brick);font-size:10px">Approval pending</span>';
           return `<div style="display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line);flex-wrap:wrap">
             <div style="flex:1;min-width:125px;font-size:13px;font-weight:600;color:var(--ink)">${esc(r.subj.name)}</div>
             <div style="font-size:12px;color:var(--muted);white-space:nowrap">${r.total} topics · ${r.done} done</div>
             ${progress}
             ${badge}
-            ${approvalBadge}
             <div style="font-size:11px;color:var(--muted);white-space:nowrap">${updatedLabel}</div>
             <button class="btn-small" onclick="studyPlanOpenEdit('${r.student.id}','${r.subj.id}')">Edit</button>
           </div>`;
         }).join('')}
       </div>`).join('');
-
-  // Existing topic plans that still need explicit teacher approval.
-  const unapprovedPlans = rows.filter(r => r.plan && r.total > 0 && r.plan.approvalStatus !== 'approved');
-  const unapprovedPlansHtml = unapprovedPlans.length ? `<div style="border:1px solid var(--line);border-radius:10px;overflow:hidden">${unapprovedPlans.map(r=>`<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap"><div style="flex:1;min-width:150px;font-size:13px;font-weight:600">${esc(r.student.name)}</div><div style="flex:1;min-width:120px;font-size:13px;color:var(--muted)">${esc(r.subj.name)}</div><span class="tag" style="color:var(--brick)">Approval pending</span><button class="btn-small" onclick="studyPlanOpenEdit('${r.student.id}','${r.subj.id}')">Review & approve</button></div>`).join('')}</div>` : '<div class="empty">All saved Study Plans are approved.</div>';
 
   // Missing plans: mapped student-subject pairs without a saved plan containing topics.
   const pendingPlans = rows
@@ -21519,7 +21382,7 @@ function renderTeacherStudyPlans(teacher) {
 
   const howToUseHtml = `<div style="margin:10px 0 18px;padding:12px 14px;background:var(--paper);border:1px solid var(--line);border-radius:10px">
     <div style="font-size:14px;font-weight:700;color:var(--ink);margin-bottom:5px">How to use Study Plans</div>
-    <div style="font-size:12px;color:var(--muted);line-height:1.65">Select <b>+ New plan</b> to choose a student and subject. Add topics manually, use <b>Suggest topics</b>, or extract topics from an uploaded textbook. Set each topic to <b>Not started</b>, <b>In progress</b> or <b>Done</b>, then select <b>Save plan</b> and <b>Approve Study Plan</b> when the topic roadmap is ready. Material topic changes return an approved plan to draft until it is approved again. Students and parents can view the saved plan and its progress in their portal.</div>
+    <div style="font-size:12px;color:var(--muted);line-height:1.65">Select <b>+ New plan</b> to choose a student and subject. Add topics manually, use <b>Suggest topics</b>, or extract topics from an uploaded textbook. Set each topic to <b>Not started</b>, <b>In progress</b> or <b>Done</b>, then select <b>Save plan</b>. Students and parents can view the saved plan and its progress in their portal.</div>
   </div>`;
 
   return `<div class="card">
@@ -21536,8 +21399,6 @@ function renderTeacherStudyPlans(teacher) {
       ${gapCard}
     </div>
     <div style="margin-top:22px">
-      <div style="font-size:15px;font-weight:700;color:var(--ink);margin-bottom:10px">Study Plans Awaiting Approval · ${unapprovedPlans.length}</div>
-      ${unapprovedPlansHtml}
     </div>
     <div style="margin-top:22px">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
@@ -24555,7 +24416,6 @@ function renderTeacherPortal() {
       ['students', 'My Students'],
       ['studentworkspace', 'Student 360°'],
       ['studyplans', 'Study Plans'],
-      ['lessonplans', 'Lesson Plans'],
       ['homework', 'Homework']
     ]},
     { label: 'Teaching Resources', tabs: [
@@ -24675,9 +24535,6 @@ function teacherPortalBodyHtml(teacher) {
   }
   if (teacherPortalTab === 'studyplans') {
     return renderTeacherStudyPlans(teacher);
-  }
-  if (teacherPortalTab === 'lessonplans') {
-    return renderTeacherLessonPlans(teacher);
   }
   if (teacherPortalTab === 'homework') {
     return renderTeacherHomework(teacher);
@@ -24874,7 +24731,6 @@ const HELP = {
   'qb-past': { t:'Past Papers', b:'<ul><li>The board papers and sample papers the questions were imported from.</li><li>Open a PDF to see the original paper.</li></ul>' },
   'my-students': { t:'My Students', b:'<ul><li>Every active student enrolled in one of your subjects.</li><li>Shows contact details, subjects, and classes subscribed, used and left, with the next expiry date.</li><li>New subscriptions at the top: students who bought classes in your subjects in the last 7 days, marked New student or Renewal. The dashboard box shows how many you have not seen yet.</li><li>Search by student name, parent, phone or email.</li><li>Fees and payments are not shown here; ask the Admin about those.</li></ul>' },
   'studentworkspace': { t:'Student Workspace · Student 360°', b:'<ul><li>Choose a student and subject to review the learning and class context available to you.</li><li>Check shared class balance, upcoming classes, recent class records, study-plan progress, homework and lesson preparation.</li><li>Student Attendance History shows recorded Present and Absent entries for a selected period. Use the period filter or a custom date range; Export Excel downloads the history.</li><li>This is a teacher workspace, not Admin Student Maintenance. It only shows students mapped to your teaching assignments.</li><li>Attendance history is read-only. Existing month locks, attendance permissions and subscription-pool rules remain in force.</li><li>A scheduled class is not an attendance record. Only saved attendance entries contribute to Present/Absent totals and attendance rate.</li></ul>' },
-  'lesson-plans': { t:'Lesson Plans', b:'<ul><li>Create a class-specific teaching plan linked to one topic in the approved Study Plan.</li><li>Include learning objectives, teaching steps, resources and optional homework or assessment.</li><li>Save drafts while preparing; mark Ready when the plan is prepared. A Study Plan approval is required, unless Admin approves a documented exception.</li><li>AI Lesson Prep is a separate preparation brief and is not a formal Lesson Plan.</li></ul>' },
   'study-plans': { t:'Study Plans', b:'<ul><li>A topic list per student and subject. + New plan, pick the student and subject, then + Add topic.</li><li>Set each topic to Not started, In progress or Done; the progress bar updates.</li><li>Tick several topics to change or delete them together.</li><li>Students and parents see the plan on their page. Export PDF to share it.</li><li>Topics also appear in the Homework form, so homework can be linked to a topic.</li><li><b>Add topics from textbook</b>: upload a book (PDF, TXT or a ZIP of several) or link one from the shared library, then Extract Topics. New books go into the library for every teacher of that subject, tagged with grade and board. <b>Unlink</b> takes a book off this student only; the book stays in the library.</li></ul>' },
   'hw-teacher': { t:'Homework', b:'<ul><li>+ Assign homework: pick the student and subject, add a title, due date and description, and optionally a study plan topic or an attached file.</li><li>The student uploads a photo (or marks it submitted). It then shows under Awaiting review.</li><li>Open it, give marks and feedback, then Mark reviewed. The student and parent see the feedback.</li><li>Late means the due date has passed and it is not submitted yet.</li></ul>' },
   'hw-admin': { t:'Homework (all teachers)', b:'<ul><li>Every homework set by every teacher.</li><li>Filter by teacher, student or status to follow up.</li><li>Teachers set and review homework from their own Homework tab.</li></ul>' },
@@ -29966,74 +29822,6 @@ function renderAdminHomework() {
 }
 
 
-async function loadLifecycleExceptionsAdmin() {
-  if (!sb || currentRole !== 'Admin') return;
-  const {data:rows,error}=await sb.from('student_lifecycle_exceptions').select('*').order('requested_at',{ascending:false});
-  if(!error) data.lifecycleExceptions=rows||[];
-  else lifecycleExceptionAdminMsg='Could not load exception requests: '+error.message;
-}
-let lifecycleExceptionAdminMsg='';
-async function decideLifecycleException(id,status) {
-  const row=(data.lifecycleExceptions||[]).find(x=>x.id===id); if(!row) return;
-  const expires=new Date(Date.now()+30*86400000).toISOString();
-  const {error}=await sb.from('student_lifecycle_exceptions').update({status,decision_note:status==='approved'?'Approved by Admin':'Rejected by Admin',expires_at:status==='approved'?expires:null}).eq('id',id);
-  if(error) lifecycleExceptionAdminMsg='Decision failed: '+error.message;
-  else lifecycleExceptionAdminMsg='Exception '+status+'.';
-  await loadLifecycleExceptionsAdmin(); render();
-}
-
-let lifecycleAdminTeacherFilter='';
-async function loadStudentLifecycleAdmin() {
-  if (!sb || currentRole !== 'Admin') return;
-  const [plans,lessons,exceptions]=await Promise.all([
-    loadStudyPlans(),
-    sb.from('lesson_plans').select('*').order('created_at',{ascending:false}),
-    sb.from('student_lifecycle_exceptions').select('*').order('requested_at',{ascending:false})
-  ]);
-  if(!lessons.error) data.lessonPlans=lessons.data||[];
-  if(!exceptions.error) data.lifecycleExceptions=exceptions.data||[];
-  if(lessons.error||exceptions.error) lifecycleExceptionAdminMsg='Some lifecycle data could not be loaded: '+(lessons.error||exceptions.error).message;
-}
-function renderStudentLifecycleAdmin() {
-  const teachers=byName((data.teachers||[]).filter(t=>!t.archived));
-  const rows=[];
-  teachers.filter(t=>!lifecycleAdminTeacherFilter||t.id===lifecycleAdminTeacherFilter).forEach(t=>{
-    studentsForTeacher(t.id).filter(st=>!st.archived).forEach(st=>{
-      subjectsForStudentAndTeacher(st.id,t.id).forEach(su=>{
-        const plan=(data.studyPlans||[]).find(p=>p.teacherId===t.id&&p.studentId===st.id&&p.subjectId===su.id);
-        const lessons=(data.lessonPlans||[]).filter(p=>p.teacher_id===t.id&&p.student_id===st.id&&p.subject_id===su.id);
-        const ready=lessons.filter(p=>p.status==='ready').length;
-        const upcoming=(scheduledClasses||[]).filter(sc=>sc.teacherId===t.id&&sc.studentId===st.id&&sc.subjectId===su.id&&sc.date>=todayStr&&sc.status!=='Cancelled');
-        const uncovered=upcoming.filter(sc=>!lessons.some(lp=>lp.status==='ready'&&lp.scheduled_class_id===sc.id)).length;
-        const exceptions=(data.lifecycleExceptions||[]).filter(x=>x.teacher_id===t.id&&x.student_id===st.id&&x.subject_id===su.id&&x.status==='pending').length;
-        rows.push({teacher:t,student:st,subject:su,plan,lessons,ready,exceptions,upcomingCount:upcoming.length,uncovered});
-      });
-    });
-  });
-  const missing=rows.filter(r=>!r.plan||(r.plan.items||[]).length===0).length;
-  const unapproved=rows.filter(r=>r.plan&&(r.plan.items||[]).length>0&&r.plan.approvalStatus!=='approved').length;
-  const noReady=rows.filter(r=>r.uncovered>0).length;
-  const pendingExceptions=(data.lifecycleExceptions||[]).filter(x=>x.status==='pending').length;
-  const options='<option value="">All teachers</option>'+teachers.map(t=>'<option value="'+t.id+'" '+(lifecycleAdminTeacherFilter===t.id?'selected':'')+'>'+esc(t.name)+'</option>').join('');
-  const body=rows.map(r=>{
-    const pStatus=!r.plan||(r.plan.items||[]).length===0?'Missing':r.plan.approvalStatus==='approved'?'Approved':'Draft / approval pending';
-    const lStatus=r.upcomingCount ? (r.upcomingCount-r.uncovered)+'/'+r.upcomingCount+' upcoming classes ready' : r.ready+' Ready · no upcoming class';
-    const attention=(!r.plan||(r.plan.items||[]).length===0||r.plan.approvalStatus!=='approved'||r.uncovered>0||r.exceptions>0);
-    return '<tr><td>'+esc(r.teacher.name)+'</td><td>'+esc(studentLabel(r.student))+'</td><td>'+esc(r.subject.name)+'</td><td><span class="tag">'+pStatus+'</span></td><td>'+esc(lStatus)+'</td><td>'+(r.exceptions?'<span class="tag">'+r.exceptions+' pending</span>':'—')+'</td><td>'+(attention?'<span class="tag" style="color:var(--gold)">Needs attention</span>':'<span class="tag" style="color:var(--forest)">On track</span>')+'</td></tr>';
-  }).join('');
-  return '<div class="card"><h2>Student Lifecycle Compliance</h2><div class="hint" style="margin-bottom:12px">Read-only oversight of the academic workflow by teacher and student–subject. This measures process completion, not teaching quality.</div><div class="grid-4"><div class="stat-card"><b>'+rows.length+'</b><span>Active student-subjects</span></div><div class="stat-card"><b>'+missing+'</b><span>Study Plans missing</span></div><div class="stat-card"><b>'+unapproved+'</b><span>Study Plans awaiting approval</span></div><div class="stat-card"><b>'+noReady+'</b><span>No Ready Lesson Plan</span></div></div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:14px 0"><select onchange="lifecycleAdminTeacherFilter=this.value;render()" style="max-width:260px">'+options+'</select><button class="btn-small" onclick="setTab(\\'lifecycleexceptions\\')">Exception requests · '+pendingExceptions+'</button></div><div class="table-scroll"><table><thead><tr><th>Teacher</th><th>Student</th><th>Subject</th><th>Study Plan</th><th>Lesson Plans</th><th>Exceptions</th><th>Attention</th></tr></thead><tbody>'+(body||'<tr><td colspan="7">No active student-subject assignments.</td></tr>')+'</tbody></table></div></div>';
-}
-
-function renderLifecycleExceptionsAdmin() {
-  const rows=data.lifecycleExceptions||[];
-  const pending=rows.filter(x=>x.status==='pending');
-  const cards=pending.map(x=>{
-    const teacher=data.teachers.find(t=>t.id===x.teacher_id), student=data.students.find(t=>t.id===x.student_id), subject=data.subjects.find(t=>t.id===x.subject_id);
-    return '<div class="card" style="margin-bottom:10px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>'+esc(student?studentLabel(student):'Student')+' · '+esc(subject?subject.name:'Subject')+'</b><span class="tag">Pending approval</span></div><div class="hint" style="margin-top:5px">Teacher: '+esc(teacher?teacher.name:'Teacher')+' · Requested: '+new Date(x.requested_at).toLocaleString('en-IN')+'</div><p style="font-size:13px;white-space:pre-wrap">'+esc(x.reason)+'</p><div style="display:flex;gap:8px"><button class="btn-primary btn-small" onclick="decideLifecycleException(\''+x.id+'\',\'approved\')">Approve for 30 days / one use</button><button class="btn-small" onclick="decideLifecycleException(\''+x.id+'\',\'rejected\')">Reject</button></div></div>';
-  }).join('');
-  return '<div class="card"><h2>Student Lifecycle Exceptions</h2><div class="hint" style="margin-bottom:12px">Review genuine teacher requests to mark a Lesson Plan Ready when its Study Plan prerequisite is not met. Approved exceptions are limited to one use and expire after 30 days.</div>'+(lifecycleExceptionAdminMsg?'<div class="hint">'+esc(lifecycleExceptionAdminMsg)+'</div>':'')+'<b>'+pending.length+' pending request(s)</b></div>'+(cards||'<div class="card"><div class="empty">No pending exception requests.</div></div>');
-}
-
 function renderAdminStudyPlans() {
   const plans = data.studyPlans || [];
   const allTeachers = byName(data.teachers.filter(t=>!t.archived));
@@ -30887,8 +30675,6 @@ function render() {
       ['appusage', 'App Usage'],
       ['aiusage', 'AI Usage'],
       ['studyplans', 'Study Plans'],
-      ['studentlifecycle', 'Student Lifecycle'],
-      ['lifecycleexceptions', 'Lifecycle Exceptions'],
       ['homework', 'Homework'],
       ['qbmonitoring', 'Question Bank Monitoring'],
       ['teacherappraisal', 'Teacher Appraisal'],
@@ -30973,8 +30759,6 @@ function render() {
   else if (currentTab === 'appusage') body = renderAppUsageAdmin();
   else if (currentTab === 'aiusage') body = renderAiUsageAdmin();
   else if (currentTab === 'studyplans') body = renderAdminStudyPlans();
-  else if (currentTab === 'studentlifecycle') body = renderStudentLifecycleAdmin();
-  else if (currentTab === 'lifecycleexceptions') body = renderLifecycleExceptionsAdmin();
   else if (currentTab === 'homework') body = renderAdminHomework();
   else if (currentTab === 'questionbank') body = '<div style="display:flex;justify-content:flex-end;margin:0 0 12px"><button class="btn-small" type="button" onclick="openQuestionBankModulePreview()">Preview new Question Bank module</button></div>' + renderAdminQuestionBank();
   else if (currentTab === 'qbmonitoring') body = renderQuestionBankMonitoring();
@@ -31090,7 +30874,7 @@ async function initApp() {
   // Every Admin sidebar page must be deep-linkable. Keep this list aligned with tabGroups in render().
   const validTabs = ['dashboard','log','registrations','chat','wixbookings','democontrol','support','rebuildclasses','questionbank',
     'fees','payroll','expenses','reports','students','attendancerewards','onboarding','setup','parents',
-    'staradmin','researchmonitor','appusage','aiusage','studyplans','studentlifecycle','lifecycleexceptions','homework','qbmonitoring','teacherappraisal',
+    'staradmin','researchmonitor','appusage','aiusage','studyplans','homework','qbmonitoring','teacherappraisal',
     'knowledgearena','users','admins','ai','audit','superadmin','admissionsintelligence','studentjourney','classdelivery',
     'studentengagement','revenueintelligence','teacherperformance',
     // Retain legacy/previously shared tab names.
@@ -31147,7 +30931,7 @@ window.addEventListener('hashchange', function () {
     if (currentTab !== requested) setTab(requested);
     return;
   }
-  if (currentRole === 'Teacher' && ['dashboard','pendingactions','myfrequency','schedule','frequency','students','studyplans','lessonplans','homework',
+  if (currentRole === 'Teacher' && ['dashboard','pendingactions','myfrequency','schedule','frequency','students','studyplans','homework',
     'questionbank','research','availability','attendance','report','appraisalframework','profile','setup','starteacher',
     'teacherperformance','demoanalysis','classdelivery','knowledgearena'].includes(requested)) {
     if (teacherPortalTab !== requested) setTeacherPortalTab(requested);
