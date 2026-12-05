@@ -62,14 +62,19 @@
       body.teacher-redesign-active .teacher-home-stat{padding:14px 15px;border:1px solid #e1e7ec;border-radius:12px;background:#fff;box-shadow:0 3px 10px rgba(26,39,52,.035)}
       body.teacher-redesign-active .teacher-home-stat b{display:block;color:#202832;font-size:25px;line-height:1.1}
       body.teacher-redesign-active .teacher-home-stat span{display:block;margin-top:5px;color:#687686;font-size:11px;font-weight:700}
-      body.teacher-redesign-active .teacher-welcome-overlay{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;padding:18px;background:rgba(17,25,33,.64);backdrop-filter:blur(5px)}
-      body.teacher-redesign-active .teacher-welcome-dialog{width:min(520px,100%);padding:25px;border:1px solid rgba(255,255,255,.5);border-radius:18px;background:#fff;box-shadow:0 24px 80px rgba(0,0,0,.25)}
-      body.teacher-redesign-active .teacher-welcome-dialog .eyebrow{color:#34744b;font-size:10px;font-weight:900;letter-spacing:.14em;text-transform:uppercase}
-      body.teacher-redesign-active .teacher-welcome-dialog h2{margin:8px 0;color:#202832;font-size:25px}
-      body.teacher-redesign-active .teacher-welcome-dialog p{color:#647282;font-size:13px;line-height:1.6}
-      body.teacher-redesign-active .teacher-welcome-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
-      body.teacher-redesign-active .teacher-welcome-actions button{padding:10px 13px;border:1px solid #d6dee6;border-radius:8px;background:#fff;color:#263442;font-weight:700;cursor:pointer}
-      body.teacher-redesign-active .teacher-welcome-actions button.primary{background:#286b43;color:#fff;border-color:#286b43}
+      body.teacher-redesign-active .teacher-tip-backdrop{position:fixed;inset:0;z-index:9998;background:rgba(17,25,33,.66);backdrop-filter:blur(4px)}
+      body.teacher-redesign-active .teacher-tip-modal{position:fixed;z-index:9999;left:50%;top:50%;transform:translate(-50%,-50%);width:min(590px,calc(100vw - 28px));max-height:calc(100vh - 36px);overflow:auto;padding:24px;border:1px solid #e2e8e4;border-radius:18px;background:#fff;color:#202832;box-shadow:0 24px 80px rgba(0,0,0,.25)}
+      body.teacher-redesign-active .teacher-tip-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+      body.teacher-redesign-active .teacher-tip-label{color:#34744b;font-size:10px;font-weight:900;letter-spacing:.14em}
+      body.teacher-redesign-active .teacher-tip-close{width:34px;height:34px;border:1px solid #dce4e9;border-radius:50%;background:#fff;color:#526170;font-size:21px;cursor:pointer}
+      body.teacher-redesign-active .teacher-tip-modal h2{margin:10px 0;color:#202832;font-size:25px;letter-spacing:-.03em}
+      body.teacher-redesign-active .teacher-tip-lead{color:#536273;font-size:14px;line-height:1.6}
+      body.teacher-redesign-active .teacher-tip-section{margin-top:15px;padding:14px;border:1px solid #e4eae6;border-radius:12px;background:#f7faf8}
+      body.teacher-redesign-active .teacher-tip-section h3{margin:0 0 6px;color:#285a42;font-size:13px}
+      body.teacher-redesign-active .teacher-tip-section p,body.teacher-redesign-active .teacher-tip-section li{color:#526170;font-size:13px;line-height:1.55}
+      body.teacher-redesign-active .teacher-tip-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+      body.teacher-redesign-active .teacher-tip-actions button{padding:10px 14px;border:1px solid #d6dee6;border-radius:8px;background:#fff;color:#263442;font-weight:700;cursor:pointer}
+      body.teacher-redesign-active .teacher-tip-actions .btn-primary{background:#286b43;color:#fff;border-color:#286b43}
       body.teacher-redesign-active .teacher-bottom-nav{display:none}
       @media(max-width:900px){body.teacher-redesign-active .sidebar-nav{flex-basis:220px;width:220px}}
       @media(max-width:700px){
@@ -161,16 +166,6 @@
     const menu=content.querySelector('.teacher-menu-row'),card=content.querySelector('.card');
     if(menu&&menu.parentNode===content)menu.insertAdjacentElement('afterend',head);else if(card)card.insertAdjacentElement('beforebegin',head);else content.prepend(head);
   }
-  function dismissWelcome(){const el=document.getElementById('teacher-daily-welcome');if(el)el.remove();}
-  window.libTeacherDismissDailyWelcome=dismissWelcome;
-  function dailyWelcome(teacher) {
-    if(!teacher||document.getElementById('teacher-daily-welcome'))return;
-    const key='lib_teacher_welcome_'+teacher.id,day=dateKey();
-    try{if(localStorage.getItem(key)===day)return;}catch(_){return;}
-    const s=statsFor(teacher),overlay=document.createElement('div');overlay.id='teacher-daily-welcome';overlay.className='teacher-welcome-overlay';
-    overlay.innerHTML='<div class="teacher-welcome-dialog" role="dialog" aria-modal="true" aria-labelledby="teacher-welcome-title"><div class="eyebrow">A fresh day at LIB Education</div><h2 id="teacher-welcome-title">Welcome back, '+esc(nameOf(teacher).split(/\s+/)[0])+'!</h2><p>Here is a quick start for today. Jump into your classes or pick up any pending work.</p><div class="teacher-home-stats" style="grid-template-columns:repeat(3,minmax(0,1fr))">'+[[s.classes,"Today's classes"],[s.homework,'Homework to review'],[s.students,'Active students']].map(([v,l])=>'<div class="teacher-home-stat"><b>'+esc(v)+'</b><span>'+esc(l)+'</span></div>').join('')+'</div><div class="teacher-welcome-actions"><button class="primary" onclick="libTeacherDismissDailyWelcome();setTeacherPortalTab(&#39;dashboard&#39;)">Open my dashboard</button><button onclick="libTeacherDismissDailyWelcome()">Continue</button></div></div>';
-    document.body.appendChild(overlay);try{localStorage.setItem(key,day);}catch(_){}
-  }
   function apply() {
     const top=document.querySelector('#app .topbar.is-teacher'),isTeacher=!!top;
     document.body.classList.toggle('teacher-redesign-active',isTeacher);
@@ -180,7 +175,6 @@
     navBrand(sidebar,teacher);
     const tab=activeTab();
     if(tab==='dashboard')homeHero(content,teacher);else pageHeading(content,tab);
-    dailyWelcome(teacher);
   }
   function start() {
     styles();apply();
