@@ -20916,8 +20916,8 @@ function renderTeacherStudentWorkspace(teacher) {
   const historySessions = allSessions.filter(s => s.date >= historyStart &&
     (teacherWorkspaceHistoryRange !== 'custom' || (!teacherWorkspaceHistoryFrom || s.date >= teacherWorkspaceHistoryFrom) &&
       (!teacherWorkspaceHistoryTo || s.date <= teacherWorkspaceHistoryTo)));
-  const presentCount = historySessions.filter(s => String(s.status||'').toLowerCase() === 'present').length;
-  const absentCount = historySessions.filter(s => String(s.status||'').toLowerCase() === 'absent').length;
+  const presentCount = historySessions.filter(s => String(s.status||'').toLowerCase() === 'present').reduce((sum,s) => sum + Math.max(1, Number(s.count)||1), 0);
+  const absentCount = historySessions.filter(s => String(s.status||'').toLowerCase() === 'absent').reduce((sum,s) => sum + Math.max(1, Number(s.count)||1), 0);
   const historyAttendancePct = (presentCount + absentCount) ? Math.round(presentCount / (presentCount + absentCount) * 100) : null;
   const remainingHtml = subject ? TYPES.map(ty => {
     const paid = studentPoolSubscribed(student.id, teacher.id, ty);
@@ -20998,8 +20998,8 @@ function renderTeacherStudentWorkspace(teacher) {
       </div>
       <div class="j-stats" style="margin:10px 0">
         <div class="j-stat"><div class="v">${historySessions.length}</div><div class="l">Recorded classes</div></div>
-        <div class="j-stat"><div class="v">${presentCount}</div><div class="l">Present</div></div>
-        <div class="j-stat"><div class="v">${absentCount}</div><div class="l">Absent</div></div>
+        <div class="j-stat"><div class="v">${presentCount}</div><div class="l">Present classes</div></div>
+        <div class="j-stat"><div class="v">${absentCount}</div><div class="l">Absent classes</div></div>
         <div class="j-stat"><div class="v">${historyAttendancePct===null?'—':historyAttendancePct+'%'}</div><div class="l">Attendance rate</div></div>
       </div>
       ${historySessions.length ? `<div class="table-scroll"><table><tr><th>Date</th><th>Status</th><th>Class</th><th>Mode</th><th>Count</th><th>Remarks</th></tr>${historySessions.map(s=>`<tr><td>${esc(dayDate(s.date))}</td><td>${esc(s.status||'Not recorded')}</td><td>${esc(s.classType||'')}</td><td>${esc(s.mode||'')}</td><td>${esc(String(s.count ?? ''))}</td><td>${esc(s.remarks||'')}</td></tr>`).join('')}</table></div>` : '<div class="hint" style="margin-top:10px">No attendance records found for this period.</div>'}
