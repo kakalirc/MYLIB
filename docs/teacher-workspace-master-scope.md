@@ -73,3 +73,60 @@ Status: Working scope for PR #449. This is the source-of-truth checklist for the
 - [ ] All critical teacher workflows pass desktop and mobile acceptance.
 - [ ] Teacher Guide and in-app Help match the delivered workflows.
 - [ ] Owner has reviewed the preview and explicitly approved production release.
+
+
+## Student Lifecycle — Controlled Academic Workflow (Owner-approved)
+
+### Product principle
+The Teacher Workspace guides each teacher through the lifecycle of every active student–subject relationship. It reuses existing Student 360°, Study Plans, Lesson Prep, Homework, Attendance and reporting capabilities. It must not create duplicate attendance, scheduling or homework write paths.
+
+### Lifecycle and workflow controls
+| Stage | Required workflow | Enforcement and preservation |
+|---|---|---|
+| Student assigned | Student–subject enrolment is the lifecycle start | Derive from active student_subjects rows; preserve assigned-teacher scope and archived-student exclusion |
+| Student 360° | One student-and-subject workspace | Show current lifecycle stage, next action, schedule, Study Plan, Lesson Plans, attendance, homework and history |
+| Class scheduling | Use existing Timetable / Weekly Pattern / Extra Class workflows | Preserve subscription checks, schedule rules and existing write paths |
+| Study Plan | Teacher creates and explicitly confirms a topic roadmap for the exact student + subject | A plan is not valid merely because a row exists: it must contain at least one non-empty topic. New plans begin as draft; teacher confirmation makes them approved. Editing an approved plan returns it to draft until reconfirmed. Existing non-empty legacy plans are grandfathered as approved to avoid unexpectedly blocking current teaching. |
+| Lesson Plan | Create one or more class-specific lesson plans linked to an approved Study Plan topic | A Lesson Plan may be drafted at any time, but cannot be marked Ready unless its matching Study Plan is approved or an authorised exception applies. Keep AI Lesson Prep briefs as a separate preparation aid; do not rename or overwrite them. |
+| Class execution | Show the Ready Lesson Plan alongside the relevant scheduled class | Missing preparation is visible before class. Do not block a genuine class or attendance entry because a teacher failed to prepare a plan. Record the exception for follow-up instead of encouraging false records. |
+| Attendance | Record attendance only through Give Attendance | Attendance remains the single source of truth; schedule completion is reconciled from the saved attendance record. No duplicate Mark Done or lesson-plan completion write path. |
+| Homework / assessment | Link work to the relevant Study Plan topic when applicable | Optional where pedagogically appropriate; do not force empty or meaningless homework/assessment records. Preserve existing assignment, submission and review states. |
+| Progress review | Review topic status, evidence and learning gaps; set the next review date | Do not infer learning mastery from attendance or lesson-plan status. Preserve actual teacher-entered progress and history. |
+| Plan revision | Revise the Study Plan when evidence warrants it | Preserve prior lesson plans and history; require reconfirmation after substantive Study Plan edits. |
+
+### Controlled exception policy
+- Teachers can request an exception against a specific student, subject, stage and (where relevant) scheduled class, with a mandatory reason.
+- Only an authorised Admin can approve or reject an exception.
+- Approved exceptions are scoped, time-limited or one-use; they do not silently approve the student's Study Plan.
+- Every request, decision, use and revocation is auditable with actor and timestamp.
+- Exceptions must never bypass student/teacher ownership, RLS, subscription validation, attendance month locks or other existing business rules.
+
+### Teacher guidance and accountability
+- Reuse Teacher Home, Pending Action Items and Student 360°; do not add a competing daily popup or duplicate navigation.
+- Add a lifecycle tracker and a single prioritised “My Next Actions” list with deep links to the exact student, subject and task.
+- Show a contextual explanation for every blocked action, the missing prerequisite and a direct route to resolve it.
+- Use reminders and overdue indicators; do not silently alter academic records.
+- Keep compliance separate from teaching quality and Star Teacher points. A completed form is not evidence of learning quality.
+- Admin gets a read-only Student Lifecycle Compliance view with teacher-wise and student–subject-wise status, missing/overdue plans, unprepared delivered classes, review dates and exception queue. Admin exception decisions are the only write actions in this view.
+
+### Existing rules to preserve
+- Missing Study Plan attention is evaluated per active student–subject enrolment, with the subject matched exactly; flag only after 7 calendar days from enrolled_at (fallback to the enrolment created_at date).
+- Student login inactivity threshold remains 14 days.
+- Submitted/unreviewed homework attention remains 2 calendar days after submission, separate from overdue submission.
+- Knowledge Arena remains informational-only for engagement reporting; do not create negative Stage-1 flags from unavailable KA activity.
+- Existing AI Lesson Prep, saved briefs, Study Plan PDF/textbook features, Homework, Question Bank, Knowledge Arena and teacher permissions remain available.
+
+### Implementation and release acceptance
+- [ ] Add formal Lesson Plan records linked to student, subject, Study Plan topic and optionally a scheduled class; keep AI Lesson Prep separate.
+- [ ] Add explicit Study Plan draft/approved state and confirmation history without deleting or rewriting existing topic data.
+- [ ] Grandfather existing non-empty Study Plans as approved; empty plans remain incomplete.
+- [ ] Enforce the Study Plan prerequisite server-side when a Lesson Plan is marked Ready; UI-only checks are insufficient.
+- [ ] Add Admin-authorised, scoped exceptions with mandatory reasons and audit history.
+- [ ] Add Student 360° lifecycle tracker and contextual next actions.
+- [ ] Add Teacher Home / Pending Action Items reminders using exact student–subject matching and the 7-day threshold.
+- [ ] Add Admin Student Lifecycle Compliance view without exposing teacher-only or student-private data.
+- [ ] A delivered class with no Ready Lesson Plan remains recordable through Give Attendance and is surfaced for follow-up; no false attendance or duplicate completion records.
+- [ ] Test ownership/RLS for Admin and multiple teachers; test subject mismatch, archived students, enrolment age boundaries, empty/legacy plans, draft/approved transitions, exceptions, repeated writes and realtime refresh.
+- [ ] Preserve all existing Teacher Workspace, schedule, subscription, attendance, homework, AI access and role-permission regression requirements.
+- [ ] Update contextual Help and Teacher Guide; run quality workflow and review deploy preview.
+- [ ] No production merge, schema migration application or deployment until owner acceptance and explicit release approval.
