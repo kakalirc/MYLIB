@@ -84,15 +84,19 @@ def guide():
         ('Platinum', 'c-char', '700 points'),
     ]) + note('Trophy shelf', 'Badges you earn stay on your trophy shelf, even after the month ends.', 'tip'), new=True)
 
-    g.add('frequency', 'Classes', 'Class Frequency', 'How many classes each student has on each weekday.', steps([
-        ('Open Class Frequency', 'In the Teaching group. You see only your own students and subjects. Search by name or subject.'),
-        ('Tap Set or Edit', 'Next to the student and subject.'),
-        ('Tick the weekdays', 'And set how many classes on each day (each class is 60 minutes). Then Save.'),
-    ]) + note('Why it matters', ['The office works out each month’s fee from it.',
-                                 'The class schedule is rebuilt from it, so keep it up to date when a timetable changes.',
-                                 'Saving it does not change classes already scheduled.']) + h3('Placeholder class times') + bullets([
-        'When the office rebuilds the schedule, new classes get a placeholder time: <b>00:00</b> for Group, <b>01:00</b> or <b>02:00</b> for Individual.',
-        'They show under <b>Class timings to correct</b> in Pending Action Items. Open the class and set the real time.',
+    g.add('frequency', 'Classes', 'Class Frequency and class timings together', 'Configure the recurring weekly pattern and the actual time for every class in one guided workflow.', steps([
+        ('Open Student 360', 'Go to Student Workspace, select the student and subject, then choose <b>Set up frequency & timings</b>.'),
+        ('Choose class type', 'Select Individual or Group where both are available.'),
+        ('Set weekday frequency', 'Enter the number of classes on Monday through Sunday. Use zero for days with no class.'),
+        ('Enter each class time', 'A separate time field appears for every weekly occurrence. Enter a valid time for each one.'),
+        ('Preview the schedule', 'Review the dates, weekdays and times before confirming.'),
+        ('Confirm', 'The weekly frequency and times are saved together, then the app updates future Pending classes using the existing scheduling rules.'),
+    ]) + note('Important rules', ['Each class is 60 minutes.',
+                                 'Past, overdue and completed classes must be preserved.',
+                                 'Subscription limits, teacher leave, Group shared slots and Individual time conflicts still apply.',
+                                 'The standalone Class Frequency Setup remains available for frequency-only maintenance.']) + h3('Existing placeholder class times') + bullets([
+        'Older classes may still show placeholder times: <b>00:00</b> for Group, <b>01:00</b> or <b>02:00</b> for Individual.',
+        'Review the weekly pattern and correct the time for each occurrence before generating future classes.',
     ]), new=True)
 
     g.add('schedule', 'Classes', 'Class schedule', 'Plan your classes and mark them done.', h3('Create') + bullets([
@@ -140,7 +144,7 @@ def guide():
             ('Choose the subject', 'Select the subject you teach. The workspace is scoped to that student and subject.'),
             ('Review the overview', 'Check the shared class balance, weekly class frequency, next class, recent class records, study-plan progress and homework status.'),
             ('Take the next action', 'Use the section buttons to open the existing Study Plans, Homework, Attendance, Class Schedule, Class Frequency Setup or Lesson Prep workflow.'),
-            ('Review attendance history', 'Choose Last 3 months, Last 6 months, Current financial year, All available history or a custom date range in Student Attendance History, then Export Excel if needed. This is a teacher-only view of students mapped to your assignments—not Admin Student Maintenance. History is read-only; existing month-locks, permissions and shared-balance rules remain unchanged. Only saved attendance entries count, not scheduled classes.'),
+            ('Review attendance history', 'Choose Last 3 months, Last 6 months, Current financial year, a specific calendar month, All available history or a custom date range in Student Attendance History, then Export Excel if needed. This is a teacher-only view of students mapped to your assignments—not Admin Student Maintenance. History is read-only; existing month-locks, permissions and shared-balance rules remain unchanged. Only saved attendance entries count, not scheduled classes.'),
         ]))
 
     g.add('studyplans', 'Students', 'Study Plans', 'A topic roadmap for each student and subject.', steps([
