@@ -258,6 +258,7 @@ function renderReports(only) {
       r.paid = pr ? pr.paid : false;
       r.paidDate = pr ? pr.paidDate : '';
       r.paidReference = pr ? pr.paidReference : '';
+      r.paidRemarks = pr ? (pr.paidRemarks || '') : '';
       r.paidAmount = pr && pr.paid && pr.paidAmount != null ? pr.paidAmount : null;
       const carry = payrollCarryForward(r.t.id, payrollMonth);
       const preCarryPayable = r.pay + r.adjustment;
@@ -374,6 +375,7 @@ function renderReports(only) {
                     <b style="font-size:11px">Edit payment details</b>
                     <label style="font-size:11px">Payment date <input type="date" id="prEditPaidDate_${tid}" value="${escAttr(r.paidDate || '')}" max="${todayStr}" style="width:145px"></label>
                     <label style="font-size:11px">Mode / reference <input type="text" id="prEditPaidRef_${tid}" value="${escAttr(r.paidReference || '')}" maxlength="160" placeholder="UPI / cash / cheque…" style="width:160px"></label>
+                    <label style="font-size:11px">Remarks <textarea id="prEditPaidRemarks_${tid}" maxlength="500" rows="2" placeholder="Optional payment notes" style="width:170px;font-size:11px">${esc(r.paidRemarks || '')}</textarea></label>
                     <span style="font-size:10px;color:var(--hint)">Actual amount paid: ₹${r.paidAmount != null ? r.paidAmount.toFixed(2) : r.net.toFixed(2)} · locked</span>
                     <div style="display:flex;gap:5px"><button class="btn-small btn-primary" onclick="savePayrollPaymentDetails('${tid}')">Save</button><button class="btn-small" onclick="cancelPayrollPaymentEdit()">Cancel</button></div>
                   </div>`
