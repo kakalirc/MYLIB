@@ -22370,7 +22370,7 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
     // A different teacher's card: start from a clean draft so another teacher's student is never carried over.
     if (weeklyPatternTeacherId) { weeklyPatternDraft = { studentId: 'all', subjectId: 'all', classType: 'all', startDate: todayStr, days: [] }; weeklyPatternPreview = null; weeklyGeneratedView = null; weeklyPatternMsg = ''; }
     weeklyPatternTeacherId = teacher.id;
-    teacherScheduleTab = 'timetable';
+    if (!['timetable','weekly','frequency','overview','extra'].includes(teacherScheduleTab)) teacherScheduleTab = 'timetable';
   }
   // Admins don't load Class Frequency at login; load it once so the weekly card can find each student's saved frequency.
   if (isAdminCaller && !weeklyPatternAdminFreqLoaded && !frequencyLoading) { weeklyPatternAdminFreqLoaded = true; loadClassFrequencyRows().then(() => render()); }
@@ -22848,7 +22848,7 @@ async function openScheduleSetupSchedule(studentId, subjectId, classType) {
   weeklyGeneratedView = null;
   weeklyPatternDraft = { studentId, subjectId, classType:classType||'all', startDate:todayStr, frequencyCounts:null, days:[] };
   weeklyPatternPreview=null;
-  teacherPortalTab = 'schedule'; teacherMobileTabMenuOpen = false; render();
+  teacherPortalTab = 'schedule'; teacherScheduleTab = 'weekly'; teacherMobileTabMenuOpen = false; render();
   await Promise.all([loadClassFrequencyRows(), loadScheduledClasses()]);
   const saved=frequencyRowFor(studentId,subjectId);
   const availableTypes=scheduleTypeOptionsFor(studentId,subjectId);
