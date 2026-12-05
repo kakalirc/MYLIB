@@ -7,7 +7,7 @@ on:
       - ".github/workflows/build-user-guides.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: build-user-guides-${{ github.event.pull_request.number || github.ref }}
@@ -46,6 +46,15 @@ jobs:
             test -s "$file"
             pdfinfo "$file" | grep -q '^Pages:'
           done
+      - name: Commit regenerated role-based PDFs to the pull request branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add guide-teacher.pdf guide-student.pdf guide-parent.pdf guide-admin.pdf
+          if ! git diff --cached --quiet; then
+            git commit -m "Regenerate role-based guide PDFs"
+            git push origin "HEAD:${{ github.head_ref }}"
+          fi
       - name: Upload regenerated PDFs for review
         uses: actions/upload-artifact@v4
         with:
