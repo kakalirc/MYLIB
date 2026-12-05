@@ -128,6 +128,19 @@ if (location.hostname !== 'app.libeducation.com') {
   .teacher-tip-section li { margin:3px 0; }
   .teacher-tip-actions { display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin-top:20px; }
   @media(max-width:520px) { .teacher-tip-modal { padding:20px 18px; } .teacher-tip-modal h2 { font-size:21px; } .teacher-tip-actions { flex-direction:column;align-items:stretch; } .teacher-tip-actions button { width:100%; } }
+  .teacher-onboarding-backdrop { position:fixed;inset:0;background:rgba(18,24,22,.66);z-index:10002; }
+  .teacher-onboarding-modal { position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(680px,calc(100vw - 28px));max-height:88vh;overflow:auto;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:24px;box-shadow:0 18px 56px rgba(0,0,0,.32);z-index:10003; }
+  .teacher-onboarding-modal h2 { margin:0 0 8px;font:700 26px/1.2 'Zilla Slab',serif;color:var(--forest); }
+  .teacher-onboarding-kicker { color:var(--brick);font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;margin-bottom:10px; }
+  .teacher-onboarding-progress { display:flex;gap:5px;margin:16px 0 20px; }
+  .teacher-onboarding-progress span { height:5px;flex:1;border-radius:8px;background:var(--line); }
+  .teacher-onboarding-progress span.active { background:var(--forest); }
+  .teacher-onboarding-copy { font-size:14px;line-height:1.65; }
+  .teacher-onboarding-copy ul { padding-left:20px;margin:10px 0; }
+  .teacher-onboarding-copy li { margin:6px 0; }
+  .teacher-onboarding-actions { display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:22px; }
+  .teacher-onboarding-actions .right { display:flex;gap:8px;flex-wrap:wrap; }
+  @media(max-width:560px) { .teacher-onboarding-modal { padding:19px 16px; } .teacher-onboarding-modal h2 { font-size:22px; } .teacher-onboarding-actions,.teacher-onboarding-actions .right { flex-direction:column;align-items:stretch;width:100%; } .teacher-onboarding-actions button { width:100%; } }
   .help-backdrop { position:fixed;inset:0;background:rgba(0,0,0,0.35);z-index:900; }
   .help-panel { position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:#fff;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,0.18);z-index:901;width:min(480px,92vw);max-height:80vh;overflow-y:auto;padding:24px 28px; }
   .help-panel h3 { margin:0 0 14px;color:var(--forest);font-size:17px; }
@@ -1084,6 +1097,21 @@ let teacherDailyTip = null;
 let teacherDailyTipPending = null;
 let teacherDailyTipCheckStarted = false;
 let teacherDailyTipClaiming = false;
+let teacherOnboardingLoaded = false;
+let teacherOnboardingCompleted = false;
+let teacherOnboardingDeferredThisSession = false;
+let teacherOnboardingSaving = false;
+let teacherOnboardingStep = 0;
+const TEACHER_ONBOARDING_STEPS = [
+  { title:'Welcome to the LIB Teaching Methodology', lead:'At LIB, a class is successful when the student understands the concept and can demonstrate that understanding independently—not merely when a class has been conducted.', body:'Follow Understand · Plan · Teach · Practise · Evaluate · Improve. MY LIB brings the student journey and your teaching responsibilities together in one workspace.' },
+  { title:'1. Understand the student', lead:'Start with the learner, not just the next class.', body:'In Student 360° → Overview, review the learner’s grade, board, current level, strengths, learning gaps, goals, subjects, class balance, attendance, homework and progress. Identify immediate priorities and keep notes factual and useful.' },
+  { title:'2. Create and maintain the Study Plan', lead:'Turn the learning needs into a topic-wise roadmap.', body:'Use Study Plans for the student and subject. Add the topics to be covered, organise their order and update each topic as Not started, In progress or Done. Revisit the plan as the student progresses; do not treat it as a one-time setup.' },
+  { title:'3. Prepare each lesson', lead:'Use Lesson Prep to plan the next teaching session.', body:'Before class, use Research & Lesson Prep where available to prepare the chapter flow, key explanations, examples, common mistakes and practice questions. Check generated material against the prescribed textbook and the student’s Study Plan.' },
+  { title:'4. Deliver an effective class', lead:'Make every class purposeful and interactive.', body:'Recap previous learning, explain and demonstrate the concept, encourage participation and check understanding with questions. Record attendance promptly in Give Attendance.' },
+  { title:'5. Practise, evaluate and improve', lead:'Use practice and evidence to decide what comes next.', body:'Assign relevant homework and practice, review submissions and give specific constructive feedback. Evaluate learning outcomes, identify gaps, update the Study Plan and record important observations. Use Student 360° to plan the next step and flag low balances or renewal needs early.' },
+  { title:'6. Follow the ten-stage Student Lifecycle', lead:'Use the Student Lifecycle tab in Student 360° as your operational checklist.', body:'Student Assigned → Student 360° Review → Class Planning & Scheduling → Study Plan → Lesson Planning & Teaching → Attendance & Class Records → Homework & Assessments → Progress Review → Notes & Follow-ups → Ongoing Student Management. Each stage has a status and an Open action that takes you to its existing workflow. Review the stages regularly; do not treat the lifecycle as a one-time checklist.' },
+  { title:'Your ongoing teaching cycle', lead:'Understand → Plan → Teach → Practise → Evaluate → Improve.', body:'Follow this cycle for every student and subject. Student 360° is your central workspace. Its first tab is LIB Methodology; the Student Lifecycle tab shows the ten operational stages. The lifecycle is continuous—not a checklist to complete once and forget.' }
+];
 
 // Student Onboarding & WhatsApp Communication (V16).
 let onboardingEvents = [];
@@ -1503,8 +1531,8 @@ const APP_USAGE_ACTIONS = [
   ['chat.send', 'Chat message sent'], ['ai.use', 'AI button used'],
 ];
 const APP_USAGE_SCREENS = {
-  schedule: 'Class Schedule', students: 'Students', studentworkspace: 'Student Workspace', studyplans: 'Study Plans', homework: 'Homework', questionbank: 'Question Bank', qbmonitoring: 'Question Bank Monitoring',
-  research: 'Research', researchmonitor: 'Research Monitoring', staradmin: 'Star Teacher Monitoring', appusage: 'App Usage', aiusage: 'AI Usage', attendance: 'Give Attendance', report: 'Attendance Report', availability: 'Availability', profile: 'My Profile',
+  schedule: 'Class Schedule', students: 'Students', studentworkspace: 'Student 360°', studyplans: 'Study Plans', homework: 'Homework', questionbank: 'Question Bank', qbmonitoring: 'Question Bank Monitoring',
+  research: 'Research', researchmonitor: 'Research Monitoring', staradmin: 'Star Teacher Monitoring', appusage: 'App Usage', aiusage: 'AI Usage', attendance: 'Give Attendance', report: 'My Attendance Report', availability: 'My Availability', profile: 'My Profile',
   setup: 'Setup / Teachers & Subjects', dashboard: 'Dashboard', log: 'Class Log', chat: 'Communication', wixbookings: 'Demo Bookings',
   fees: 'Fees', rebuildclasses: 'Rebuild Pending Classes', expenses: 'Expenses', reports: 'Reports & Export', payroll: 'Payroll', parents: 'Parents', admins: 'Manage Admins', users: 'Settings', superadmin: 'Superadmin tools',
   audit: 'Audit Log', support: 'Support', ai: 'AI',
@@ -1520,94 +1548,195 @@ function appUsageFeatureLabel(f) {
 // Screen visits and meaningful actions are both considered where the app already tracks them.
 const TEACHER_DAILY_TIPS = [
   {
-    id: 'schedule', tab: 'schedule', usageKeys: ['tab:schedule', 'class.schedule'],
+    id: 'dashboard', tab: 'dashboard', usageKeys: ['tab:dashboard'],
+    title: 'Teacher Dashboard',
+    lead: 'Use the dashboard tabs to organise your day and follow up on students.',
+    what: 'The redesigned Dashboard is organised into My Day, Action Centre, Student Care, Demos, Performance, Support and Notes. The exact information shown depends on your role access and available records.',
+    points: ['Start with My Day for today’s teaching priorities.', 'Use Action Centre to review work that needs attention.', 'Use Student Care for student follow-ups, and the Demos and Performance tabs for their respective overviews.', 'Open Notes to find and manage student notes without searching through unrelated sections.'],
+    benefit: 'The dashboard groups daily work and follow-ups into focused tabs instead of one long page.'
+  },
+  {
+    id: 'schedule', tab: 'schedule', subtab: 'timetable', usageKeys: ['tab:schedule', 'class.schedule'],
     title: 'Class Schedule',
-    lead: 'Manage your timetable, weekly frequency, class timings and upcoming classes from one place.',
-    what: 'Use the tabs inside Class Schedule: Timetable for dated classes, Weekly Setup for recurring frequency and timings, Frequency & Timing for detailed student/subject records, Weekly Overview for your teaching pattern and next 7 days, and Extra Class for one-off scheduling.',
-    points: ['Set weekly frequency and class times together in Weekly Setup.', 'Use Frequency & Timing for detailed filters and edits across assigned student–subject pairs.', 'Review actual scheduled classes in Timetable and Weekly Overview.', 'Schedule a one-off class from Extra Class; subscription checks remain in place.'],
-    benefit: 'One workspace keeps the related class-planning tasks together without mixing up the weekly requirement with the actual timetable.'
+    lead: 'Plan recurring classes, manage the dated timetable and handle one-off classes in one workspace.',
+    what: 'Class Schedule brings together Timetable, Weekly Setup, Weekly Overview, Extra Class and My Availability. Weekly Setup is the guided place to configure a student’s recurring weekday frequency and class timings together.',
+    points: ['Use Weekly Setup to set the required weekly pattern and the time for each occurrence, then review the preview before confirming.', 'Use Timetable for actual dated classes and their pending or completed status.', 'Use Weekly Overview to review the recurring pattern and upcoming teaching week.', 'Use Extra Class for a one-off class; existing subscription and scheduling checks still apply.', 'Open My Availability to maintain your weekly teaching windows, leave and free-slot view.'],
+    benefit: 'Keeping the weekly requirement, actual timetable and teacher availability distinct helps prevent scheduling confusion.'
+  },
+  {
+    id: 'availability', tab: 'schedule', subtab: 'availability', usageKeys: ['tab:schedule'],
+    title: 'My Availability',
+    lead: 'Keep your available teaching hours and planned leave up to date.',
+    what: 'Open Class Schedule → My Availability to maintain weekly availability, record leave dates and review the free-slots report.',
+    points: ['Add or update the weekdays and time ranges when you can teach.', 'Record leave so the centre can take it into account when planning classes.', 'Review the free-slots report for possible teaching windows.', 'Availability is advisory; actual class scheduling rules and confirmed classes still apply.'],
+    benefit: 'Current availability helps the centre identify suitable teaching windows before arranging classes.'
   },
   {
     id: 'students', tab: 'students', usageKeys: ['tab:students'],
     title: 'My Students',
-    lead: 'Quickly find the students enrolled in your subjects.',
-    what: 'This screen lists your assigned students and provides search, contact details and class-balance information.',
-    points: ['Search by student name, parent, phone or email.', 'Review the learner contact details.', 'Check remaining class balances before planning the next class.'],
-    benefit: 'Use it as your student reference when preparing for classes or contacting a family.'
+    lead: 'Find your assigned students and review their subject and subscription information.',
+    what: 'Use My Students to find learners assigned to your teaching subjects. Search for a student or use the student and subject filters available on the relevant tab.',
+    points: ['Search for a student by name when you need to find a record quickly.', 'Review the subjects you teach for that student.', 'Use the subscription and balances view to understand subscribed, used and remaining classes.', 'Use Student 360° when you need the wider learning and follow-up picture.'],
+    benefit: 'My Students is the practical student and subscription reference; Student 360° brings the wider teaching workflow together.'
+  },
+  {
+    id: 'student360', tab: 'studentworkspace', usageKeys: ['tab:studentworkspace'],
+    title: 'Student 360°',
+    lead: 'Use one student-and-subject workspace to understand the learner and decide what to do next.',
+    what: 'Select a student and subject in Student 360°. The workspace has dedicated tabs for LIB Methodology, Overview, Student Lifecycle, Study Plan, Lesson Prep and the related teaching actions.',
+    points: ['Start with LIB Methodology for the teaching principles and expected learning cycle.', 'Use Overview to review the learner’s profile and current learning context.', 'Use Student Lifecycle to follow the ten operational stages and open their existing workflows.', 'Use Study Plan and Lesson Prep to plan learning and prepare upcoming lessons.', 'Use the remaining tabs for attendance, homework, progress, notes and subscription context.'],
+    benefit: 'Student 360° is the central student workspace: it connects teaching guidance, learning progress and next actions without replacing the existing feature workflows.'
   },
   {
     id: 'studyplans', tab: 'studyplans', usageKeys: ['tab:studyplans', 'studyplan.save'],
     title: 'Study Plans',
-    lead: 'Create a topic-wise plan and track teaching progress for each student and subject.',
-    what: 'Choose a student and subject, add the topics to be covered, and update each topic as Not started, In progress or Done.',
-    points: ['Maintain the topics to be covered.', 'Update progress as lessons are completed.', 'Review how many topics are complete and the overall progress.'],
-    benefit: 'A study plan gives you and the centre a clearer view of the teaching progress and what remains.'
+    lead: 'Maintain a topic-wise learning roadmap for each student and subject.',
+    what: 'Choose a student and subject, add the topics to be covered, organise their sequence and update progress as teaching continues.',
+    points: ['Keep the topic list aligned with the student’s syllabus and learning goals.', 'Update topics as Not started, In progress or Done.', 'Revisit the plan after lessons, homework and progress reviews rather than treating it as a one-time setup.'],
+    benefit: 'A maintained study plan makes the learning journey visible and helps the next lesson build on what the student has already learned.'
   },
   {
     id: 'homework', tab: 'homework', usageKeys: ['tab:homework', 'homework.assign', 'homework.submit', 'homework.review'],
     title: 'Homework',
-    lead: 'Assign work to students and keep track of submissions that need review.',
-    what: 'Choose a student and subject to assign homework, then use the homework list to follow its status, including submitted and late work.',
-    points: ['Create or edit a homework assignment.', 'Filter homework by student and status.', 'Identify submitted work waiting for review.'],
-    benefit: 'Keeping assignments and reviews in this screen makes student follow-up easier.'
+    lead: 'Assign practice and follow up on student submissions.',
+    what: 'Choose a student and subject to assign homework, then monitor its status and review submitted work.',
+    points: ['Create or edit an assignment with clear instructions and a due date.', 'Filter homework by student and status to find work that needs attention.', 'Review submissions and give specific marks or constructive feedback.'],
+    benefit: 'Regular practice and timely feedback help reinforce concepts between classes.'
   },
   {
     id: 'questionbank', tab: 'questionbank', usageKeys: ['tab:questionbank', 'paper.make', 'paper.assign', 'paper.open', 'paper.submit', 'paper.mark'],
-    title: 'Question Bank',
-    lead: 'Review questions and use them to prepare practice papers for students.',
-    what: 'The Question Bank includes a review queue, the full approved question bank and practice-paper tools.',
-    points: ['Review questions awaiting your decision.', 'Find approved questions in the full question bank.', 'Prepare and assign practice papers, then review student attempts.'],
-    benefit: 'Build reusable question material and organise practice work for your students.'
+    title: 'Question Bank & Practice Papers',
+    lead: 'Use approved questions to prepare practice and assess understanding.',
+    what: 'Question Bank provides the available question-review and practice-paper workflows according to your access.',
+    points: ['Review questions awaiting your decision when the review queue is available.', 'Find approved questions in the question bank.', 'Prepare and assign practice papers, then review student attempts and provide feedback.'],
+    benefit: 'Reusable question material helps you set focused practice and identify topics that need reinforcement.'
   },
   {
     id: 'research', tab: 'research', usageKeys: ['tab:research', 'brief.make', 'resource.add', 'resource.share', 'resource.open'],
     title: 'Research & Lesson Prep',
-    lead: 'Prepare a teaching brief for the subject and chapter you are teaching next.',
-    what: 'Select a subject and chapter to get a short brief with key points, a teaching order, common mistakes, examples and practice questions.',
-    points: ['Choose the subject and chapter for your next lesson.', 'Use the brief to organise the lesson flow.', 'Save and revisit lesson-preparation notes and resources.'],
-    benefit: 'Use the brief as a preparation aid. Check AI-generated material against your textbook before class.'
+    lead: 'Prepare the next lesson around the student, subject and chapter.',
+    what: 'Use Research & Lesson Prep where enabled to prepare a teaching brief with key concepts, lesson flow, examples, common mistakes and practice questions.',
+    points: ['Choose the relevant subject and chapter for the upcoming lesson.', 'Use the brief as preparation support and connect it to the student’s Study Plan.', 'Save and revisit useful lesson-preparation notes and resources.', 'Check generated material against the prescribed textbook and syllabus before teaching.'],
+    benefit: 'A prepared lesson has a clearer sequence and gives you more time to focus on the student’s understanding.'
   },
   {
     id: 'attendance', tab: 'attendance', usageKeys: ['tab:attendance', 'attendance.give'],
     title: 'Give Attendance',
-    lead: 'Record the classes you have conducted for your students.',
-    what: 'Select the student, subject, class type and date, then record the class status and number of classes. The screen also shows the available class balance.',
-    points: ['Choose the correct student and subject.', 'Record the class status and class count.', 'Check the balance warning before saving.'],
-    benefit: 'Recording attendance promptly keeps learner class usage and remaining balance up to date.'
+    lead: 'Record each conducted class accurately and promptly.',
+    what: 'Select the correct student, subject, class type and date, then record the class status and class count. Review the displayed class-balance information before saving.',
+    points: ['Confirm the student and subject before recording.', 'Enter the correct date, status and number of classes.', 'Check any balance warning and resolve discrepancies through the existing process.'],
+    benefit: 'Timely attendance records keep class usage and remaining subscription balances reliable.'
   },
   {
     id: 'report', tab: 'report', usageKeys: ['tab:report'],
     title: 'My Attendance Report',
-    lead: 'Review the classes recorded against your teacher account.',
-    what: 'Use the report to review attendance history by month, including the date, student, subject, class type, status and classes recorded.',
-    points: ['Review your recorded classes for the selected month.', 'Check Present and Absent entries.', 'Use the report to verify your class records.'],
-    benefit: 'A regular review helps you spot missing or incorrect attendance entries.'
-  },
-  {
-    id: 'availability', tab: 'availability', usageKeys: ['tab:availability'],
-    title: 'Availability',
-    lead: 'Set your available teaching windows and review the free-slot report.',
-    what: 'Add the weekdays and time ranges when you are available. The Free Slots Report compares those windows with classes already scheduled.',
-    points: ['Add or remove weekly availability windows.', 'Review free time for one day or from today through the current month.', 'Remember that availability is advisory; the actual schedule may still be outside these windows.'],
-    benefit: 'Keeping availability current helps the centre identify possible times when a class can be scheduled.'
+    lead: 'Check the attendance entries recorded against your teacher account.',
+    what: 'Use My Attendance Report to review your recorded class history with the available period and other filters.',
+    points: ['Select the period you want to review.', 'Check the student, subject, date and attendance status for each entry.', 'Use the report to spot missing or incorrect records and follow the existing correction process.'],
+    benefit: 'A regular review helps keep your teaching and attendance records accurate.'
   },
   {
     id: 'profile', tab: 'profile', usageKeys: ['tab:profile'],
     title: 'My Profile',
-    lead: 'Keep your own contact and payment details up to date.',
-    what: 'Review your teacher details, update your mobile number and enter eligible bank or payment details. Your online class link is also shown here when one is saved.',
-    points: ['Update your mobile number.', 'Check the bank/payment details already on record.', 'Review the online class link shown on your profile, if available.'],
-    benefit: 'Accurate profile details help the centre contact you and maintain the correct payment information.'
+    lead: 'Keep your teacher contact and payment details accurate.',
+    what: 'Review the details saved on your teacher profile and the online class link shown there, when one is available.',
+    points: ['Check that your contact number is current.', 'Review the bank or payment details on record.', 'Confirm that any saved online class link is correct.'],
+    benefit: 'Accurate profile information helps the centre contact you and maintain correct payment records.'
   },
   {
     id: 'setup', tab: 'setup', usageKeys: ['tab:setup'],
     title: 'Setup',
-    lead: 'Manage your password and quick-login settings.',
-    what: 'Use this screen to change your password and review biometric quick login for the current device.',
-    points: ['Change your password when required.', 'Set up quick login on a supported device.', 'Remove the quick-login credential for this device if needed.'],
-    benefit: 'Keeping your sign-in details current helps protect access to your teacher account.'
+    lead: 'Manage your account security and sign-in preferences.',
+    what: 'Use Setup to change your password and review quick-login options supported on your current device.',
+    points: ['Change your password when required.', 'Set up biometric quick login on a supported device.', 'Remove the quick-login credential for this device if needed.'],
+    benefit: 'Keeping sign-in settings current helps protect access to your teacher account.'
   }
-];
+];;
+
+function teacherOnboardingHtml() {
+  if (currentRole !== 'Teacher' || !teacherOnboardingLoaded || teacherOnboardingCompleted || teacherOnboardingDeferredThisSession) return '';
+  const step = TEACHER_ONBOARDING_STEPS[Math.max(0, Math.min(teacherOnboardingStep, TEACHER_ONBOARDING_STEPS.length - 1))];
+  return `
+    <div class="teacher-onboarding-backdrop" role="presentation"></div>
+    <section class="teacher-onboarding-modal" role="dialog" aria-modal="true" aria-labelledby="teacherOnboardingTitle">
+      <div class="teacher-onboarding-kicker">LIB TEACHER ONBOARDING · STEP ${teacherOnboardingStep + 1} OF ${TEACHER_ONBOARDING_STEPS.length}</div>
+      <h2 id="teacherOnboardingTitle">${esc(step.title)}</h2>
+      <p class="teacher-tip-lead">${esc(step.lead)}</p>
+      <div class="teacher-onboarding-progress">${TEACHER_ONBOARDING_STEPS.map((_, i) => `<span class="${i <= teacherOnboardingStep ? 'active' : ''}"></span>`).join('')}</div>
+      <div class="teacher-onboarding-copy">${esc(step.body)}</div>
+      <div class="teacher-onboarding-actions">
+        <button type="button" class="btn-small" onclick="deferTeacherOnboarding()">Continue later</button>
+        <div class="right">
+          ${teacherOnboardingStep > 0 ? '<button type="button" class="btn-small" onclick="moveTeacherOnboarding(-1)">Back</button>' : ''}
+          <button type="button" class="btn-primary" ${teacherOnboardingSaving ? 'disabled' : ''} onclick="${teacherOnboardingStep === TEACHER_ONBOARDING_STEPS.length - 1 ? 'completeTeacherOnboarding()' : 'moveTeacherOnboarding(1)'}">${teacherOnboardingSaving ? 'Saving…' : teacherOnboardingStep === TEACHER_ONBOARDING_STEPS.length - 1 ? 'Finish introduction' : 'Next →'}</button>
+        </div>
+      </div>
+    </section>`;
+}
+
+async function saveTeacherOnboardingProgress(completed) {
+  if (!currentUserId || !sb || teacherOnboardingSaving) return false;
+  teacherOnboardingSaving = true;
+  render();
+  try {
+    const row = { user_id: currentUserId, current_step: teacherOnboardingStep, updated_at: new Date().toISOString() };
+    if (completed) row.completed_at = new Date().toISOString();
+    const { error } = await sb.from('teacher_onboarding_progress').upsert(row, { onConflict: 'user_id' });
+    if (error) throw error;
+    return true;
+  } catch (e) {
+    console.warn('Could not save teacher onboarding progress:', e && e.message ? e.message : e);
+    alert('Your progress could not be saved. Please check your connection and try again.');
+    return false;
+  } finally {
+    teacherOnboardingSaving = false;
+    render();
+  }
+}
+
+async function maybeLoadTeacherOnboarding() {
+  if (currentRole !== 'Teacher' || !isLoggedIn || !currentUserId || teacherOnboardingLoaded || !sb) return;
+  const userId = currentUserId;
+  try {
+    const { data: row, error } = await sb.from('teacher_onboarding_progress')
+      .select('current_step,completed_at').eq('user_id', userId).maybeSingle();
+    if (error) throw error;
+    if (!isLoggedIn || currentRole !== 'Teacher' || currentUserId !== userId) return;
+    teacherOnboardingCompleted = !!(row && row.completed_at);
+    teacherOnboardingStep = Math.max(0, Math.min(Number(row && row.current_step) || 0, TEACHER_ONBOARDING_STEPS.length - 1));
+    teacherOnboardingLoaded = true;
+    render();
+    if (teacherOnboardingCompleted) maybeLoadDailyTeacherTip();
+  } catch (e) {
+    console.warn('Teacher onboarding is unavailable:', e && e.message ? e.message : e);
+    // A missing migration or temporary network failure must not block normal teacher access.
+    teacherOnboardingLoaded = true;
+    teacherOnboardingDeferredThisSession = true;
+    maybeLoadDailyTeacherTip();
+  }
+}
+
+async function moveTeacherOnboarding(delta) {
+  if (teacherOnboardingSaving) return;
+  const next = Math.max(0, Math.min(TEACHER_ONBOARDING_STEPS.length - 1, teacherOnboardingStep + delta));
+  teacherOnboardingStep = next;
+  await saveTeacherOnboardingProgress(false);
+}
+async function deferTeacherOnboarding() {
+  if (teacherOnboardingSaving) return;
+  if (!await saveTeacherOnboardingProgress(false)) return;
+  teacherOnboardingDeferredThisSession = true;
+  render();
+  maybeLoadDailyTeacherTip();
+}
+async function completeTeacherOnboarding() {
+  if (teacherOnboardingSaving) return;
+  if (!await saveTeacherOnboardingProgress(true)) return;
+  teacherOnboardingCompleted = true;
+  teacherOnboardingDeferredThisSession = false;
+  render();
+  maybeLoadDailyTeacherTip();
+}
 
 function teacherDailyTipCandidates() {
   return TEACHER_DAILY_TIPS.filter(t => {
@@ -1656,11 +1785,12 @@ function openTeacherDailyTipFeature() {
   if (!tip) return;
   teacherDailyTip = null;
   teacherDailyTipPending = null;
+  if (tip.subtab) teacherScheduleTab = tip.subtab;
   setTeacherPortalTab(tip.tab);
 }
 
 async function maybeOpenTeacherDailyTipWhenSafe() {
-  if (currentRole !== 'Teacher' || !isLoggedIn || !teacherDailyTipPending || teacherDailyTip || teacherDailyTipClaiming) return;
+  if (currentRole !== 'Teacher' || !isLoggedIn || !teacherDailyTipPending || teacherDailyTip || teacherDailyTipClaiming || (!teacherOnboardingCompleted && !teacherOnboardingDeferredThisSession)) return;
   // Do not cover an active work screen or an in-progress form. Show only after the Dashboard is open.
   if (teacherPortalTab !== 'dashboard') return;
   if (typeof hasUnsavedEditInProgress === 'function' && hasUnsavedEditInProgress()) return;
@@ -1689,6 +1819,7 @@ async function maybeOpenTeacherDailyTipWhenSafe() {
 
 async function maybeLoadDailyTeacherTip() {
   if (currentRole !== 'Teacher' || !isLoggedIn || !currentUserId || teacherDailyTipCheckStarted || !sb) return;
+  if (!teacherOnboardingLoaded || (!teacherOnboardingCompleted && !teacherOnboardingDeferredThisSession)) return;
   teacherDailyTipCheckStarted = true;
   const userId = currentUserId;
   const candidates = teacherDailyTipCandidates();
@@ -9012,7 +9143,7 @@ async function loginWithBiometric() {
     parentSelectedChildId = firstChild ? firstChild.studentId : '';
   }
   render();
-  maybeLoadDailyTeacherTip();
+  maybeLoadTeacherOnboarding();
   scrollToHashSection(); // honor deep link hash (e.g. #rates-fees from WhatsApp)
 }
 // Returns an HTML card for the settings section of any role, so users can
@@ -9129,7 +9260,7 @@ async function attemptLoginSteps(u, p) {
   loginError = '';
   biometricOfferShown = false; // ensure the offer can fire for this fresh login
   render();
-  maybeLoadDailyTeacherTip();
+  maybeLoadTeacherOnboarding();
   scrollToHashSection(); // honor deep link hash (e.g. #rates-fees from WhatsApp)
   offerBiometricEnrollment(); // one-time banner to set up fingerprint login
 }
@@ -9451,6 +9582,7 @@ async function logout(options = {}) {
   resetStarState();
   teacherPortalTab = 'dashboard'; // the next login starts on the Dashboard, so a tab's data is loaded when it is opened
   teacherDailyTip = null; teacherDailyTipPending = null; teacherDailyTipCheckStarted = false; teacherDailyTipClaiming = false;
+  teacherOnboardingLoaded = false; teacherOnboardingCompleted = false; teacherOnboardingDeferredThisSession = false; teacherOnboardingSaving = false; teacherOnboardingStep = 0;
   weeklyPatternTeacherId = ''; weeklyPatternAdminFreqLoaded = false;
   isLoggedIn = false; currentUsername = ''; currentRole = ''; currentLinkedId = ''; currentUserId = ''; parentSelectedChildId = ''; parentSection = 'home'; studentSection = 'home'; studentMeSection = 'progress'; pwIsDefault = false; userMsg.changePw = ''; spAssignments = []; spPapers = {}; spOpen = null; spPhotoUrls = {};
   biometricOfferShown = false; // allow the enrollment banner on the next password login
@@ -24864,6 +24996,7 @@ function renderPortalShell(bodyHtml) {
     ${helpPanelHtml()}
     ${aiHelpPanelHtml()}
     ${supportModalHtml()}
+    ${currentRole === 'Teacher' ? teacherOnboardingHtml() : ''}
     ${currentRole === 'Teacher' ? teacherDailyTipHtml() : ''}
   `;
   window.scrollTo(0, _sy);
@@ -31071,7 +31204,7 @@ async function initApp() {
   }
   await loadAfterLogin();
   render(); // re-render now that photo, announcements and notifications are loaded
-  maybeLoadDailyTeacherTip();
+  maybeLoadTeacherOnboarding();
   scrollToHashSection(); // honor #rates-fees (or any future data-section hash)
 }
 // While Admin is viewing Wixbooking, refresh only booking/payment data periodically.

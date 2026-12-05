@@ -24,6 +24,10 @@ const missingFunctions = requiredFunctions.filter(name => !app.includes('functio
 const requiredHelp = ["key: 'studentworkspace'","key: 'frequency'","key: 'weekly-setup'"];
 const missingHelp = requiredHelp.filter(value => !help.includes(value));
 const checks = [
+  [app.includes("title: 'Teacher Dashboard'") && app.includes("My Day, Action Centre, Student Care, Demos, Performance, Support and Notes"), 'Daily feature tip reflects the current dashboard tabs'],
+  [app.includes("title: 'Student 360°'") && app.includes("Student Lifecycle"), 'Daily feature tip covers the current Student 360° workflow'],
+  [app.includes("title: 'My Availability'") && app.includes("subtab: 'availability'"), 'Daily feature tip opens My Availability inside Class Schedule'],
+  [!app.includes('Frequency & Timing for detailed student/subject records'), 'Daily feature tip no longer references the retired Frequency & Timing workflow'],
   [app.includes('teacherQbAccess'), 'Question Bank access guard'],
   [app.includes('teacherResearchAccess'), 'Research access guard'],
   [app.includes('teacherFrameworkAccess'), 'Appraisal access guard'],
@@ -36,7 +40,7 @@ const checks = [
   [app.includes("upsert(payload,{onConflict:'student_id,subject_id'})"), 'Combined setup can create a missing frequency row'],
   [app.includes("onclick=\"teacherWorkspaceGo('schedule')\">Open Class Schedule</button>") && app.includes('Weekly frequency and timing setup are managed exclusively in Class Schedule'), 'Student 360 links to the single Class Schedule workflow without duplicating frequency setup'],
   [app.includes("teacherWorkspaceHistoryRange==='month'"), 'Student 360 has a specific-month attendance selector'],
-  [guide.includes('Student Workspace: the student 360° view'), 'Teacher PDF source section'],
+  [guide.includes('Student 360°: the student 360° view'), 'Teacher PDF source section'],
   [guide.includes('Class Frequency and class timings together'), 'Teacher Guide explains the combined scheduling workflow'],
   [app.includes('function teacherTodayGiveAttendance(id)') && app.includes("setTeacherPortalTab('attendance')"), 'Dashboard class shortcut opens the single Give Attendance form'],
   [!app.includes('function confirmMarkDone(') && !app.includes('mark_scheduled_class_done'), 'Class Schedule and Extra Class have no second attendance-writing action'],
