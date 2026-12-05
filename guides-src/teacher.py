@@ -136,8 +136,8 @@ def guide():
         steps([
             ('Choose the student', 'Open Student Workspace and select a student from your own teaching assignments.'),
             ('Choose the subject', 'Select the subject you teach. The workspace is scoped to that student and subject.'),
-            ('Review the overview', 'Check the shared class balance, next class, recent class records, study-plan progress and homework status.'),
-            ('Take the next action', 'Use the section buttons to open the existing Study Plans, Homework, Attendance, Class Schedule or Lesson Prep workflow.'),
+            ('Review the overview', 'Check the shared class balance, weekly class frequency, next class, recent class records, study-plan progress and homework status.'),
+            ('Take the next action', 'Use the section buttons to open the existing Study Plans, Homework, Attendance, Class Schedule, Class Frequency Setup or Lesson Prep workflow.'),
             ('Review attendance history', 'Choose Last 3 months, Last 6 months, Current financial year, All available history or a custom date range in Student Attendance History, then Export Excel if needed. This is a teacher-only view of students mapped to your assignments—not Admin Student Maintenance. History is read-only; existing month-locks, permissions and shared-balance rules remain unchanged. Only saved attendance entries count, not scheduled classes.'),
         ]))
 
