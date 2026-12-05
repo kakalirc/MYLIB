@@ -1100,6 +1100,7 @@ let teacherDailyTipClaiming = false;
 let teacherOnboardingLoaded = false;
 let teacherOnboardingCompleted = false;
 let teacherOnboardingDeferredThisSession = false;
+let teacherOnboardingReplayActive = false;
 let teacherOnboardingSaving = false;
 let teacherOnboardingStep = 0;
 const TEACHER_ONBOARDING_STEPS = [
@@ -1654,7 +1655,7 @@ const TEACHER_DAILY_TIPS = [
 ];;
 
 function teacherOnboardingHtml() {
-  if (currentRole !== 'Teacher' || !teacherOnboardingLoaded || teacherOnboardingCompleted || teacherOnboardingDeferredThisSession) return '';
+  if (currentRole !== 'Teacher' || !teacherOnboardingLoaded || (teacherOnboardingCompleted && !teacherOnboardingReplayActive) || (teacherOnboardingDeferredThisSession && !teacherOnboardingReplayActive)) return '';
   const step = TEACHER_ONBOARDING_STEPS[Math.max(0, Math.min(teacherOnboardingStep, TEACHER_ONBOARDING_STEPS.length - 1))];
   return `
     <div class="teacher-onboarding-backdrop" role="presentation"></div>
@@ -1726,14 +1727,23 @@ async function deferTeacherOnboarding() {
   if (teacherOnboardingSaving) return;
   if (!await saveTeacherOnboardingProgress(false)) return;
   teacherOnboardingDeferredThisSession = true;
+  teacherOnboardingReplayActive = false;
   render();
   maybeLoadDailyTeacherTip();
+}
+function replayTeacherOnboarding() {
+  if (currentRole !== 'Teacher' || !isLoggedIn || !teacherOnboardingLoaded || teacherOnboardingSaving) return;
+  teacherOnboardingStep = 0;
+  teacherOnboardingDeferredThisSession = false;
+  teacherOnboardingReplayActive = true;
+  render();
 }
 async function completeTeacherOnboarding() {
   if (teacherOnboardingSaving) return;
   if (!await saveTeacherOnboardingProgress(true)) return;
   teacherOnboardingCompleted = true;
   teacherOnboardingDeferredThisSession = false;
+  teacherOnboardingReplayActive = false;
   render();
   maybeLoadDailyTeacherTip();
 }
@@ -9582,7 +9592,7 @@ async function logout(options = {}) {
   resetStarState();
   teacherPortalTab = 'dashboard'; // the next login starts on the Dashboard, so a tab's data is loaded when it is opened
   teacherDailyTip = null; teacherDailyTipPending = null; teacherDailyTipCheckStarted = false; teacherDailyTipClaiming = false;
-  teacherOnboardingLoaded = false; teacherOnboardingCompleted = false; teacherOnboardingDeferredThisSession = false; teacherOnboardingSaving = false; teacherOnboardingStep = 0;
+  teacherOnboardingLoaded = false; teacherOnboardingCompleted = false; teacherOnboardingDeferredThisSession = false; teacherOnboardingReplayActive = false; teacherOnboardingSaving = false; teacherOnboardingStep = 0;
   weeklyPatternTeacherId = ''; weeklyPatternAdminFreqLoaded = false;
   isLoggedIn = false; currentUsername = ''; currentRole = ''; currentLinkedId = ''; currentUserId = ''; parentSelectedChildId = ''; parentSection = 'home'; studentSection = 'home'; studentMeSection = 'progress'; pwIsDefault = false; userMsg.changePw = ''; spAssignments = []; spPapers = {}; spOpen = null; spPhotoUrls = {};
   biometricOfferShown = false; // allow the enrollment banner on the next password login
