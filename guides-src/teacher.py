@@ -129,6 +129,21 @@ def guide():
         'Fees and payments are not shown. Ask the admin about those.',
     ]))
 
+    g.add('studentworkspace', 'Students', 'Student Workspace: the student 360° view',
+        'Use one student-and-subject view to prepare lessons and understand what needs attention.',
+        steps([
+            ('Choose the student', 'Open Student Workspace and select a student from your own teaching assignments.'),
+            ('Choose the subject', 'Select the subject you teach. The workspace is scoped to that student and subject.'),
+            ('Review the overview', 'Check the shared class balance, next class, recent class records, study-plan progress and homework status.'),
+            ('Take the next action', 'Use the section buttons to open the existing Study Plans, Homework, Attendance, Class Schedule or Lesson Prep workflow.'),
+            ('Review attendance history', 'Choose a period in Student Attendance History: Last 3 months, Last 6 months, Current financial year, All available history or a custom date range. Export the displayed student attendance history to Excel when needed.'),
+        ]) + note('Important safeguards', [
+            'This is a teacher view of students mapped to your own teaching assignments; it is not Admin Student Maintenance.',
+            'Attendance history is read-only. Historical attendance remains subject to the existing month-lock and permission rules.',
+            'Present and Absent counts are based on recorded attendance entries only. A scheduled class is not automatically counted as attendance.',
+            'Shared class balances continue to follow the existing subscription-pool rules. Do not calculate or adjust balances manually.',
+        ], 'warn'))
+
     g.add('studyplans', 'Students', 'Study Plans', 'A topic roadmap for each student and subject.', steps([
         ('Open the plan', 'In the Study Plans tab (it opens in Report view), tap a student’s row, then pick the subject.'),
         ('Switch to edit', 'Tap <b>Edit</b>. Tap <b>+ Add topic</b> to add topics one at a time, with optional notes.'),
