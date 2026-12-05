@@ -20896,7 +20896,7 @@ function renderTeacherStudentWorkspace(teacher) {
   const boardName = student.boardId ? (boards.find(b => b.id === student.boardId) || {}).name || '' : '';
   const plan = subject ? (data.studyPlans || []).find(p => p.studentId === student.id && p.subjectId === subject.id) : null;
   const frequencyRow = subject ? frequencyRowFor(student.id, subject.id) : null;
-  const frequencyHtml = frequencyRow ? FREQUENCY_DAYS.filter(([key]) => Number(frequencyRow[key]) > 0).map(([,label]) => label + ': ' + Number(frequencyRow[FREQUENCY_DAYS.find(([key,day]) => day === label)[0]])).join(' · ') : '';
+  const frequencyHtml = frequencyRow ? FREQUENCY_DAYS.filter(([key]) => Number(frequencyRow[key]) > 0).map(([key,label]) => label + ': ' + Number(frequencyRow[key])).join(' · ') : '';
   const planItems = plan && Array.isArray(plan.items) ? plan.items : [];
   const planDone = planItems.filter(i => i.status === 'done').length;
   const planProgress = planItems.length ? Math.round(planDone / planItems.length * 100) : 0;
@@ -20957,7 +20957,7 @@ function renderTeacherStudentWorkspace(teacher) {
         ${student.mobileNumber?'<b>Contact:</b> '+esc(student.mobileNumber):''}
       </div>
       ${remainingHtml ? `<div style="margin-top:8px"><b style="font-size:12px">Class balance</b><div>${remainingHtml}</div></div>` : ''}
-      ${subject ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><b style="font-size:12px">Weekly class frequency · ${frequencyRow ? frequencyCountTotal(frequencyRow) + ' classes/week' : 'Not configured'}</b><div class="hint" style="margin-top:4px">${frequencyHtml ? esc(frequencyHtml) : 'No weekly frequency is saved for this student and subject.'}</div><button class="btn-small" style="margin-top:6px" onclick="teacherWorkspaceGo('frequency')">Review weekly frequency</button></div>` : ''}
+      ${subject ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><b style="font-size:12px">Weekly class frequency · ${frequencyLoadError ? 'Unavailable' : frequencyRow ? frequencyCountTotal(frequencyRow) + ' classes/week' : 'Not configured'}</b><div class="hint" style="margin-top:4px">${frequencyLoadError ? esc(frequencyLoadError) : frequencyHtml ? esc(frequencyHtml) : 'No weekly frequency is saved for this student and subject.'}</div><button class="btn-small" style="margin-top:6px" onclick="teacherWorkspaceGo('frequency')">Review weekly frequency</button></div>` : ''}
     </div>
     ${subject ? `
     ${actionCard}
