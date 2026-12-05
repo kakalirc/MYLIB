@@ -9125,7 +9125,7 @@ async function loginWithBiometric() {
     parentSelectedChildId = firstChild ? firstChild.studentId : '';
   }
   render();
-  maybeLoadDailyTeacherTip();
+  maybeLoadTeacherOnboarding();
   scrollToHashSection(); // honor deep link hash (e.g. #rates-fees from WhatsApp)
 }
 // Returns an HTML card for the settings section of any role, so users can
@@ -9242,7 +9242,7 @@ async function attemptLoginSteps(u, p) {
   loginError = '';
   biometricOfferShown = false; // ensure the offer can fire for this fresh login
   render();
-  maybeLoadDailyTeacherTip();
+  maybeLoadTeacherOnboarding();
   scrollToHashSection(); // honor deep link hash (e.g. #rates-fees from WhatsApp)
   offerBiometricEnrollment(); // one-time banner to set up fingerprint login
 }
@@ -31186,7 +31186,7 @@ async function initApp() {
   }
   await loadAfterLogin();
   render(); // re-render now that photo, announcements and notifications are loaded
-  maybeLoadDailyTeacherTip();
+  maybeLoadTeacherOnboarding();
   scrollToHashSection(); // honor #rates-fees (or any future data-section hash)
 }
 // While Admin is viewing Wixbooking, refresh only booking/payment data periodically.
