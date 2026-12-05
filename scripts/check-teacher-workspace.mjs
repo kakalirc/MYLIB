@@ -36,7 +36,7 @@ const checks = [
   [app.includes("upsert(payload,{onConflict:'student_id,subject_id'})"), 'Combined setup can create a missing frequency row'],
   [app.includes("onclick=\"teacherWorkspaceGo('schedule')\">Open Class Schedule</button>") && app.includes('Weekly frequency and timing setup are managed exclusively in Class Schedule'), 'Student 360 links to the single Class Schedule workflow without duplicating frequency setup'],
   [app.includes("teacherWorkspaceHistoryRange==='month'"), 'Student 360 has a specific-month attendance selector'],
-  [guide.includes('Student Workspace: the student 360° view'), 'Teacher PDF source section'],
+  [guide.includes('Student 360°: the student 360° view'), 'Teacher PDF source section'],
   [guide.includes('Class Frequency and class timings together'), 'Teacher Guide explains the combined scheduling workflow'],
   [app.includes('function teacherTodayGiveAttendance(id)') && app.includes("setTeacherPortalTab('attendance')"), 'Dashboard class shortcut opens the single Give Attendance form'],
   [!app.includes('function confirmMarkDone(') && !app.includes('mark_scheduled_class_done'), 'Class Schedule and Extra Class have no second attendance-writing action'],
