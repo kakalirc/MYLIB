@@ -20918,6 +20918,7 @@ function renderTeacherStudentWorkspace(teacher) {
   const historySessions = allSessions.filter(s => s.date >= historyStart &&
     (teacherWorkspaceHistoryRange !== 'custom' || (!teacherWorkspaceHistoryFrom || s.date >= teacherWorkspaceHistoryFrom) &&
       (!teacherWorkspaceHistoryTo || s.date <= teacherWorkspaceHistoryTo)));
+  const recordedClassCount = historySessions.reduce((sum,s) => sum + Math.max(1, Number(s.count)||1), 0);
   const presentCount = historySessions.filter(s => String(s.status||'').toLowerCase() === 'present').reduce((sum,s) => sum + Math.max(1, Number(s.count)||1), 0);
   const absentCount = historySessions.filter(s => String(s.status||'').toLowerCase() === 'absent').reduce((sum,s) => sum + Math.max(1, Number(s.count)||1), 0);
   const historyAttendancePct = (presentCount + absentCount) ? Math.round(presentCount / (presentCount + absentCount) * 100) : null;
@@ -21000,7 +21001,7 @@ function renderTeacherStudentWorkspace(teacher) {
         ${teacherWorkspaceHistoryRange==='custom' ? `<label style="font-size:12px">From <input type="date" value="${escAttr(teacherWorkspaceHistoryFrom)}" onchange="teacherWorkspaceSetHistoryDates(this.value, null)"></label><label style="font-size:12px">To <input type="date" value="${escAttr(teacherWorkspaceHistoryTo)}" onchange="teacherWorkspaceSetHistoryDates(null, this.value)"></label>` : ''}
       </div>
       <div class="j-stats" style="margin:10px 0">
-        <div class="j-stat"><div class="v">${historySessions.length}</div><div class="l">Recorded classes</div></div>
+        <div class="j-stat"><div class="v">${recordedClassCount}</div><div class="l">Recorded classes</div></div>
         <div class="j-stat"><div class="v">${presentCount}</div><div class="l">Present classes</div></div>
         <div class="j-stat"><div class="v">${absentCount}</div><div class="l">Absent classes</div></div>
         <div class="j-stat"><div class="v">${historyAttendancePct===null?'—':historyAttendancePct+'%'}</div><div class="l">Attendance rate</div></div>
