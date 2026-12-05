@@ -21779,7 +21779,7 @@ function renderParentPortal() {
 
 // ---------- Class Scheduler (Teacher) ----------
 let teacherScheduleViewMode = 'day'; // 'day' | 'month'
-let teacherScheduleTab = 'timetable'; // 'timetable' | 'weekly'
+let teacherScheduleTab = 'timetable'; // 'timetable' | 'weekly' | 'extra'
 let teacherScheduleFilterStudent = ''; // '' = All
 let teacherScheduleFilterSubject = ''; // '' = All
 let teacherScheduleDate = todayStr;
@@ -22480,8 +22480,9 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
     <div class="row-form" role="tablist" aria-label="Class schedule views" style="gap:8px;margin-bottom:12px">
       <button type="button" role="tab" aria-selected="${teacherScheduleTab==='timetable'?'true':'false'}" class="btn-small ${teacherScheduleTab==='timetable'?'btn-primary':''}" onclick="teacherScheduleTab='timetable';render();">Timetable</button>
       <button type="button" role="tab" aria-selected="${teacherScheduleTab==='weekly'?'true':'false'}" class="btn-small ${teacherScheduleTab==='weekly'?'btn-primary':''}" onclick="teacherScheduleTab='weekly';render();">Weekly Pattern</button>
+      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='extra'?'true':'false'}" class="btn-small ${teacherScheduleTab==='extra'?'btn-primary':''}" onclick="teacherScheduleTab='extra';render();">Extra Class</button>
     </div>
-    ${teacherScheduleTab==='timetable' ? scheduleListHtml + existingFutureClassesHtml + generatedClassesHtml + extraClassHtml : weeklyPatternHtml}
+    ${teacherScheduleTab==='timetable' ? scheduleListHtml + existingFutureClassesHtml + generatedClassesHtml : teacherScheduleTab==='extra' ? extraClassHtml : weeklyPatternHtml}
   `;
   return `
     ${isAdminCaller ? weeklyPatternHtml + existingFutureClassesHtml + generatedClassesHtml + extraClassHtml + scheduleListHtml : teacherTabsHtml}
