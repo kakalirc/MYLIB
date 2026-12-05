@@ -1163,7 +1163,7 @@ function desktopSidebarRailIcon(key) {
   const normalized = String(key || '').toLowerCase();
   const map = {
     dashboard:'⌂', pendingactions:'◷', starteacher:'★', myfrequency:'▦', schedule:'▤', frequency:'↻',
-    students:'♙', studyplans:'▥', homework:'✓', questionbank:'?', research:'⌕', attendance:'✓', report:'▤',
+    students:'♙', studyplans:'▥', lessonplans:'▤', homework:'✓', questionbank:'?', research:'⌕', attendance:'✓', report:'▤',
     availability:'◷', profile:'♙', setup:'⚙', log:'▤', registrations:'＋', chat:'✉', wixbookings:'▣',
     support:'?', rebuildclasses:'↻', qbmonitoring:'▦', fees:'₹', payroll:'▦', expenses:'−', reports:'▥', onboarding:'✉',
     parents:'♧', users:'⚙', admins:'♙', ai:'✧', audit:'≡', superadmin:'★',
@@ -1498,7 +1498,7 @@ const APP_USAGE_ACTIONS = [
   ['chat.send', 'Chat message sent'], ['ai.use', 'AI button used'],
 ];
 const APP_USAGE_SCREENS = {
-  schedule: 'Class Schedule', students: 'Students', studentworkspace: 'Student Workspace', studyplans: 'Study Plans', homework: 'Homework', questionbank: 'Question Bank', qbmonitoring: 'Question Bank Monitoring',
+  schedule: 'Class Schedule', students: 'Students', studentworkspace: 'Student Workspace', studyplans: 'Study Plans', lessonplans: 'Lesson Plans', homework: 'Homework', questionbank: 'Question Bank', qbmonitoring: 'Question Bank Monitoring',
   research: 'Research', researchmonitor: 'Research Monitoring', staradmin: 'Star Teacher Monitoring', appusage: 'App Usage', aiusage: 'AI Usage', attendance: 'Give Attendance', report: 'Attendance Report', availability: 'Availability', profile: 'My Profile',
   setup: 'Setup / Teachers & Subjects', dashboard: 'Dashboard', log: 'Class Log', chat: 'Communication', wixbookings: 'Demo Bookings',
   fees: 'Fees', rebuildclasses: 'Rebuild Pending Classes', expenses: 'Expenses', reports: 'Reports & Export', payroll: 'Payroll', parents: 'Parents', admins: 'Manage Admins', users: 'Settings', superadmin: 'Superadmin tools',
