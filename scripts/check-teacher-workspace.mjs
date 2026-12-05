@@ -34,7 +34,6 @@ const fixedNow = new Date(2026, 11, 5);
 const dateRows = [
   { date: '2026-09-04', status: 'Present', count: 1 },
   { date: '2026-09-05', status: 'Present', count: 1 },
-  { date: '2026-09-30', status: 'Present', count: 1 },
   { date: '2026-10-01', status: 'Present', count: 2 },
   { date: '2026-12-05', status: 'Absent', count: 1 },
   { date: '2026-12-06', status: 'Present', count: 1 }
