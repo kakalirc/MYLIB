@@ -4971,9 +4971,23 @@ async function savePayrollPaymentDetails(teacherId) {
   if (paidDate && paidDate > todayStr) { payrollMsg = 'Payment date cannot be in the future.'; render(); return; }
   if (paidReference.length > 160) { payrollMsg = 'Payment mode / reference must be 160 characters or fewer.'; render(); return; }
   if (paidRemarks.length > 500) { payrollMsg = 'Payment remarks must be 500 characters or fewer.'; render(); return; }
+  const oldPaymentDetails = { paid: true, paid_date: existing.paidDate || null, paid_reference: existing.paidReference || '', paid_remarks: existing.paidRemarks || '', paid_amount: existing.paidAmount };
+  const newPaymentDetails = { paid: true, paid_date: paidDate || null, paid_reference: paidReference, paid_remarks: paidRemarks, paid_amount: existing.paidAmount };
   const { error } = await sb.from('teacher_payroll_records').update({ paid_date: paidDate || null, paid_reference: paidReference, paid_remarks: paidRemarks, updated_at: new Date().toISOString() }).eq('id', existing.id).eq('paid', true);
   if (error) payrollMsg = 'Payment details could not be saved: ' + (error.message || error.code || 'Unknown error');
-  else { existing.paidDate = paidDate; existing.paidReference = paidReference; existing.paidRemarks = paidRemarks; payrollMsg = 'Payment details updated. Paid status and calculated amount were not changed.'; }
+  else {
+    existing.paidDate = paidDate; existing.paidReference = paidReference; existing.paidRemarks = paidRemarks;
+    if (auditLoggingEnabled) {
+      const { error: auditError } = await sb.from('audit_log').insert({
+        table_name: 'teacher_payroll_records', record_id: existing.id, action: 'UPDATE',
+        changed_by: currentUserId || null, changed_by_username: currentUsername || null,
+        old_data: oldPaymentDetails, new_data: newPaymentDetails
+      });
+      payrollMsg = auditError
+        ? 'Payment details saved, but the audit entry failed: ' + auditError.message
+        : 'Payment details updated. Paid status and calculated amount were not changed.';
+    } else payrollMsg = 'Payment details updated. Paid status and calculated amount were not changed (audit logging is disabled).';
+  }
   payrollPaymentEditId = null; render();
 }
 function startPayrollUndoPaid(teacherId) { payrollUndoPaidId = teacherId; render(); }
