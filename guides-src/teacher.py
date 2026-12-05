@@ -99,13 +99,16 @@ def guide():
         'Review the weekly pattern and correct the time for each occurrence before generating future classes.',
     ]), new=True)
 
-    g.add('schedule', 'Classes', 'Class schedule', 'View and manage your timetable; attendance is recorded in one place.', h3('Create') + bullets([
-        '<b>Weekly pattern:</b> pick days and times; it repeats until the subscribed count is filled.',
+    g.add('schedule', 'Classes', 'Class schedule', 'My Schedule has three separate tabs: Timetable, Weekly Pattern and Extra Class. Attendance is recorded in one place.', h3('Timetable') + bullets([
+        'Switch between <b>Today</b> and <b>By month</b>; filter by student and subject, review existing classes, edit permitted Pending classes and export.',
+    ]) + h3('Weekly Pattern') + bullets([
+        'Set recurring weekday frequency and the time for every occurrence, preview the generated timetable and confirm.',
         'Every class is 60 minutes.',
-        '<b>Extra class:</b> add a one-off class, for example a makeup.',
-        'A schedule never goes beyond the classes the student has subscribed to.',
-    ]) + h3('Run') + bullets([
-        'Switch between <b>Today</b> and <b>By month</b>; filter by student and subject.',
+    ]) + h3('Extra Class') + bullets([
+        'Use the separate <b>Extra Class</b> tab to add a one-off class, for example a makeup.',
+        'Choose the student, subject, Group / Individual type, date and time. The form displays the shared subscription-pool balance.',
+        'MY LIB checks the existing subscription pool and scheduled-class limit through the same server-side scheduling function. If no subscription credits are available or the limit is reached, scheduling is refused.',
+    ]) + h3('Attendance') + bullets([
         'Record Present or Absent, count, mode and remarks only in <b>Give Attendance</b>.',
         'When attendance is saved, the matching timetable entry changes to Done automatically. Do not record the same class again from the timetable.',
         'Edit a pending class date and time, or undo a linked attendance record where permitted. Export to Excel.',
