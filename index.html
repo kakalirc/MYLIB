@@ -4699,7 +4699,11 @@ const APP_REALTIME_TABLES = [
   'registrations', 'demo_logs', 'wix_demo_bookings', 'razorpay_payments',
   'teacher_appraisal_configs', 'teacher_appraisal_periods', 'teacher_appraisals',
   'teacher_appraisal_frequency_history', 'teacher_appraisal_framework_visibility',
-  'teacher_appraisal_framework_teacher_access'
+  'teacher_appraisal_framework_teacher_access',
+  // Additional shared operational tables loaded by the corresponding refresh loaders.
+  'fee_request_runs', 'student_onboarding_events', 'student_onboarding_messages',
+  'student_phone_numbers', 'subscription_expiry_rules', 'subscription_expiry_settings',
+  'support_tickets', 'teacher_research_notes'
 ];
 let appDataRealtimeChannel = null;
 let appDataRealtimeRefreshTimer = null;
@@ -9159,6 +9163,10 @@ async function refreshAllData(silent) {
       currentRole === 'Admin' || currentRole === 'Teacher' ? loadStarSettings() : Promise.resolve(),
       loadMyAnnouncements(),
       loadNotifications(),
+      loadSupportTickets(),
+      currentRole === 'Admin' ? loadFeeRequestRunState() : Promise.resolve(),
+      currentRole === 'Admin' && currentTab === 'onboarding' ? loadStudentOnboardingData() : Promise.resolve(),
+      currentRole === 'Teacher' && teacherPortalTab === 'research' ? loadResearchData() : Promise.resolve(),
     ]);
     if (currentRole === 'Admin' && currentTab === 'staradmin') { starAdminOpen = true; loadStarExtras(true); }
     else if (starOn && currentRole === 'Teacher') loadStarExtras(true);
