@@ -3090,7 +3090,7 @@ function setTeacherPortalTab(t) {
   window.libHelpKeepOpen = false;
   // Legacy bookmarks and in-app links remain valid, but open the consolidated workspace.
   if (t === 'myfrequency') { t = 'schedule'; teacherScheduleTab = 'overview'; }
-  else if (t === 'frequency') { t = 'schedule'; teacherScheduleTab = 'frequency'; }
+  else if (t === 'frequency') { t = 'schedule'; teacherScheduleTab = 'weekly'; teacherFrequencyManagementOpen = true; }
   teacherPortalTab = t;
   if (t === 'dashboard' || t === 'pendingactions') { loadClassFrequencyRows().then(() => render()); loadTeacherPendingExtras(true); }
   if (t === 'schedule') {
@@ -16368,6 +16368,7 @@ function startFrequencyEditor(studentId, subjectId) {
   frequencyConfirmPending = false;
   frequencyNewPickerOpen = false;
   frequencyMsg = '';
+  if (currentRole === 'Teacher') { teacherPortalTab = 'schedule'; teacherScheduleTab = 'weekly'; teacherFrequencyManagementOpen = true; }
   render();
 }
 function closeFrequencyEditor() {
@@ -21805,7 +21806,8 @@ function renderParentPortal() {
 
 // ---------- Class Scheduler (Teacher) ----------
 let teacherScheduleViewMode = 'day'; // 'day' | 'month'
-let teacherScheduleTab = 'timetable'; // 'timetable' | 'weekly' | 'extra'
+let teacherScheduleTab = 'timetable'; // 'timetable' | 'weekly' | 'overview' | 'extra'
+let teacherFrequencyManagementOpen = false;
 let teacherScheduleFilterStudent = ''; // '' = All
 let teacherScheduleFilterSubject = ''; // '' = All
 let teacherScheduleDate = todayStr;
@@ -22346,11 +22348,12 @@ async function submitWeeklyPattern(teacherId) {
   weeklyPatternMsg=parts.join(' '); weeklyPatternPreview=null; render();
 }
 function setTeacherScheduleSection(section) {
-  const allowed = ['timetable','weekly','frequency','overview','extra'];
+  const allowed = ['timetable','weekly','overview','extra'];
+  if (section === 'frequency') { section = 'weekly'; teacherFrequencyManagementOpen = true; }
   teacherScheduleTab = allowed.includes(section) ? section : 'timetable';
-  if (teacherScheduleTab === 'frequency') {
+  if (teacherScheduleTab === 'weekly' && teacherFrequencyManagementOpen) {
     frequencyMsg = '';
-    loadClassFrequencyRows().then(() => { if (teacherPortalTab === 'schedule' && teacherScheduleTab === 'frequency') render(); });
+    loadClassFrequencyRows().then(() => { if (teacherPortalTab === 'schedule' && teacherScheduleTab === 'weekly' && teacherFrequencyManagementOpen) render(); });
   }
   if (teacherScheduleTab === 'overview') {
     teacherMyFrequencyLoading = true; teacherMyFrequencyError = '';
@@ -22370,7 +22373,7 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
     // A different teacher's card: start from a clean draft so another teacher's student is never carried over.
     if (weeklyPatternTeacherId) { weeklyPatternDraft = { studentId: 'all', subjectId: 'all', classType: 'all', startDate: todayStr, days: [] }; weeklyPatternPreview = null; weeklyGeneratedView = null; weeklyPatternMsg = ''; }
     weeklyPatternTeacherId = teacher.id;
-    if (!['timetable','weekly','frequency','overview','extra'].includes(teacherScheduleTab)) teacherScheduleTab = 'timetable';
+    if (!['timetable','weekly','overview','extra'].includes(teacherScheduleTab)) teacherScheduleTab = 'timetable';
   }
   // Admins don't load Class Frequency at login; load it once so the weekly card can find each student's saved frequency.
   if (isAdminCaller && !weeklyPatternAdminFreqLoaded && !frequencyLoading) { weeklyPatternAdminFreqLoaded = true; loadClassFrequencyRows().then(() => render()); }
@@ -22526,15 +22529,13 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
     <div class="row-form" role="tablist" aria-label="Class schedule workspace" style="gap:8px;margin-bottom:12px;flex-wrap:wrap">
       <button type="button" role="tab" aria-selected="${teacherScheduleTab==='timetable'?'true':'false'}" class="btn-small ${teacherScheduleTab==='timetable'?'btn-primary':''}" onclick="setTeacherScheduleSection('timetable')">Timetable</button>
       <button type="button" role="tab" aria-selected="${teacherScheduleTab==='weekly'?'true':'false'}" class="btn-small ${teacherScheduleTab==='weekly'?'btn-primary':''}" onclick="setTeacherScheduleSection('weekly')">Weekly Setup</button>
-      <button type="button" role="tab" aria-selected="${teacherScheduleTab==='frequency'?'true':'false'}" class="btn-small ${teacherScheduleTab==='frequency'?'btn-primary':''}" onclick="setTeacherScheduleSection('frequency')">Frequency &amp; Timing</button>
       <button type="button" role="tab" aria-selected="${teacherScheduleTab==='overview'?'true':'false'}" class="btn-small ${teacherScheduleTab==='overview'?'btn-primary':''}" onclick="setTeacherScheduleSection('overview')">Weekly Overview</button>
       <button type="button" role="tab" aria-selected="${teacherScheduleTab==='extra'?'true':'false'}" class="btn-small ${teacherScheduleTab==='extra'?'btn-primary':''}" onclick="setTeacherScheduleSection('extra')">Extra Class</button>
     </div>
     ${teacherScheduleTab==='timetable' ? scheduleListHtml + existingFutureClassesHtml + generatedClassesHtml
       : teacherScheduleTab==='extra' ? extraClassHtml
-      : teacherScheduleTab==='frequency' ? renderClassFrequencyTeacher(teacher)
       : teacherScheduleTab==='overview' ? renderTeacherMyStudentsClassFrequency(teacher)
-      : weeklyPatternHtml}
+      : weeklyPatternHtml + `<div class="card" id="frequencyManagementSection"><h2>Manage all student frequencies</h2><div class="hint">Use this when you need to review or edit saved weekly frequency records across your assigned students and subjects. The individual Weekly Setup above remains the place to set frequency and class timings together.</div><button type="button" class="btn-small ${teacherFrequencyManagementOpen?'btn-primary':''}" onclick="teacherFrequencyManagementOpen=!teacherFrequencyManagementOpen; if(teacherFrequencyManagementOpen){frequencyMsg='';loadClassFrequencyRows().then(()=>render());}else{frequencyEditorOpen=false;render();}">${teacherFrequencyManagementOpen?'Hide frequency management':'Open frequency management'}</button></div>${teacherFrequencyManagementOpen ? renderClassFrequencyTeacher(teacher) : ''}`}
   `;
   return `
     ${isAdminCaller ? weeklyPatternHtml + existingFutureClassesHtml + generatedClassesHtml + extraClassHtml + scheduleListHtml : teacherTabsHtml}
@@ -22834,7 +22835,8 @@ function openScheduleSetupFrequency(studentId, subjectId) {
   frequencyNewPickerOpen = false;
   frequencyMsg = '';
   teacherPortalTab = 'schedule';
-  teacherScheduleTab = 'frequency';
+  teacherScheduleTab = 'weekly';
+  teacherFrequencyManagementOpen = true;
   teacherMobileTabMenuOpen = false;
   loadClassFrequencyRows().then(function(){
     var saved = frequencyRowFor(studentId, subjectId);
