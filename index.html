@@ -2579,11 +2579,7 @@ let teacherViewMonth = monthStr;
 let teacherPortalTab = 'dashboard';
 let teacherHomeMoreOpen = true; // Dashboard helpers and student notes are visible by default.
 let teacherDashboardActiveTab = 'myday';
-function setTeacherDashboardTab(tab) {
-  if (!['myday','actions','students','demos','performance','support'].includes(tab)) return;
-  teacherDashboardActiveTab = tab;
-  render();
-}
+function setTeacherDashboardTab(tab) { if (!['myday','actions','students','demos','performance','support'].includes(tab)) return; teacherDashboardActiveTab = tab; render(); }
 let teacherFrameworkAccess = null;
 let teacherFrameworkAccessLoading = false;
 async function loadTeacherFrameworkAccess() {
@@ -24017,8 +24013,14 @@ function renderTeacherDashboard(teacher) {
     </nav>
     <section class="teacher-dashboard-panel" data-dashboard-panel="myday" ${teacherDashboardActiveTab!=='myday'?'hidden':''}>
       ${todayCardHtml}
-      ${teacherPendingBannerHtml(pend)}
-
+    <div class="stat-grid">
+      ${cards.map(c=>`
+        <div class="stat-card" onclick="${c.action ? c.action : (c.tab==='chat' ? 'toggleChatPanel()' : `setTeacherPortalTab('${c.tab}')`)}">
+          <div class="num ${(c.num===0 || c.zero)?'zero':''}">${c.num}</div>
+          <div class="label">${c.label}</div>
+        </div>
+      `).join('')}
+    </div>
     <div class="card" style="margin-bottom:12px">
       <h2 style="margin-top:0">⚡ Quick Actions</h2>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -24032,51 +24034,36 @@ function renderTeacherDashboard(teacher) {
         ${teacherResearchAccess && aiMasterEnabled ? `<button class="btn-small" onclick="setTeacherPortalTab('research')">Research</button>` : ''}
       </div>
     </div>
+    </section>
+    <section class="teacher-dashboard-panel" data-dashboard-panel="actions" ${teacherDashboardActiveTab!=='actions'?'hidden':''}>
+
+    ${todayCardHtml}
+    ${teacherPendingBannerHtml(pend)}
+      ${timingReviewHtml}
+      ${expiryListHtml}
+    </section>
+    <section class="teacher-dashboard-panel" data-dashboard-panel="students" ${teacherDashboardActiveTab!=='students'?'hidden':''}>
+    ${milestonesHtml}
     <div class="stat-grid">
       ${cards.map(c=>`
         <div class="stat-card" onclick="${c.action ? c.action : (c.tab==='chat' ? 'toggleChatPanel()' : `setTeacherPortalTab('${c.tab}')`)}">
           <div class="num ${(c.num===0 || c.zero)?'zero':''}">${c.num}</div>
           <div class="label">${c.label}</div>
         </div>
-       </section>
-    <section class="teacher-dashboard-panel" data-dashboard-panel="performance" ${teacherDashboardActiveTab!=='performance'?'hidden':''}>
-    <div class="card" id="teacherEarningsCard">
-      <h2 style="margin-top:0">💰 My Earnings</h2>
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <label style="font-size:13px;color:var(--hint)"><b>Earnings for</b>
-          <input type="month" value="${teacherEarningsMonth}" max="${monthStr}" onchange="teacherEarningsMonth=this.value;render()" style="margin-left:6px;font-size:13px;border:1px solid var(--line);border-radius:6px;padding:2px 6px">
-        </label>
-        <button class="btn-small" onclick="teacherEarningsMonth=monthStr;render()">This month</button>
-      </div>
-      <div id="earningsReveal" style="margin-top:10px">
-      ${earningsRevealed ? `<div style="font-size:13px;color:var(--hint)">${earningsRevealContent}</div><button class="btn-small" style="margin-top:6px" onclick="hideEarnings()">🔒 Hide</button>
-      ${teacherPaid ? `<div style="margin-top:10px"><button class="btn-small" onclick="printSalarySlip('${teacher.id}','${teacherEarningsMonth}')">📄 Salary Slip</button></div>` : ''}` :
-      `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <span style="font-size:13px;color:var(--hint);filter:blur(4px);user-select:none">₹●●●●</span>
-        <span style="font-size:12px;color:var(--muted)">🔒 Enter password to view earnings</span>
-      </div>
-      <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
-        <input type="password" autocomplete="new-password" placeholder="Your password" value="${esc(earningsRevealPwd)}"
-          oninput="earningsRevealPwd=this.value" onkeydown="if(event.key==='Enter')revealEarnings()"
-          style="padding:6px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;width:160px">
-        <button class="btn-small btn-primary" onclick="revealEarnings()" ${earningsRevealLoading?'disabled':''}>Reveal</button>
-        ${earningsRevealError ? `<span style="font-size:12px;color:var(--brick)">${esc(earningsRevealError)}</span>` : ''}
-      </div>`}
-      </div>
+      `).join('')}
     </div>
-    ${starSafe(() => starDashLineHtml(teacher), 'dashboard')}
-    ${celebHtml}
-    ${starSafe(() => starDashLineHtml(teacher), 'dashboard')}
-    ${celebHtml}
-    </section>
-    <section class="teacher-dashboard-panel" data-dashboard-panel="actions" ${teacherDashboardActiveTab!=='actions'?'hidden':''}>
-      ${timingReviewHtml}
-      ${expiryListHtml}
-    </section>
-    <section class="teacher-dashboard-panel" data-dashboard-panel="myday-summary" hidden>
-    <section class="teacher-dashboard-panel" data-dashboard-panel="students" ${teacherDashboardActiveTab!=='students'?'hidden':''}>
-    ${milestonesHtml}
-   `).join('')}
+    <div class="card" style="margin-bottom:12px">
+      <h2 style="margin-top:0">⚡ Quick Actions</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn-primary" onclick="setTeacherPortalTab('attendance')">Give Attendance</button>
+        <button class="btn-small" onclick="setTeacherPortalTab('schedule')">Class Schedule</button>
+        <button class="btn-small" onclick="setTeacherPortalTab('students')">My Students</button>
+        <button class="btn-small" onclick="setTeacherPortalTab('studentworkspace')">Student Workspace</button>
+        <button class="btn-small" onclick="setTeacherPortalTab('studyplans')">Study Plans</button>
+        <button class="btn-small" onclick="teacherOpenHomeworkReview()">Homework Review ${awaitingReview ? '· '+awaitingReview+' pending' : ''}</button>
+        ${teacherQbAccess ? `<button class="btn-small" onclick="setTeacherPortalTab('questionbank')">Question Bank</button>` : ''}
+        ${teacherResearchAccess && aiMasterEnabled ? `<button class="btn-small" onclick="setTeacherPortalTab('research')">Research</button>` : ''}
+      </div>
     </div>
     ${(()=>{
       const tRenewalRows = renewalRows(teacher.id);
@@ -24085,6 +24072,35 @@ function renderTeacherDashboard(teacher) {
          + tRenewalRows.map(r=>'<tr><td>'+studentMaintenanceLink(r.studentId, r.studentName)+'</td><td>'+esc(r.subjectName)+'</td><td>'+(r.neverSubscribed?'<span class="hint">Never subscribed</span>':r.type)+'</td><td>'+r.subscribed+'</td><td>'+r.used+'</td><td class="low">'+r.remaining+'</td></tr>').join('')
         + '</table></div></div>';
     })()}
+    ${(()=>{
+      if (!lowBalStudents.length) return '';
+      var h='<div class="card" style="border-left:4px solid #e67e22">';
+      h+='<h2 style="color:#e67e22">⚠️ Low Balance Alert</h2>';
+      h+='<div class="hint">Your students who are running low on classes — a gentle nudge to renew before they run out.</div>';
+      h+='<div class="table-scroll"><table><tr><th>Student</th><th>Subject</th><th>Classes left</th></tr>';
+      lowBalStudents.forEach(function(b){
+        var color=b.remaining<=2?'var(--brick)':'#e67e22';
+        h+='<tr><td>'+studentMaintenanceLink(b.student.id, studentLabel(b.student))+'</td><td>'+esc(b.subjectName)+'</td>';
+        h+='<td style="color:'+color+';font-weight:700">'+b.remaining+(b.remaining===1?' class':' classes')+' left</td></tr>';
+      });
+      h+='</table></div></div>';
+      return h;
+    })()}
+    ${(()=>{
+      if (!notSeenList.length) return '';
+      var h='<div class="card" style="border-left:4px solid var(--brick)">';
+      h+='<h2 style="color:var(--brick)">📅 Not seen in a while</h2>';
+      h+='<div class="hint">Students you haven\'t had a class with in 10+ days. A quick check-in goes a long way!</div>';
+      h+='<div class="table-scroll"><table><tr><th>Student</th><th>Last class</th><th>Days ago</th></tr>';
+      notSeenList.forEach(function(n){
+        h+='<tr><td>'+studentMaintenanceLink(n.student.id, studentLabel(n.student))+'</td>';
+        h+='<td>'+esc(n.lastDate)+'</td>';
+        h+='<td style="color:var(--brick);font-weight:600">'+n.days+' days</td></tr>';
+      });
+      h+='</table></div></div>';
+      return h;
+    })()}
+    </section>
     <section class="teacher-dashboard-panel" data-dashboard-panel="demos" ${teacherDashboardActiveTab!=='demos'?'hidden':''}>
     ${(()=>{
       const myDemos = data.demoLogs.filter(d => d.teacherId === teacher.id);
@@ -24117,34 +24133,34 @@ function renderTeacherDashboard(teacher) {
         + '</div>';
     })()}
     </section>
-    ${(()=>{
-      if (!lowBalStudents.length) return '';
-      var h='<div class="card" style="border-left:4px solid #e67e22">';
-      h+='<h2 style="color:#e67e22">⚠️ Low Balance Alert</h2>';
-      h+='<div class="hint">Your students who are running low on classes — a gentle nudge to renew before they run out.</div>';
-      h+='<div class="table-scroll"><table><tr><th>Student</th><th>Subject</th><th>Classes left</th></tr>';
-      lowBalStudents.forEach(function(b){
-        var color=b.remaining<=2?'var(--brick)':'#e67e22';
-        h+='<tr><td>'+studentMaintenanceLink(b.student.id, studentLabel(b.student))+'</td><td>'+esc(b.subjectName)+'</td>';
-        h+='<td style="color:'+color+';font-weight:700">'+b.remaining+(b.remaining===1?' class':' classes')+' left</td></tr>';
-      });
-      h+='</table></div></div>';
-      return h;
-    })()}
-    ${(()=>{
-      if (!notSeenList.length) return '';
-      var h='<div class="card" style="border-left:4px solid var(--brick)">';
-      h+='<h2 style="color:var(--brick)">📅 Not seen in a while</h2>';
-      h+='<div class="hint">Students you haven\'t had a class with in 10+ days. A quick check-in goes a long way!</div>';
-      h+='<div class="table-scroll"><table><tr><th>Student</th><th>Last class</th><th>Days ago</th></tr>';
-      notSeenList.forEach(function(n){
-        h+='<tr><td>'+studentMaintenanceLink(n.student.id, studentLabel(n.student))+'</td>';
-        h+='<td>'+esc(n.lastDate)+'</td>';
-        h+='<td style="color:var(--brick);font-weight:600">'+n.days+' days</td></tr>';
-      });
-      h+='</table></div></div>';
-      return h;
-    })()}
+    <section class="teacher-dashboard-panel" data-dashboard-panel="performance" ${teacherDashboardActiveTab!=='performance'?'hidden':''}>
+    <div class="card" id="teacherEarningsCard">
+      <h2 style="margin-top:0">💰 My Earnings</h2>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <label style="font-size:13px;color:var(--hint)"><b>Earnings for</b>
+          <input type="month" value="${teacherEarningsMonth}" max="${monthStr}" onchange="teacherEarningsMonth=this.value;render()" style="margin-left:6px;font-size:13px;border:1px solid var(--line);border-radius:6px;padding:2px 6px">
+        </label>
+        <button class="btn-small" onclick="teacherEarningsMonth=monthStr;render()">This month</button>
+      </div>
+      <div id="earningsReveal" style="margin-top:10px">
+      ${earningsRevealed ? `<div style="font-size:13px;color:var(--hint)">${earningsRevealContent}</div><button class="btn-small" style="margin-top:6px" onclick="hideEarnings()">🔒 Hide</button>
+      ${teacherPaid ? `<div style="margin-top:10px"><button class="btn-small" onclick="printSalarySlip('${teacher.id}','${teacherEarningsMonth}')">📄 Salary Slip</button></div>` : ''}` :
+      `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <span style="font-size:13px;color:var(--hint);filter:blur(4px);user-select:none">₹●●●●</span>
+        <span style="font-size:12px;color:var(--muted)">🔒 Enter password to view earnings</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
+        <input type="password" autocomplete="new-password" placeholder="Your password" value="${esc(earningsRevealPwd)}"
+          oninput="earningsRevealPwd=this.value" onkeydown="if(event.key==='Enter')revealEarnings()"
+          style="padding:6px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;width:160px">
+        <button class="btn-small btn-primary" onclick="revealEarnings()" ${earningsRevealLoading?'disabled':''}>Reveal</button>
+        ${earningsRevealError ? `<span style="font-size:12px;color:var(--brick)">${esc(earningsRevealError)}</span>` : ''}
+      </div>`}
+      </div>
+    </div>
+    ${starSafe(() => starDashLineHtml(teacher), 'dashboard')}
+    ${celebHtml}
+    ${milestonesHtml}
     </section>
     <section class="teacher-dashboard-panel" data-dashboard-panel="support" ${teacherDashboardActiveTab!=='support'?'hidden':''}>
     <section class="card teacher-home-more" aria-label="AI helpers and student notes">
@@ -24181,8 +24197,7 @@ function renderTeacherDashboard(teacher) {
       return h;
     })()}
     ${teacherPrivateNoteCardHtml(teacher)}
-    </section>
-    </section>
+    </section>    </section>
     `;
 }
 async function revealEarnings() {
