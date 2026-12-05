@@ -3133,6 +3133,29 @@ function setTeacherPortalTab(t) {
   if (t === 'questionbank') { qbSubTab = currentRole === 'Teacher' ? 'past' : 'review'; qbFilterType=''; qbFilterDifficulty=''; qbFilterChapter=''; qbFilterSearch='';qbFilterDup=false;qbFilterZero=false;qbFilterOld=false;qbFilterTopic=''; qbFilterBoard=''; qbFilterSubject=''; qbFilterGrade=''; qbEditId=null; loadQBQuestions(); loadQbPapers(); return; }
   render();
 }
+function teacherTodayGiveAttendance(scheduleId) {
+  const entry = (scheduledClasses || []).find(x =>
+    x.id === scheduleId && x.teacherId === currentLinkedId &&
+    x.status === 'Pending' && x.date <= todayStr && x.date.slice(0, 7) === todayStr.slice(0, 7)
+  );
+  setTeacherPortalTab('attendance');
+  if (!entry) {
+    logMsg = 'That scheduled class is no longer available. Please choose the student and subject manually.';
+    render();
+    return;
+  }
+  // Prefill the existing Give Attendance form; this helper never writes attendance.
+  logDraft.studentId = entry.studentId;
+  logDraft.subjectId = entry.subjectId;
+  logDraft.classType = entry.classType;
+  logDraft.date = entry.date;
+  logDraft.mode = 'Offline';
+  logDraft.status = 'Present';
+  logDraft.count = 1;
+  logDraft.remarks = '';
+  logMsg = '';
+  render();
+}
 function setTeacherAttendanceViewMonth(v) { teacherAttendanceViewMonth = v; render(); }
 function setTeacherAttendanceViewMode(v) { teacherAttendanceViewMode = v; render(); }
 let creatingLoginForTeacherId = null;
@@ -21825,7 +21848,7 @@ async function addScheduledClass(teacherId) {
     if (result && result.error === 'over_limit') {
       scheduleMsg = `Already scheduled ${result.already_scheduled} of ${result.subscribed} credits in this teacher's shared ${classType} pool — cannot schedule more.`;
     } else if (result && result.error === 'not_subscribed') {
-      scheduleMsg = 'This student has no subscription for that subject/type.';
+      scheduleMsg = `No available ${classType} credits in this teacher's shared subscription pool. Ask Admin to add subscription credits before scheduling.`;
     } else if (result && result.error === 'on_leave') {
       scheduleMsg = 'You are on leave on that date — an Admin can schedule into it if needed.';
     } else {
