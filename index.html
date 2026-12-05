@@ -7252,7 +7252,9 @@ async function loadStudyPlans() {
   if (!error && rows) {
     data.studyPlans = rows.map(r => ({
       id: r.id, teacherId: r.teacher_id, studentId: r.student_id, subjectId: r.subject_id,
-      items: r.items || [], createdAt: r.created_at, updatedAt: r.updated_at
+      items: r.items || [], createdAt: r.created_at, updatedAt: r.updated_at,
+      approvalStatus: r.approval_status || ((r.items || []).length ? 'approved' : 'draft'),
+      approvedAt: r.approved_at || null, approvedBy: r.approved_by || null
     }));
   }
 }
@@ -7268,15 +7270,26 @@ async function saveStudyPlan() {
   if (existing) {
     const { error: e } = await sb.from('study_plans').update(payload).eq('id', existing.id);
     error = e;
-    if (!e) { existing.items = JSON.parse(JSON.stringify(studyPlanDraftItems)); existing.updatedAt = now; }
+    if (!e) { existing.items = JSON.parse(JSON.stringify(studyPlanDraftItems)); existing.updatedAt = now; await loadStudyPlans(); }
   } else {
     const { data: row, error: e } = await sb.from('study_plans').insert(Object.assign({ created_at: now }, payload)).select().single();
     error = e;
-    if (!e && row) data.studyPlans.push({ id: row.id, teacherId: teacher.id, studentId: studyPlanTeacherStudentId, subjectId: studyPlanTeacherSubjectId, items: JSON.parse(JSON.stringify(studyPlanDraftItems)), createdAt: row.created_at, updatedAt: row.updated_at });
+    if (!e && row) data.studyPlans.push({ id: row.id, teacherId: teacher.id, studentId: studyPlanTeacherStudentId, subjectId: studyPlanTeacherSubjectId, items: JSON.parse(JSON.stringify(studyPlanDraftItems)), createdAt: row.created_at, updatedAt: row.updated_at, approvalStatus: row.approval_status || 'draft', approvedAt: row.approved_at || null });
   }
   studyPlanSaving = false;
   studyPlanMsg = error ? 'Error: ' + error.message : 'Study plan saved ✓';
   if (!error) trackUse('studyplan.save');
+  render();
+}
+async function approveStudyPlan() {
+  const existing = data.studyPlans.find(p=>p.studentId===studyPlanTeacherStudentId&&p.subjectId===studyPlanTeacherSubjectId);
+  if (!existing) { studyPlanMsg = 'Save the Study Plan before approving it.'; render(); return; }
+  if (!(existing.items||[]).some(i => (i.topic||'').trim())) { studyPlanMsg = 'Add at least one topic before approving the Study Plan.'; render(); return; }
+  studyPlanSaving = true; studyPlanMsg = ''; render();
+  const { data: result, error } = await sb.rpc('approve_student_study_plan', { p_study_plan_id: existing.id });
+  studyPlanSaving = false;
+  if (error) studyPlanMsg = 'Approval failed: ' + error.message;
+  else { await loadStudyPlans(); studyPlanMsg = 'Study Plan approved ✓'; }
   render();
 }
 function setStudyPlanStudent(val) {
@@ -21206,8 +21219,11 @@ function renderTeacherStudyPlans(teacher) {
             </div>`;
         }
       }
+      const approvalBadge = existing ? (existing.approvalStatus === 'approved'
+        ? '<span class="tag" style="background:rgba(60,140,80,.12);color:var(--forest)">✓ Approved</span>'
+        : '<span class="tag" style="background:rgba(201,154,60,.14);color:var(--ink)">Draft · approval required</span>') : '<span class="tag">Not saved</span>';
       contentHtml = `
-        ${existing ? `<div class="hint" style="margin-bottom:10px">Last updated: ${new Date(existing.updatedAt).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})}</div>` : '<div class="hint" style="margin-bottom:10px;color:var(--gold)">No plan yet for this student+subject. Add topics below or let us suggest a starting list.</div>'}
+        ${existing ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px"><div class="hint">Last updated: ${new Date(existing.updatedAt).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})}</div>${approvalBadge}</div>` : '<div class="hint" style="margin-bottom:10px;color:var(--gold)">No plan yet for this student+subject. Add topics below or let us suggest a starting list.</div>'}
         ${progressBar}
         ${bulkBar}
         ${itemRows}
@@ -21219,6 +21235,7 @@ function renderTeacherStudyPlans(teacher) {
           ${studyPlanDraftItems.length > 0 ? `<button class="btn-secondary" onclick="studyPlanAiInsightCall()" ${studyPlanAiInsight.loading?'disabled':''}>${studyPlanAiInsight.loading?'⏳ Analysing…':'📊 AI Insight'}</button>` : ''}
           ${studyPlanDraftItems.filter(i=>i.notes&&i.notes.trim()).length >= 3 ? `<button class="btn-secondary" onclick="studyPlanAiNotesCall()" ${studyPlanAiNotes.loading?'disabled':''}>${studyPlanAiNotes.loading?'⏳ Summarising…':'📝 Summarise Notes'}</button>` : ''}
           <button class="btn-primary" onclick="saveStudyPlan()" ${studyPlanSaving?'disabled':''}>${studyPlanSaving?'Saving…':'Save plan'}</button>
+          ${existing && existing.approvalStatus !== 'approved' && studyPlanDraftItems.some(i=>(i.topic||'').trim()) ? `<button class="btn-secondary" onclick="approveStudyPlan()" ${studyPlanSaving?'disabled':''}>✓ Approve Study Plan</button>` : ''}
         </div>
         ${studyPlanMsg ? `<div class="hint" style="margin-top:8px;color:${studyPlanMsg.startsWith('Error')?'var(--brick)':'var(--forest)'}">${esc(studyPlanMsg)}</div>` : ''}
         ${studyPlanAiInsight.result || studyPlanAiInsight.error ? `
