@@ -41,14 +41,25 @@ def guide():
             ['Setup', 'Change your password'],
         ]))
 
-    g.add('methodology', 'Start here', 'LIB Teaching Methodology and the student lifecycle', 'Follow this continuous teaching cycle for every student and subject.', steps([
-        ('Understand the learner', 'Open Student 360°, choose the student and subject, and review the learner context, current progress, attendance, homework and class balance. Identify strengths, gaps and the immediate learning need.'),
-        ('Create or update the Study Plan', 'Maintain a topic-wise roadmap for the student and subject. Organise topics and update each as Not started, In progress or Done. Revisit the plan as learning progresses.'),
-        ('Prepare the lesson', 'Use Research → Lesson Prep where available to prepare the chapter flow, explanations, examples, common mistakes and practice questions. Check generated material against the prescribed textbook and the Study Plan.'),
-        ('Teach and record the class', 'Deliver the lesson against the planned topic. Record attendance promptly in Give Attendance and add useful, factual remarks where appropriate.'),
-        ('Assign and review practice', 'Give relevant homework or practice. Review submissions, enter marks and feedback, and use the results to identify what needs reinforcement.'),
-        ('Review progress and plan the next step', 'Return to Student 360°, attendance history and the Study Plan. Update topic progress, adjust upcoming lessons, communicate important updates through approved channels and flag low balances or renewal needs early.'),
-    ]) + note('The LIB teaching cycle', 'Understand → Plan → Prepare → Teach → Review → Improve. This is a continuous cycle, not a one-time checklist. Student 360° is the central workspace; the other tabs support each stage.', 'tip') + note('First-login walkthrough', 'The guided introduction appears once per teacher account. Continue later saves your place for the next login. After completion, it does not appear automatically again; this guide and Help & Search remain available whenever you need a refresher.', 'tip'), new=True)
+    g.add('methodology', 'Start here', 'LIB Teaching Methodology and the student lifecycle', 'Open Student 360° → LIB Methodology (the first tab) for the teaching principles, then use Student Lifecycle for the operational workflow.', steps([
+        ('Understand the learner', 'In Student 360° → Overview, review the learner’s grade, board, current level, strengths, learning gaps, goals, subjects, class balance, attendance, homework and progress.'),
+        ('Plan the learning journey', 'Maintain a topic-wise Study Plan with clear objectives, sequence and milestones. Update each topic as Not started, In progress or Done.'),
+        ('Prepare before every class', 'Use Research → Lesson Prep where available to prepare the chapter flow, explanations, examples, common mistakes and practice questions. Check generated material against the prescribed textbook and the Study Plan.'),
+        ('Deliver an effective class', 'Recap previous learning, explain and demonstrate the concept, encourage participation and check understanding through questions. Record attendance promptly in Give Attendance.'),
+        ('Practise and reinforce', 'Assign relevant homework or practice. Review submissions, give specific marks and constructive feedback, and identify what needs reinforcement.'),
+        ('Evaluate and improve', 'Review learning outcomes, identify gaps, update the Study Plan and record important observations. Use Student 360° to plan the next step and flag low balances or renewal needs early.'),
+    ]) + h3('The ten-stage Student Lifecycle') + table(['Stage', 'Expected teacher action'], [
+        ['1. Student Assigned', 'Confirm the student is assigned to your teaching subjects.'],
+        ['2. Student 360° – Review', 'Review profile, subjects, subscription, balance and history.'],
+        ['3. Class Planning & Scheduling', 'Check weekly frequency and the actual class schedule.'],
+        ['4. Study Plan', 'Create or maintain the topic-wise learning roadmap.'],
+        ['5. Lesson Planning & Teaching', 'Prepare the next lesson and teach to a clear learning outcome.'],
+        ['6. Attendance & Class Records', 'Record attendance accurately in the existing Give Attendance workflow.'],
+        ['7. Homework & Assessments', 'Assign practice, review submissions and provide feedback.'],
+        ['8. Progress Review', 'Review outcomes and identify learning gaps.'],
+        ['9. Notes & Follow-ups', 'Record observations and parent follow-ups in the existing notes workflow.'],
+        ['10. Ongoing Student Management', 'Review class balance, renewals and student history.'],
+    ]) + note('The LIB teaching cycle', 'Understand → Plan → Teach → Practise → Evaluate → Improve. A class is successful when the student understands the concept and can demonstrate that understanding independently. The Student Lifecycle tab shows each stage’s status and an Open action for its existing workflow.', 'tip') + note('First-login walkthrough', 'The guided introduction appears once per teacher account. Continue later saves your place for the next login. After completion, it does not appear automatically again; this guide and Help & Search remain available whenever you need a refresher.', 'tip'), new=True)
 
     g.add('dashboard', 'Overview', 'Dashboard', 'Everything you need at the start of the day.', g3(
         '<div class="stat"><div class="big">Given</div><div class="s">Classes given today</div></div>',
