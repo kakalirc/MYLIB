@@ -4895,6 +4895,10 @@ function appConnectionStatusHtml() {
   const note = appRealtimeStatus === 'live' ? 'Automatic updates are working.' : 'Automatic updates are temporarily unavailable. Check your connection. You can still use Sync now.';
   return `<span class="lib-connection-status" title="${note}" style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:${color};white-space:nowrap"><span aria-hidden="true">●</span>${label}</span>`;
 }
+function appRealtimeNoticeHtml() {
+  if (appRealtimeStatus === 'live') return '';
+  return `<div role="status" class="card lib-realtime-notice" style="margin:8px 12px;padding:9px 12px;border-left:4px solid var(--brick);font-size:13px"><b>${appRealtimeStatus === 'offline' ? 'Offline' : 'Reconnecting'}:</b> Automatic updates are temporarily unavailable. Check your internet connection. You can still use <b>Sync now</b> to update manually.</div>`;
+}
 function appSyncMenuHtml() {
   return `<details class="lib-sync-menu" style="position:relative;display:inline-block"><summary style="list-style:none;cursor:pointer;padding:6px 9px;border:1px solid var(--line);border-radius:8px;font-size:13px;white-space:nowrap">⋯ <span style="margin-left:4px">Menu</span></summary><div style="position:absolute;right:0;top:calc(100% + 6px);z-index:1200;min-width:190px;padding:10px;background:var(--paper);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0002"><div style="padding:4px 6px 9px">${appConnectionStatusHtml()}</div><button type="button" class="btn-small" style="width:100%;text-align:left" ${isRefreshing?'disabled':''} onclick="this.closest('details').open=false;refreshAllData()">↻ Sync now${isRefreshing?'…':''}</button><div style="padding:8px 6px 2px;font-size:11px;color:var(--muted)">${appRealtimeStatus==='live'?'Automatic updates active':'Automatic updates temporarily unavailable'}</div></div></details>`;
 }
@@ -25019,6 +25023,7 @@ function renderPortalShell(bodyHtml) {
       <button class="btn-logout btn-small tb-phone-more" onclick="logout()">Log out</button>
     </div>
     ${currentRole==='Student' || currentRole==='Parent' || currentRole==='Teacher' ? '' : `<div class="tagline">Your classes for the selected month.</div>`}
+    ${appRealtimeNoticeHtml()}
     ${pwIsDefault ? `<div class="card" style="border-color:var(--brick)"><b>Please change your password.</b> It is still the same as your login ID, so anyone who knows your login ID could log in. <button class="btn-small btn-primary" onclick="${currentRole==='Student' ? 'openStudentSettings()' : currentRole==='Parent' ? 'openParentAccount()' : currentRole==='Teacher' ? 'openTeacherPasswordBox()' : "document.getElementById('curPass').scrollIntoView({behavior:'smooth',block:'center'});document.getElementById('curPass').focus()"}">Change it now</button></div>` : ''}
     ${currentRole === 'Student' || currentRole === 'Parent' ? '' : aiHowAmIDoingHtml(currentLinkedId)}
     ${chatPanelOpen ? renderChat() : bodyHtml}
@@ -31131,6 +31136,7 @@ function render() {
       <button class="btn-logout btn-small" onclick="logout()">Log out</button>
     </div>
     <div class="tagline">Subscriptions, per-class logging, teacher payroll, and Excel export.</div>
+    ${appRealtimeNoticeHtml()}
     ${mobileTabBarHtml}
     <div class="admin-layout ${isDesktopSidebarCollapsed('admin') ? 'is-sidebar-collapsed' : ''}">
       ${sidebarHtml}
