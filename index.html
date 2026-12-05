@@ -3090,7 +3090,7 @@ function setTeacherPortalTab(t) {
   window.libHelpKeepOpen = false;
   // Legacy bookmarks and in-app links remain valid, but open the consolidated workspace.
   if (t === 'myfrequency') { t = 'schedule'; teacherScheduleTab = 'overview'; }
-  else if (t === 'frequency') { t = 'schedule'; teacherScheduleTab = 'weekly'; teacherFrequencyManagementOpen = true; }
+  else if (t === 'frequency') { t = 'schedule'; teacherScheduleTab = 'weekly'; }
   teacherPortalTab = t;
   if (t === 'dashboard' || t === 'pendingactions') { loadClassFrequencyRows().then(() => render()); loadTeacherPendingExtras(true); }
   if (t === 'schedule') {
@@ -16368,7 +16368,7 @@ function startFrequencyEditor(studentId, subjectId) {
   frequencyConfirmPending = false;
   frequencyNewPickerOpen = false;
   frequencyMsg = '';
-  if (currentRole === 'Teacher') { teacherPortalTab = 'schedule'; teacherScheduleTab = 'weekly'; teacherFrequencyManagementOpen = true; }
+  if (currentRole === 'Teacher') { teacherPortalTab = 'schedule'; teacherScheduleTab = 'weekly'; }
   render();
 }
 function closeFrequencyEditor() {
@@ -16565,54 +16565,6 @@ function startNewFrequencyAdmin() {
   frequencyEditStudentId=''; frequencyEditSubjectId=''; frequencyEditorOpen=false; frequencySuggestionContext=null; frequencyMsg='';
   frequencyStudentId=''; frequencySubjectId=''; frequencyNewStudentSearch=''; frequencyNewPickerOpen=true;
   render();
-}
-function renderClassFrequencyTeacher(teacher) {
-  frequencyFilterTeacherId = '';
-  const pairs = frequencyEligiblePairs(teacher.id).map(p=>({...p,saved:frequencyRowFor(p.student.id,p.subject.id)}));
-  const filtered = pairs.filter(p=>{
-    if(frequencyFilterStudentId && p.student.id!==frequencyFilterStudentId) return false;
-    if(frequencyFilterSubjectId && p.subject.id!==frequencyFilterSubjectId) return false;
-    if(frequencyFilterStatus==='configured'&&!p.saved) return false;
-    if(frequencyFilterStatus==='missing'&&p.saved) return false;
-    if(frequencyFilterDay&&(!p.saved||(Number(p.saved[frequencyFilterDay])||0)<1)) return false;
-    const total=p.saved?frequencyCountTotal(p.saved):0;
-    if(frequencyFilterMinWeeklyValue()!==null&&total<frequencyFilterMinWeeklyValue())return false;
-    if(frequencyFilterMaxWeeklyValue()!==null&&total>frequencyFilterMaxWeeklyValue())return false;
-    return true;
-  });
-  return `
-    <div class="card">
-      <h2>Class Frequency Setup ${helpBtn('class-frequency-teacher')}</h2>
-      <div class="hint">Only students and subjects assigned to you are shown. Each class is 60 minutes. Weekly frequency settings do not change scheduled classes.</div>
-      <div class="row-form">
-        <select aria-label="Filter by student" onchange="setFrequencyFilter('student',this.value)"><option value="">All my students</option>${byName([...new Map(pairs.map(p=>[p.student.id,p.student])).values()]).map(st=>`<option value="${st.id}" ${frequencyFilterStudentId===st.id?'selected':''}>${esc(studentLabel(st))}</option>`).join('')}</select>
-        <select onchange="setFrequencyFilter('subject',this.value)"><option value="">All my subjects</option>${byName([...new Map(pairs.map(p=>[p.subject.id,p.subject])).values()]).map(s=>`<option value="${s.id}" ${frequencyFilterSubjectId===s.id?'selected':''}>${esc(s.name)}</option>`).join('')}</select>
-        <select onchange="setFrequencyFilter('status',this.value)"><option value="all" ${frequencyFilterStatus==='all'?'selected':''}>All statuses</option><option value="configured" ${frequencyFilterStatus==='configured'?'selected':''}>Configured</option><option value="missing" ${frequencyFilterStatus==='missing'?'selected':''}>Not configured</option></select>
-        <select onchange="setFrequencyFilter('day',this.value)"><option value="">Any weekday</option>${FREQUENCY_DAYS.map(([key,label])=>`<option value="${key}" ${frequencyFilterDay===key?'selected':''}>${label}</option>`).join('')}</select>
-      </div>
-      <div class="row-form">
-        <label>Min classes/week <input type="number" min="0" step="1" value="${escAttr(frequencyMinWeekly)}" style="width:110px" oninput="frequencyMinWeekly=this.value;render()"></label>
-        <label>Max classes/week <input type="number" min="0" step="1" value="${escAttr(frequencyMaxWeekly)}" style="width:110px" placeholder="No limit" oninput="frequencyMaxWeekly=this.value;render()"></label>
-        <button class="btn-primary" onclick="frequencyFiltersApplied=true;render()">Apply Filters</button>
-        <button class="btn-small" onclick="resetFrequencyFilters()">Reset filters</button>
-        <button class="btn-small" onclick="loadClassFrequencyRows().then(()=>render())">↻ Refresh</button>
-      </div>
-      ${frequencyLoading ? '<div class="empty">Loading frequency records…</div>' : ''}
-      ${frequencyLoadError ? `<div class="hint" style="color:var(--brick)">Could not load Class Frequency: ${esc(frequencyLoadError)}. Check the table name, columns and RLS policies.</div>` : ''}
-      ${frequencyMsg ? `<div class="hint" style="color:${frequencyMsg.startsWith('Could not')?'var(--brick)':'var(--forest)'}">${esc(frequencyMsg)}</div>` : ''}
-      <div class="table-scroll"><table>
-        <tr><th>Student</th><th>Subject</th><th>Weekly pattern</th><th>Total/week</th><th>Status</th><th>Action</th></tr>
-        ${frequencyFiltersApplied ? filtered.map(p=>{
-          const total=p.saved?frequencyCountTotal(p.saved):0;
-          const isOpen=frequencyEditorOpen && frequencyEditStudentId===p.student.id && frequencyEditSubjectId===p.subject.id;
-          const pattern=p.saved?FREQUENCY_DAYS.filter(([key])=>Number(p.saved[key])>0).map(([key,label])=>`${label.slice(0,3)} ${p.saved[key]}`).join(', '):'';
-          return `<tr><td>${studentMaintenanceLink(p.student.id)}</td><td>${esc(p.subject.name)}</td><td>${p.saved?esc(pattern||'0 classes'):'—'}</td><td>${p.saved?total:'—'}</td><td><span class="tag ${p.saved?'':'absent'}">${p.saved?'Configured':'Not configured'}</span></td><td><button class="btn-small ${p.saved?'':'btn-primary'}" onclick="startFrequencyEditor('${p.student.id}','${p.subject.id}')">${p.saved?'Edit':'Set up'}</button></td></tr>${isOpen?`<tr><td colspan="6">${renderFrequencyEditor(teacher.id)}</td></tr>`:''}`;
-        }).join('') : ''}
-        ${frequencyFiltersApplied && !filtered.length?'<tr><td colspan="6"><div class="empty">No assigned student–subject pairs match these filters.</div></td></tr>':''}
-        ${!frequencyFiltersApplied?'<tr><td colspan="6"><div class="empty">Set filters above and click Apply Filters to view your assigned student–subject records.</div></td></tr>':''}
-      </table></div>
-    </div>
-    `;
 }
 function renderSetup() {
 
@@ -21807,7 +21759,6 @@ function renderParentPortal() {
 // ---------- Class Scheduler (Teacher) ----------
 let teacherScheduleViewMode = 'day'; // 'day' | 'month'
 let teacherScheduleTab = 'timetable'; // 'timetable' | 'weekly' | 'overview' | 'extra'
-let teacherFrequencyManagementOpen = false;
 let teacherScheduleFilterStudent = ''; // '' = All
 let teacherScheduleFilterSubject = ''; // '' = All
 let teacherScheduleDate = todayStr;
@@ -22349,12 +22300,9 @@ async function submitWeeklyPattern(teacherId) {
 }
 function setTeacherScheduleSection(section) {
   const allowed = ['timetable','weekly','overview','extra'];
-  if (section === 'frequency') { section = 'weekly'; teacherFrequencyManagementOpen = true; }
+  // Legacy in-workspace frequency links now open the single Weekly Setup workflow.
+  if (section === 'frequency') section = 'weekly';
   teacherScheduleTab = allowed.includes(section) ? section : 'timetable';
-  if (teacherScheduleTab === 'weekly' && teacherFrequencyManagementOpen) {
-    frequencyMsg = '';
-    loadClassFrequencyRows().then(() => { if (teacherPortalTab === 'schedule' && teacherScheduleTab === 'weekly' && teacherFrequencyManagementOpen) render(); });
-  }
   if (teacherScheduleTab === 'overview') {
     teacherMyFrequencyLoading = true; teacherMyFrequencyError = '';
     Promise.all([loadClassFrequencyRows(), loadScheduledClasses()]).then(() => {
@@ -22535,7 +22483,7 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
     ${teacherScheduleTab==='timetable' ? scheduleListHtml + existingFutureClassesHtml + generatedClassesHtml
       : teacherScheduleTab==='extra' ? extraClassHtml
       : teacherScheduleTab==='overview' ? renderTeacherMyStudentsClassFrequency(teacher)
-      : weeklyPatternHtml + `<div class="card" id="frequencyManagementSection"><h2>Manage all student frequencies</h2><div class="hint">Use this when you need to review or edit saved weekly frequency records across your assigned students and subjects. The individual Weekly Setup above remains the place to set frequency and class timings together.</div><button type="button" class="btn-small ${teacherFrequencyManagementOpen?'btn-primary':''}" onclick="teacherFrequencyManagementOpen=!teacherFrequencyManagementOpen; if(teacherFrequencyManagementOpen){frequencyMsg='';loadClassFrequencyRows().then(()=>render());}else{frequencyEditorOpen=false;render();}">${teacherFrequencyManagementOpen?'Hide frequency management':'Open frequency management'}</button></div>${teacherFrequencyManagementOpen ? renderClassFrequencyTeacher(teacher) : ''}`}
+      : weeklyPatternHtml
   `;
   return `
     ${isAdminCaller ? weeklyPatternHtml + existingFutureClassesHtml + generatedClassesHtml + extraClassHtml + scheduleListHtml : teacherTabsHtml}
@@ -22822,28 +22770,8 @@ function renderTeacherSetup() {
   `;
 }
 function openScheduleSetupFrequency(studentId, subjectId) {
-  frequencySearch = '';
-  frequencyFilterSubjectId = subjectId;
-  frequencyFilterStatus = 'all';
-  frequencyFilterDay = '';
-  frequencyFiltersApplied = true;
-  frequencyEditStudentId = studentId;
-  frequencyEditSubjectId = subjectId;
-  frequencyDraft = Object.fromEntries(FREQUENCY_DAYS.map(([key]) => [key, (frequencyRowFor(studentId, subjectId) ? Math.max(0, Number(frequencyRowFor(studentId, subjectId)[key]) || 0) : 0)]));
-  frequencyEditorOpen = true;
-  frequencyConfirmPending = false;
-  frequencyNewPickerOpen = false;
-  frequencyMsg = '';
-  teacherPortalTab = 'schedule';
-  teacherScheduleTab = 'weekly';
-  teacherFrequencyManagementOpen = true;
-  teacherMobileTabMenuOpen = false;
-  loadClassFrequencyRows().then(function(){
-    var saved = frequencyRowFor(studentId, subjectId);
-    frequencyDraft = Object.fromEntries(FREQUENCY_DAYS.map(([key]) => [key, saved ? Math.max(0, Number(saved[key]) || 0) : 0]));
-    render();
-  });
-  render();
+  // Backward-compatible Student 360 link: use the consolidated frequency + timing setup.
+  return openScheduleSetupSchedule(studentId, subjectId, 'all');
 }
 async function openScheduleSetupSchedule(studentId, subjectId, classType) {
   weeklyPatternMsg = 'Loading student schedule details…';
@@ -24579,7 +24507,8 @@ function teacherPortalBodyHtml(teacher) {
     return renderTeacherSchedule(teacher, false);
   }
   if (teacherPortalTab === 'frequency') {
-    return renderClassFrequencyTeacher(teacher);
+    teacherPortalTab = 'schedule'; teacherScheduleTab = 'weekly';
+    return renderTeacherSchedule(teacher, false);
   }
   if (teacherPortalTab === 'students') {
     return renderTeacherStudents(teacher);
