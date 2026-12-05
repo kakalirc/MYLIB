@@ -20955,11 +20955,12 @@ function renderTeacherStudentWorkspace(teacher) {
   const nextClass = upcoming[0] || null;
   const allSessions = data.sessions.filter(s => s.teacherId === teacher.id && s.studentId === student.id && (!subject || s.subjectId === subject.id)).sort((a,b) => b.date.localeCompare(a.date));
   const sessions = allSessions.slice(0,5);
+  const readyForNextClass = nextClass ? readyLessonPlans.some(p=>p.scheduled_class_id===nextClass.id) : readyLessonPlans.length>0;
   const lifecycleRows = [
     ['Student assigned', true, 'Assigned'],
     ['Class schedule', !!(frequencyRow || upcoming.length), (frequencyRow || upcoming.length) ? 'Configured' : 'Needs setup'],
     ['Study Plan', !!plan && plan.approvalStatus === 'approved', !plan ? 'Missing' : plan.approvalStatus === 'approved' ? 'Approved' : 'Needs approval'],
-    ['Lesson Plan', readyLessonPlans.length > 0, readyLessonPlans.length ? readyLessonPlans.length + ' Ready' : 'Needs preparation'],
+    ['Lesson Plan', readyForNextClass, nextClass ? (readyForNextClass ? 'Ready for next class' : 'Prepare for next class') : (readyLessonPlans.length ? readyLessonPlans.length + ' Ready' : 'Needs preparation')],
     ['Teaching & attendance', allSessions.length > 0, allSessions.length ? 'Records available' : 'No records yet'],
     ['Homework', myHw.length > 0, myHw.length ? myHw.length + ' assigned' : 'Not assigned']
   ];
@@ -30002,20 +30003,22 @@ function renderStudentLifecycleAdmin() {
         const plan=(data.studyPlans||[]).find(p=>p.teacherId===t.id&&p.studentId===st.id&&p.subjectId===su.id);
         const lessons=(data.lessonPlans||[]).filter(p=>p.teacher_id===t.id&&p.student_id===st.id&&p.subject_id===su.id);
         const ready=lessons.filter(p=>p.status==='ready').length;
+        const upcoming=(scheduledClasses||[]).filter(sc=>sc.teacherId===t.id&&sc.studentId===st.id&&sc.subjectId===su.id&&sc.date>=todayStr&&sc.status!=='Cancelled');
+        const uncovered=upcoming.filter(sc=>!lessons.some(lp=>lp.status==='ready'&&lp.scheduled_class_id===sc.id)).length;
         const exceptions=(data.lifecycleExceptions||[]).filter(x=>x.teacher_id===t.id&&x.student_id===st.id&&x.subject_id===su.id&&x.status==='pending').length;
-        rows.push({teacher:t,student:st,subject:su,plan,lessons,ready,exceptions});
+        rows.push({teacher:t,student:st,subject:su,plan,lessons,ready,exceptions,upcomingCount:upcoming.length,uncovered});
       });
     });
   });
   const missing=rows.filter(r=>!r.plan||(r.plan.items||[]).length===0).length;
   const unapproved=rows.filter(r=>r.plan&&(r.plan.items||[]).length>0&&r.plan.approvalStatus!=='approved').length;
-  const noReady=rows.filter(r=>r.plan&&r.plan.approvalStatus==='approved'&&r.ready===0).length;
+  const noReady=rows.filter(r=>r.uncovered>0).length;
   const pendingExceptions=(data.lifecycleExceptions||[]).filter(x=>x.status==='pending').length;
   const options='<option value="">All teachers</option>'+teachers.map(t=>'<option value="'+t.id+'" '+(lifecycleAdminTeacherFilter===t.id?'selected':'')+'>'+esc(t.name)+'</option>').join('');
   const body=rows.map(r=>{
     const pStatus=!r.plan||(r.plan.items||[]).length===0?'Missing':r.plan.approvalStatus==='approved'?'Approved':'Draft / approval pending';
-    const lStatus=r.ready+' Ready · '+r.lessons.length+' total';
-    const attention=(!r.plan||(r.plan.items||[]).length===0||r.plan.approvalStatus!=='approved'||r.ready===0||r.exceptions>0);
+    const lStatus=r.upcomingCount ? (r.upcomingCount-r.uncovered)+'/'+r.upcomingCount+' upcoming classes ready' : r.ready+' Ready · no upcoming class';
+    const attention=(!r.plan||(r.plan.items||[]).length===0||r.plan.approvalStatus!=='approved'||r.uncovered>0||r.exceptions>0);
     return '<tr><td>'+esc(r.teacher.name)+'</td><td>'+esc(studentLabel(r.student))+'</td><td>'+esc(r.subject.name)+'</td><td><span class="tag">'+pStatus+'</span></td><td>'+esc(lStatus)+'</td><td>'+(r.exceptions?'<span class="tag">'+r.exceptions+' pending</span>':'—')+'</td><td>'+(attention?'<span class="tag" style="color:var(--gold)">Needs attention</span>':'<span class="tag" style="color:var(--forest)">On track</span>')+'</td></tr>';
   }).join('');
   return '<div class="card"><h2>Student Lifecycle Compliance</h2><div class="hint" style="margin-bottom:12px">Read-only oversight of the academic workflow by teacher and student–subject. This measures process completion, not teaching quality.</div><div class="grid-4"><div class="stat-card"><b>'+rows.length+'</b><span>Active student-subjects</span></div><div class="stat-card"><b>'+missing+'</b><span>Study Plans missing</span></div><div class="stat-card"><b>'+unapproved+'</b><span>Study Plans awaiting approval</span></div><div class="stat-card"><b>'+noReady+'</b><span>No Ready Lesson Plan</span></div></div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:14px 0"><select onchange="lifecycleAdminTeacherFilter=this.value;render()" style="max-width:260px">'+options+'</select><button class="btn-small" onclick="setTab(\\'lifecycleexceptions\\')">Exception requests · '+pendingExceptions+'</button></div><div class="table-scroll"><table><thead><tr><th>Teacher</th><th>Student</th><th>Subject</th><th>Study Plan</th><th>Lesson Plans</th><th>Exceptions</th><th>Attention</th></tr></thead><tbody>'+(body||'<tr><td colspan="7">No active student-subject assignments.</td></tr>')+'</tbody></table></div></div>';
