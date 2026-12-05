@@ -20846,6 +20846,11 @@ function teacherNewSubsHtml(teacher) {
       </table></div>` : `<div class="hint">No new subscriptions in your subjects in the last ${NEW_SUBS_DAYS} days.</div>`}
     </div>`;
 }
+let teacherWorkspaceInnerTab = 'overview';
+function setTeacherWorkspaceInnerTab(tab) {
+  teacherWorkspaceInnerTab = tab === 'lifecycle' ? 'lifecycle' : 'overview';
+  render();
+}
 let teacherWorkspaceHistoryRange = '3m';
 let teacherWorkspaceHistoryFrom = '';
 let teacherWorkspaceHistoryTo = '';
@@ -20909,15 +20914,18 @@ function renderTeacherStudentWorkspace(teacher) {
   const prepSince = pendingDateOffset(-PENDING_PREP_DAYS);
   const recentBriefs = savedBriefs.filter(n => String(n.created_at || '').slice(0, 10) >= prepSince);
   const lifecycleRows = [
-    ['Student assigned', 'done', 'Assigned'],
-    ['Weekly schedule', frequencyRow ? 'done' : 'pending', frequencyRow ? frequencyCountTotal(frequencyRow) + ' classes/week' : 'Needs setup'],
-    ['Study Plan', planItems.length ? 'done' : 'pending', !planItems.length ? 'Missing' : planProgress + '% complete'],
-    ['Lesson Prep', !lessonPrepEnabled ? 'na' : recentBriefs.length ? 'done' : nextClass ? 'pending' : 'na',
-      !lessonPrepEnabled ? 'Not enabled for this teacher' : recentBriefs.length ? recentBriefs.length + ' saved recently' : nextClass ? 'Needs preparation' : 'No upcoming class'],
-    ['Teaching & attendance', allSessions.length ? 'done' : 'pending', allSessions.length ? allSessions.length + ' attendance records' : 'No records yet'],
-    ['Homework & feedback', myHw.length ? 'done' : 'pending', !myHw.length ? 'Not assigned' : myHw.length + ' assigned · ' + awaitingReview + ' awaiting review']
+    ['Student Assigned', 'done', 'Student is assigned to this teacher', "setTeacherPortalTab('students')"],
+    ['Student 360° – Review', 'review', 'Review profile, subjects, subscription, balance and history', "setTeacherWorkspaceInnerTab('overview')"],
+    ['Class Planning & Scheduling', frequencyRow ? 'done' : 'pending', frequencyRow ? frequencyCountTotal(frequencyRow) + ' classes/week configured' : 'Weekly frequency not configured', "teacherWorkspaceGo('schedule')"],
+    ['Study Plan', planItems.length ? 'done' : 'pending', !planItems.length ? 'Study Plan required' : planProgress + '% topics complete', "teacherWorkspaceGo('studyplans')"],
+    ['Lesson Planning & Teaching', !lessonPrepEnabled ? 'na' : recentBriefs.length ? 'done' : nextClass ? 'pending' : 'na', !lessonPrepEnabled ? 'AI Lesson Prep unavailable' : recentBriefs.length ? recentBriefs.length + ' recent preparation brief(s)' : nextClass ? 'Prepare for the next class' : 'No upcoming class', "teacherWorkspaceGo('research')"],
+    ['Attendance & Class Records', allSessions.length ? 'done' : 'pending', allSessions.length ? allSessions.length + ' recorded class entries' : 'No attendance records yet', "teacherWorkspaceGo('attendance')"],
+    ['Homework & Assessments', awaitingReview || overdueHw ? 'pending' : myHw.length ? 'done' : 'na', myHw.length ? myHw.length + ' assigned · ' + awaitingReview + ' awaiting review · ' + overdueHw + ' overdue' : 'No homework assigned yet', "teacherWorkspaceGo('homework', 'review')"],
+    ['Progress Review', 'review', 'Review learning progress and identify gaps', "teacherWorkspaceGo('studyplans')"],
+    ['Notes & Follow-ups', 'review', 'Record observations and parent follow-ups in the existing notes workflow', "teacherWorkspaceGo('studentnotes')"],
+    ['Ongoing Student Management', 'done', 'Review class balance, renewals and student history', "setTeacherPortalTab('students')"]
   ];
-  const lifecycleHtml = `<div class="card"><h3 style="margin:0 0 8px">Student Lifecycle</h3><div class="hint" style="margin-bottom:10px">Follow the student’s learning cycle from schedule and Study Plan through Lesson Prep, teaching, attendance and homework.</div>${lifecycleRows.map(([label,state,status])=>`<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)"><span style="width:16px;text-align:center;color:${state==='done'?'var(--forest)':state==='na'?'var(--muted)':'var(--gold)'}">${state==='done'?'✓':state==='na'?'—':'○'}</span><span style="flex:1;font-size:13px">${label}</span><span class="tag">${status}</span></div>`).join('')}<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn-small" onclick="teacherWorkspaceGo('studyplans')">Study Plan</button>${lessonPrepEnabled ? `<button class="btn-small" onclick="teacherWorkspaceGo('research')">AI Lesson Prep</button>` : ''}<button class="btn-small" onclick="openScheduleSetupSchedule('${student.id}','${subject ? subject.id : ''}','all')">Schedule</button><button class="btn-small" onclick="teacherWorkspaceGo('attendance')">Attendance</button><button class="btn-small" onclick="teacherWorkspaceGo('homework',${awaitingReview ? "'review'" : "'assign'"})">${awaitingReview ? 'Review Homework' : 'Assign Homework'}</button></div></div>`;
+  const lifecycleHtml = `<div class="card"><h3 style="margin:0 0 8px">Student Lifecycle – Teacher Workflow</h3><div class="hint" style="margin-bottom:12px">Follow the agreed ten-stage workflow. Statuses are derived from available records; stages marked Review are teacher checkpoints, not automatically completed actions.</div>${lifecycleRows.map(([label,state,status,action],i)=>`<div style="display:flex;align-items:center;gap:9px;padding:10px 0;border-top:1px solid var(--line)"><span style="width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:var(--soft);font-size:12px;font-weight:700">${i+1}</span><div style="flex:1;min-width:0"><b style="font-size:13px">${label}</b><div class="hint" style="font-size:12px;margin-top:2px">${status}</div></div><span class="tag">${state==='done'?'Completed':state==='pending'?'Action required':state==='na'?'Not applicable':'Review'}</span><button class="btn-small" onclick="${action}">Open</button></div>`).join('')}</div>`;
   const historySessions = window.libTeacherWorkspaceUtils.filterAttendanceSessions(
     allSessions, teacherWorkspaceHistoryRange, teacherWorkspaceHistoryFrom, teacherWorkspaceHistoryTo
   );
@@ -20959,9 +20967,10 @@ function renderTeacherStudentWorkspace(teacher) {
         ${student.mobileNumber?'<b>Contact:</b> '+esc(student.mobileNumber):''}
       </div>
       ${remainingHtml ? `<div style="margin-top:8px"><b style="font-size:12px">Class balance</b><div>${remainingHtml}</div></div>` : ''}
+      <div class="tabs" role="tablist" aria-label="Student 360 sections" style="margin-top:16px"><div class="tab ${teacherWorkspaceInnerTab==='overview'?'active':''}" role="tab" aria-selected="${teacherWorkspaceInnerTab==='overview'}" onclick="setTeacherWorkspaceInnerTab('overview')">Overview</div><div class="tab ${teacherWorkspaceInnerTab==='lifecycle'?'active':''}" role="tab" aria-selected="${teacherWorkspaceInnerTab==='lifecycle'}" onclick="setTeacherWorkspaceInnerTab('lifecycle')">Student Lifecycle</div></div>
       ${subject ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><b style="font-size:12px">Weekly class frequency · ${frequencyLoadError ? 'Unavailable' : frequencyRow ? frequencyCountTotal(frequencyRow) + ' classes/week' : 'Not configured'}</b><div class="hint" style="margin-top:4px">${frequencyLoadError ? esc(frequencyLoadError) : frequencyHtml ? esc(frequencyHtml) : 'No weekly frequency is saved for this student and subject.'}</div><button class="btn-small btn-primary" style="margin-top:6px" onclick="openScheduleSetupSchedule('${student.id}','${subject.id}','all')">Set up frequency &amp; timings</button></div>` : ''}
     </div>
-    ${subject ? `
+    ${teacherWorkspaceInnerTab === 'lifecycle' ? lifecycleHtml : (subject ? `
     ${actionCard}
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:12px">
       <div class="card" style="margin:0"><div class="hint">Study Plan</div><div style="font-size:24px;font-weight:700">${planItems.length?planProgress+'%':'—'}</div><div class="hint">${planDone}/${planItems.length} topics complete</div></div>
@@ -20973,8 +20982,7 @@ function renderTeacherStudentWorkspace(teacher) {
       <h3 style="margin:0 0 6px">📚 Study Plan</h3>${progress}${topicHtml}
       <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn-small btn-primary" onclick="teacherWorkspaceGo('studyplans')">Open / Update Study Plan</button><button class="btn-small" onclick="teacherWorkspaceGo('research')">✨ AI Lesson Prep</button></div>
     </div>
-    ${lifecycleHtml}
-    <div class="card">
+        <div class="card">
       <h3 style="margin:0 0 6px">✍️ Homework</h3>${hwSummary}
       ${myHw.length ? `<div style="margin-top:8px;font-size:13px">${prioritizedHw.slice(0,4).map(h=>`<div style="padding:7px 0;border-top:1px solid var(--line)"><b>${esc(h.title||'Homework')}</b> · <span style="color:${h.status==='submitted'?'var(--gold)':hwIsLate(h)?'var(--brick)':'var(--muted)'}">${esc(h.status||'')}</span> ${h.dueDate?'· Due '+esc(dayDate(h.dueDate)):''} ${h.status==='submitted'?'<span class="tag">Review</span>':hwIsLate(h)?'<span class="tag">Overdue</span>':''}</div>`).join('')}</div>` : '<div class="hint" style="margin-top:8px">No homework for this student in this subject yet.</div>'}
       <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn-small btn-primary" onclick="teacherWorkspaceGo('homework','assign')">Assign Homework</button><button class="btn-small" onclick="teacherWorkspaceGo('homework','review')">Review Homework</button></div>
@@ -21016,7 +21024,7 @@ function renderTeacherStudentWorkspace(teacher) {
     <div class="card">
       <h3 style="margin:0 0 6px">📝 Lesson Prep</h3>
       ${teacherResearchAccess && aiMasterEnabled ? `<div class="hint">${savedBriefs.length? savedBriefs.length+' saved brief(s) for this student and subject. '+(recentBriefs.length?'A brief was saved within the last '+PENDING_PREP_DAYS+' days.':'No brief has been saved in the last '+PENDING_PREP_DAYS+' days.'):'Prepare a lesson brief using the student, subject and study-plan topics.'}</div><button class="btn-small btn-primary" style="margin-top:8px" onclick="teacherWorkspaceGo('research')">Open Lesson Prep</button>` : '<div class="hint">Lesson Prep is not enabled for this teacher account.</div>'}
-    </div>` : '<div class="card"><div class="empty">This student has no subject mapped to you. Select another student.</div></div>'}
+    </div>` : '<div class="card"><div class="empty">This student has no subject mapped to you. Select another student.</div></div>')}
   `;
 }
 function teacherWorkspaceGo(tab, action) {
