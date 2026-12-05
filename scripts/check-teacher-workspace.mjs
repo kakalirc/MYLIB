@@ -20,7 +20,7 @@ const requiredFunctions = [
   'renderTeacherAttendance','renderTeacherSchedule','renderClassFrequencyTeacher'
 ];
 const missingFunctions = requiredFunctions.filter(name => !app.includes('function ' + name + '('));
-const requiredHelp = ["key: 'studentworkspace'","key: 'frequency'"];
+const requiredHelp = ["key: 'studentworkspace'","key: 'frequency'","key: 'weekly-setup'"];
 const missingHelp = requiredHelp.filter(value => !help.includes(value));
 const checks = [
   [app.includes('teacherQbAccess'), 'Question Bank access guard'],
@@ -28,7 +28,12 @@ const checks = [
   [app.includes('teacherFrameworkAccess'), 'Appraisal access guard'],
   [app.includes('teacher-workspace-utils.js'), 'Teacher Workspace utility is loaded by the app'],
   [app.includes('window.libTeacherWorkspaceUtils'), 'Student attendance history uses shared tested utilities'],
-  [guide.includes('Student Workspace: the student 360° view'), 'Teacher PDF source section']
+  [app.includes('weeklyPatternSetFrequency'), 'Combined weekday frequency editor'],
+  [app.includes("upsert(payload,{onConflict:'student_id,subject_id'})"), 'Combined setup can create a missing frequency row'],
+  [app.includes('Set up frequency &amp; timings'), 'Student 360 has a direct combined schedule action'],
+  [app.includes("teacherWorkspaceHistoryRange==='month'"), 'Student 360 has a specific-month attendance selector'],
+  [guide.includes('Student Workspace: the student 360° view'), 'Teacher PDF source section'],
+  [guide.includes('Class Frequency and class timings together'), 'Teacher Guide explains the combined scheduling workflow']
 ];
 const fixedNow = new Date(2026, 11, 5);
 const dateRows = [
