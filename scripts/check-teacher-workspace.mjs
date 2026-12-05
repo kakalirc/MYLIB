@@ -41,10 +41,11 @@ const fy = workspaceUtils.filterAttendanceSessions(dateRows, 'fy', '', '', fixed
 const custom = workspaceUtils.filterAttendanceSessions(dateRows, 'custom', '2026-10-01', '2026-12-05', fixedNow);
 const summary = workspaceUtils.summarizeAttendanceSessions(custom);
 const rangeTests = [
-  [lastThree.length === 3, 'Last 3 months includes current month and previous two calendar months'],
+  [lastThree.length === 2, 'Last 3 months includes current month and previous two calendar months, not future records'],
   [lastSix.length === 3, 'Last 6 months includes the matching six-calendar-month window'],
   [fy.length === 3, 'Financial year starts on 1 April'],
   [custom.length === 2, 'Custom date boundaries are inclusive'],
+  [workspaceUtils.filterAttendanceSessions(dateRows, 'all', '', '', fixedNow).length === 3, 'All available history excludes future-dated records'],
   [summary.recordedClassCount === 3 && summary.presentCount === 2 && summary.absentCount === 1 && summary.attendancePct === 67,
     'Attendance summary weights multi-class attendance rows correctly'],
   [workspaceUtils.filterAttendanceSessions(dateRows, 'custom', '2026-12-06', '2026-10-01', fixedNow).length === 0,
