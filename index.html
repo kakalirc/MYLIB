@@ -2579,7 +2579,7 @@ let teacherViewMonth = monthStr;
 let teacherPortalTab = 'dashboard';
 let teacherHomeMoreOpen = true; // Dashboard helpers and student notes are visible by default.
 let teacherDashboardActiveTab = 'myday';
-function setTeacherDashboardTab(tab) { if (!['myday','actions','students','demos','performance','support'].includes(tab)) return; teacherDashboardActiveTab = tab; render(); }
+function setTeacherDashboardTab(tab) { if (!['myday','actions','students','demos','performance','support','notes'].includes(tab)) return; teacherDashboardActiveTab = tab; render(); }
 let teacherFrameworkAccess = null;
 let teacherFrameworkAccessLoading = false;
 async function loadTeacherFrameworkAccess() {
