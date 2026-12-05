@@ -66,7 +66,7 @@ const rangeTests = [
   [fy.length === 4, 'Financial year starts on 1 April'],
   [custom.length === 2, 'Custom date boundaries are inclusive'],
   [october.length === 1 && october[0].date === '2026-10-01', 'Specific-month filter includes the selected calendar month'],
-  [september.length === 1 && september[0].date === '2026-09-04', 'Specific-month filter works for any historical month'],
+  [september.length === 2 && september[0].date === '2026-09-04' && september[1].date === '2026-09-05', 'Specific-month filter includes every record in the selected historical month'],
   [workspaceUtils.filterAttendanceSessions(dateRows, 'month', '2026-12', '', fixedNow).length === 1, 'Current-month filter excludes future-dated records'],
   [workspaceUtils.filterAttendanceSessions(dateRows, 'custom', '2026-10-01', '2026-12-10', fixedNow).length === 2, 'Custom ranges cannot include future-dated sessions'],
   [workspaceUtils.filterAttendanceSessions(dateRows, 'all', '', '', fixedNow).length === 4, 'All available history excludes future-dated records'],
