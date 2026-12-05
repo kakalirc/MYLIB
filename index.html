@@ -3129,7 +3129,7 @@ function setTeacherPortalTab(t) {
     loadHomework().then(() => { if (teacherPortalTab === 'homework' && hwFilterStatus === 'assigned' && hasToReview()) hwFilterStatus = 'submitted'; render(); });
     return;
   }
-  if (t === 'studentworkspace') { Promise.all([loadStudyPlans(), loadHomework(), loadScheduledClasses(), loadClassFrequencyRows()]).then(() => { if (teacherPortalTab === 'studentworkspace') render(); }); }
+  if (t === 'studentworkspace') { Promise.all([loadStudyPlans(), loadHomework(), loadScheduledClasses(), loadClassFrequencyRows(), loadTeacherLessonPlans()]).then(() => { if (teacherPortalTab === 'studentworkspace') render(); }); }
   if (t === 'questionbank' && !teacherQbAccess) { teacherPortalTab = 'dashboard'; render(); return; }
   if (t === 'research' && !teacherResearchAccess) { teacherPortalTab = 'dashboard'; render(); return; }
   if (t === 'starteacher') { if (!starOn) { teacherPortalTab = 'dashboard'; render(); return; } loadTeacherPendingExtras(true); loadStarExtras(); }
@@ -20946,6 +20946,8 @@ function renderTeacherStudentWorkspace(teacher) {
   const planItems = plan && Array.isArray(plan.items) ? plan.items : [];
   const planDone = planItems.filter(i => i.status === 'done').length;
   const planProgress = planItems.length ? Math.round(planDone / planItems.length * 100) : 0;
+  const lessonPlansForStudent = (data.lessonPlans || []).filter(p => p.student_id === student.id && subject && p.subject_id === subject.id);
+  const readyLessonPlans = lessonPlansForStudent.filter(p => p.status === 'ready');
   const myHw = homeworkData.filter(h => h.teacherId === teacher.id && h.studentId === student.id && (!subject || h.subjectId === subject.id));
   const awaitingReview = myHw.filter(h => h.status === 'submitted').length;
   const overdueHw = myHw.filter(h => hwIsLate(h)).length;
@@ -20953,6 +20955,15 @@ function renderTeacherStudentWorkspace(teacher) {
   const nextClass = upcoming[0] || null;
   const allSessions = data.sessions.filter(s => s.teacherId === teacher.id && s.studentId === student.id && (!subject || s.subjectId === subject.id)).sort((a,b) => b.date.localeCompare(a.date));
   const sessions = allSessions.slice(0,5);
+  const lifecycleRows = [
+    ['Student assigned', true, 'Assigned'],
+    ['Class schedule', !!(frequencyRow || upcoming.length), (frequencyRow || upcoming.length) ? 'Configured' : 'Needs setup'],
+    ['Study Plan', !!plan && plan.approvalStatus === 'approved', !plan ? 'Missing' : plan.approvalStatus === 'approved' ? 'Approved' : 'Needs approval'],
+    ['Lesson Plan', readyLessonPlans.length > 0, readyLessonPlans.length ? readyLessonPlans.length + ' Ready' : 'Needs preparation'],
+    ['Teaching & attendance', allSessions.length > 0, allSessions.length ? 'Records available' : 'No records yet'],
+    ['Homework', myHw.length > 0, myHw.length ? myHw.length + ' assigned' : 'Not assigned']
+  ];
+  const lifecycleHtml = `<div class="card"><h3 style="margin:0 0 8px">Student Lifecycle</h3><div class="hint" style="margin-bottom:10px">A quick view of the academic workflow for this student and subject.</div>${lifecycleRows.map(([label,done,status])=>`<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)"><span style="color:${done?'var(--forest)':'var(--gold)'}">${done?'✓':'○'}</span><span style="flex:1;font-size:13px">${label}</span><span class="tag">${status}</span></div>`).join('')}<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn-small" onclick="teacherWorkspaceGo('studyplans')">Study Plan</button><button class="btn-small" onclick="teacherWorkspaceGo('lessonplans')">Lesson Plans</button><button class="btn-small" onclick="teacherWorkspaceGo('attendance')">Attendance</button></div></div>`;
   const historySessions = window.libTeacherWorkspaceUtils.filterAttendanceSessions(
     allSessions, teacherWorkspaceHistoryRange, teacherWorkspaceHistoryFrom, teacherWorkspaceHistoryTo
   );
@@ -21008,6 +21019,7 @@ function renderTeacherStudentWorkspace(teacher) {
       <h3 style="margin:0 0 6px">📚 Study Plan</h3>${progress}${topicHtml}
       <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn-small btn-primary" onclick="teacherWorkspaceGo('studyplans')">Open / Update Study Plan</button><button class="btn-small" onclick="teacherWorkspaceGo('lessonplans')">Create Lesson Plan</button><button class="btn-small" onclick="teacherWorkspaceGo('research')">✨ AI Lesson Prep</button></div>
     </div>
+    ${lifecycleHtml}
     <div class="card">
       <h3 style="margin:0 0 6px">✍️ Homework</h3>${hwSummary}
       ${myHw.length ? `<div style="margin-top:8px;font-size:13px">${prioritizedHw.slice(0,4).map(h=>`<div style="padding:7px 0;border-top:1px solid var(--line)"><b>${esc(h.title||'Homework')}</b> · <span style="color:${h.status==='submitted'?'var(--gold)':hwIsLate(h)?'var(--brick)':'var(--muted)'}">${esc(h.status||'')}</span> ${h.dueDate?'· Due '+esc(dayDate(h.dueDate)):''} ${h.status==='submitted'?'<span class="tag">Review</span>':hwIsLate(h)?'<span class="tag">Overdue</span>':''}</div>`).join('')}</div>` : '<div class="hint" style="margin-top:8px">No homework for this student in this subject yet.</div>'}
