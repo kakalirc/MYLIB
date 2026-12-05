@@ -23995,11 +23995,6 @@ function renderTeacherDashboard(teacher) {
     if (p.prep.length) watch.push(sec('pendPrep', '🧠 Lesson prep not done' + starPill(p.prep.length * 2), p.prep.length, 'Classes today and tomorrow where you have no saved Lesson prep brief for the student in the last ' + PENDING_PREP_DAYS + ' days.',
       table(['Date', 'Time', 'Student', 'Subject', ''], p.prep.map(sc => '<tr>' + td(esc(dayDate(sc.date))) + td(esc(sc.time || '—')) + td(scStudent(sc)) + td(scSubject(sc)) + td('<button class="btn-small" onclick="teacherPendingPrep(\'' + sc.subjectId + '\',\'' + sc.studentId + '\')">Prepare</button>') + '</tr>')), 'var(--line)'));
     if (expiryListHtml) watch.push(expiryListHtml);
-    const tRenewal = renewalRows(teacher.id);
-    if (tRenewal.length) watch.push(sec('pendRenewal', 'Students needing renewal', tRenewal.length, 'Your students whose remaining classes have reached zero, or who have never subscribed to a subject you teach.',
-      table(['Student', 'Subject', 'Type', 'Remaining'], tRenewal.map(r => '<tr>' + td(esc(r.studentName)) + td(esc(r.subjectName)) + td(r.neverSubscribed ? '<span class="hint">Never subscribed</span>' : r.type) + td(r.remaining) + '</tr>')), 'var(--line)'));
-    if (lowBalStudents.length) watch.push(sec('pendLowBal', '⚠️ Low balance', lowBalStudents.length, 'Students running low on classes with you.',
-      table(['Student', 'Subject', 'Classes left'], lowBalStudents.map(b => '<tr>' + td(studentMaintenanceLink(b.student.id)) + td(esc(b.subjectName)) + td('<b style="color:' + (b.remaining <= 2 ? 'var(--brick)' : '#e67e22') + '">' + b.remaining + '</b>') + '</tr>')), 'var(--line)'));
     if (notSeenList.length) watch.push(sec('pendNotSeen', '👀 Students not seen in 10+ days', notSeenList.length, 'Your students whose last class with you was more than 10 days ago.',
       table(['Student', 'Last class', 'Days ago'], notSeenList.map(n => '<tr>' + td(studentMaintenanceLink(n.student.id)) + td(esc(dayDate(n.lastDate))) + td(n.days) + '</tr>'))
       + '<button class="btn-small" style="margin-top:8px" onclick="setTeacherPortalTab(\'students\')">Open My Students</button>', 'var(--line)'));
