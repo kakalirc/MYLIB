@@ -2594,7 +2594,7 @@ let teacherWorkspaceSubjectId = '';
 let studyPlanTeacherStudentId = '';
 let studyPlanTeacherSubjectId = '';
 let studyPlanMsg = '';
-let lessonPlanStudentId = ''; let lessonPlanSubjectId = ''; let lessonPlanTopicId = '';
+let lessonPlanStudentId = ''; let lessonPlanSubjectId = ''; let lessonPlanTopicId = ''; let lessonPlanScheduledClassId = '';
 let lessonPlanEditingId = ''; let lessonPlanDraft = { title:'', objectives:'', steps:'', materials:'', homework:'', assessment:'' };
 let lessonPlanMsg = ''; let lessonPlanSaving = false; let lessonPlanExceptionReason = '';
 let studyPlanSaving = false;
@@ -21105,22 +21105,27 @@ function renderTeacherStudents(teacher) {
 
 async function loadTeacherLessonPlans() {
   if (!sb || currentRole !== 'Teacher' || !currentLinkedId) return;
-  const { data: rows, error } = await sb.from('lesson_plans').select('*').eq('teacher_id', currentLinkedId).order('created_at', {ascending:false});
-  if (!error) data.lessonPlans = rows || [];
-  else lessonPlanMsg = 'Could not load Lesson Plans: ' + error.message;
+  const today=new Date().toISOString().slice(0,10);
+  const [plansResult,classesResult]=await Promise.all([
+    sb.from('lesson_plans').select('*').eq('teacher_id', currentLinkedId).order('created_at', {ascending:false}),
+    sb.from('scheduled_classes').select('*').eq('teacher_id', currentLinkedId).gte('date',today).order('date',{ascending:true}).limit(100)
+  ]);
+  if (!plansResult.error) data.lessonPlans = plansResult.data || [];
+  else lessonPlanMsg = 'Could not load Lesson Plans: ' + plansResult.error.message;
+  if (!classesResult.error) data.lessonPlanClasses = classesResult.data || [];
 }
 function lessonPlanSetStudent(id) {
-  lessonPlanStudentId=id; lessonPlanSubjectId=''; lessonPlanTopicId=''; lessonPlanEditingId='';
+  lessonPlanStudentId=id; lessonPlanSubjectId=''; lessonPlanTopicId=''; lessonPlanScheduledClassId=''; lessonPlanEditingId='';
   lessonPlanDraft={title:'',objectives:'',steps:'',materials:'',homework:'',assessment:''}; lessonPlanMsg=''; render();
 }
 function lessonPlanSetSubject(id) {
-  lessonPlanSubjectId=id; lessonPlanTopicId=''; lessonPlanEditingId='';
+  lessonPlanSubjectId=id; lessonPlanTopicId=''; lessonPlanScheduledClassId=''; lessonPlanEditingId='';
   lessonPlanDraft={title:'',objectives:'',steps:'',materials:'',homework:'',assessment:''}; lessonPlanMsg=''; render();
 }
 function lessonPlanEdit(id) {
   const p=(data.lessonPlans||[]).find(x=>x.id===id); if(!p) return;
   lessonPlanEditingId=id; lessonPlanStudentId=p.student_id; lessonPlanSubjectId=p.subject_id;
-  lessonPlanTopicId=p.study_plan_item_id||'';
+  lessonPlanTopicId=p.study_plan_item_id||''; lessonPlanScheduledClassId=p.scheduled_class_id||'';
   lessonPlanDraft={title:p.title||'',objectives:p.learning_objectives||'',steps:Array.isArray(p.teaching_steps)?p.teaching_steps.join('\n'):'',materials:p.materials||'',homework:p.homework_notes||'',assessment:p.assessment_notes||''};
   lessonPlanMsg=''; render();
 }
@@ -21131,7 +21136,8 @@ async function saveTeacherLessonPlan(makeReady) {
   if(!plan||!item){lessonPlanMsg='The selected topic is no longer in this Study Plan. Refresh and select it again.';render();return;}
   if(!lessonPlanDraft.title.trim()){lessonPlanMsg='Enter a Lesson Plan title.';render();return;}
   lessonPlanSaving=true;lessonPlanMsg='';render();
-  const payload={teacher_id:currentLinkedId,student_id:lessonPlanStudentId,subject_id:lessonPlanSubjectId,study_plan_id:plan.id,study_plan_item_id:String(item.id),topic_snapshot:item.topic,planned_for:null,title:lessonPlanDraft.title.trim(),learning_objectives:lessonPlanDraft.objectives.trim()||null,teaching_steps:lessonPlanDraft.steps.split('\n').map(x=>x.trim()).filter(Boolean),materials:lessonPlanDraft.materials.trim()||null,homework_notes:lessonPlanDraft.homework.trim()||null,assessment_notes:lessonPlanDraft.assessment.trim()||null,status:'draft',created_by:currentUserId};
+  const linkedClass=(data.lessonPlanClasses||[]).find(c=>c.id===lessonPlanScheduledClassId);
+  const payload={teacher_id:currentLinkedId,student_id:lessonPlanStudentId,subject_id:lessonPlanSubjectId,study_plan_id:plan.id,study_plan_item_id:String(item.id),topic_snapshot:item.topic,scheduled_class_id:linkedClass?linkedClass.id:null,planned_for:linkedClass?linkedClass.date:null,title:lessonPlanDraft.title.trim(),learning_objectives:lessonPlanDraft.objectives.trim()||null,teaching_steps:lessonPlanDraft.steps.split('\n').map(x=>x.trim()).filter(Boolean),materials:lessonPlanDraft.materials.trim()||null,homework_notes:lessonPlanDraft.homework.trim()||null,assessment_notes:lessonPlanDraft.assessment.trim()||null,status:'draft',created_by:currentUserId};
   let result;
   if(lessonPlanEditingId) result=await sb.from('lesson_plans').update(payload).eq('id',lessonPlanEditingId).select().single();
   else result=await sb.from('lesson_plans').insert(payload).select().single();
@@ -21180,6 +21186,8 @@ function renderTeacherLessonPlans(teacher) {
   if(canCreate){
     form+='<div style="margin-top:12px">'+(plan&&plan.approvalStatus==='approved'?'<span class="tag" style="color:var(--forest)">Study Plan approved</span>':'<span class="tag" style="color:var(--brick)">Study Plan approval required</span>');
     form+='<select onchange="lessonPlanTopicId=this.value;render()" style="width:100%;margin-top:8px">'+topicOptions+'</select>';
+    const classOptions=(data.lessonPlanClasses||[]).filter(c=>c.student_id===lessonPlanStudentId&&c.subject_id===lessonPlanSubjectId).map(c=>'<option value="'+c.id+'" '+(lessonPlanScheduledClassId===c.id?'selected':'')+'>'+esc(c.date+' · '+c.time+' · '+(c.class_type||'Class'))+'</option>').join('');
+    form+='<select onchange="lessonPlanScheduledClassId=this.value" style="width:100%;margin-top:8px"><option value="">No scheduled class linked (topic-level plan)</option>'+classOptions+'</select>';
     if(!plan||plan.approvalStatus!=='approved'){
       form+='<div class="hint" style="margin-top:8px">Save a draft now; marking it Ready requires an approved Study Plan. Genuine exceptions require Admin approval.</div><textarea rows="2" placeholder="Reason for exception request (minimum 10 characters)" oninput="lessonPlanExceptionReason=this.value" style="width:100%;margin-top:8px">'+esc(lessonPlanExceptionReason)+'</textarea><button class="btn-small" style="margin-top:6px" onclick="requestLessonPlanException()">Request Admin exception</button>';
     }
