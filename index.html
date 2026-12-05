@@ -16566,6 +16566,8 @@ function startNewFrequencyAdmin() {
   frequencyStudentId=''; frequencySubjectId=''; frequencyNewStudentSearch=''; frequencyNewPickerOpen=true;
   render();
 }
+// Legacy entry-point retained for source compatibility; teachers now configure frequency in Weekly Setup.
+function renderClassFrequencyTeacher(teacher) { return ''; }
 function renderSetup() {
 
   if (setupSubTab === 'frequency') return renderClassFrequencyAdmin();
