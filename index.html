@@ -3158,7 +3158,7 @@ async function generateResearchBrief() {
   if (note) { researchNotes = [note, ...(researchNotes || [])]; researchBankQs = []; }
   else if (r.data.saveError) researchBrief.error = 'Could not save automatically: ' + r.data.saveError + '. Press Save to try again.';
   if (/\n## From your Question Bank\n/.test(researchBrief.text)) researchBankQs = [];
-  trackUse('brief.make');
+  trackUse('brief.make', false, { studentId: ask.studentId, subjectId: researchDraft.subjectId });
   render();
 }
 // One Question Bank question as a line for the AI and the saved brief: "question (type · marks · year)".
