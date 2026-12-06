@@ -31,6 +31,7 @@ const checks = [
   [appraisal.includes("metric.id==='lib_methodology_workflow'") && appraisal.includes("context_verified") && appraisal.includes("student360_events"), 'Formal appraisal includes evidence-backed LIB Teaching Methodology workflow review'],
   [appraisal.includes("inPeriod(x.updated_at)") && appraisal.includes("Availability is included only when its record was created during this appraisal period."), 'Learning support and availability evidence are scoped to the appraisal period'],
   [appraisal.includes("String(x.updated_at||'').slice(0,10)>=start") && appraisal.includes("Only teacher notes updated during this appraisal period are included"), 'Professional record evidence is scoped to the appraisal period'],
+  [appraisal.includes('reviewed_within_period') && appraisal.includes('plans_changed_after_period') && appraisal.includes('Not historically recoverable'), 'Study Plan and homework scores do not use post-period changes as historical evidence'],
   [appraisal.includes("prepareRecommendedConfigV16") && appraisal.includes("draftEffectiveFrom='2027-01-01'") && appraisal.includes("lib_methodology_workflow"), 'Version 16 draft preparation preserves Version 15 and sets a next-full-period effective date'],
   [app.includes("appraisalHistory") && app.includes("from('teacher_appraisal_audit')") && app.includes("row.details.after.status === 'finalised'"), 'Star Teacher displays every finalised formal appraisal version from the protected audit history'],
 
