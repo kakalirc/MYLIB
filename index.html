@@ -24010,9 +24010,39 @@ function starIntelCumulative(teacherId) {
     : null;
   return { score, dimensions, months, from: months.length ? months[0].period_start : null, to: months.length ? months[months.length-1].period_end : null };
 }
-function starIntelPeriodChanged(type, date) {
-  if (type) starIntelType = type;
-  if (date) starIntelDate = date;
+function starIntelWeekToDate(value) {
+  const match = /^(\\d{4})-W(\\d{2})$/.exec(String(value || ''));
+  if (!match) return '';
+  const year = Number(match[1]), week = Number(match[2]);
+  const jan4 = new Date(Date.UTC(year, 0, 4));
+  const monday = new Date(jan4);
+  monday.setUTCDate(jan4.getUTCDate() - ((jan4.getUTCDay() + 6) % 7) + (week - 1) * 7);
+  return monday.getUTCFullYear() + '-' + String(monday.getUTCMonth() + 1).padStart(2, '0') + '-' + String(monday.getUTCDate()).padStart(2, '0');
+}
+
+function starIntelDateToWeek(value) {
+  const date = new Date(String(value || todayStr) + 'T12:00:00');
+  const day = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  day.setUTCDate(day.getUTCDate() + 3 - ((day.getUTCDay() + 6) % 7));
+  const year = day.getUTCFullYear();
+  const jan4 = new Date(Date.UTC(year, 0, 4));
+  const week1Monday = new Date(jan4);
+  week1Monday.setUTCDate(jan4.getUTCDate() - ((jan4.getUTCDay() + 6) % 7));
+  const week = 1 + Math.round((day - week1Monday) / 604800000);
+  return year + '-W' + String(week).padStart(2, '0');
+}
+
+function starIntelPeriodInputValue() {
+  return starIntelType === 'month' ? starIntelDate.slice(0, 7) : starIntelDateToWeek(starIntelDate);
+}
+
+function starIntelPeriodChanged(type, value) {
+  if (type && type !== starIntelType) starIntelType = type;
+  if (value) {
+    starIntelDate = starIntelType === 'month'
+      ? String(value).slice(0, 7) + '-01'
+      : starIntelWeekToDate(value);
+  }
   starIntelLoadedKey = '';
   starIntelError = '';
   loadStarIntelData(true);
@@ -24264,7 +24294,7 @@ function renderStarTeacherIntelligence() {
     '<h2 style="margin-top:0">Star Teacher Performance Intelligence</h2>' +
     '<div class="hint">Evidence-based completed-work reporting; separate from the Star Teacher game, formal Teacher Appraisal and Teacher Performance Intelligence.</div>' +
     '<div class="row-form" style="margin-top:10px">' +
-      '<select onchange="starIntelPeriodChanged(this.value,null)">' +
+      '<label>Reporting period <select onchange="starIntelPeriodChanged(this.value,null)">' +
         '<option value="week" ' + (starIntelType === 'week' ? 'selected' : '') + '>Weekly report</option>' +
         '<option value="month" ' + (starIntelType === 'month' ? 'selected' : '') + '>Monthly report</option>' +
       '</select>' +
@@ -24436,7 +24466,7 @@ function renderStarAdminTrends() {
 function renderStarAdminPerformance() {
   const range = starIntelRange();
   const rows = starAdminWorkspaceTeachers().map(t=>starIntelScore(t,range)).sort((a,b)=>b.score-a.score);
-  return '<div class="card"><h3 style="margin-top:0">Weekly / monthly performance assessment</h3><div class="hint">Review the selected period before saving an immutable snapshot revision. Saving does not change monthly reward points.</div><div class="row-form"><select onchange="starIntelPeriodChanged(this.value,null)"><option value="week" '+(starIntelType==='week'?'selected':'')+'>Weekly</option><option value="month" '+(starIntelType==='month'?'selected':'')+'>Monthly</option></select><label>Reference date <input type="date" value="'+escAttr(starIntelDate)+'" onchange="starIntelPeriodChanged(null,this.value)"></label><b>'+esc(range.label)+'</b></div>' +
+  return '<div class="card"><h3 style="margin-top:0">Weekly / monthly performance assessment</h3><div class="hint">Review the selected period before saving an immutable snapshot revision. Saving does not change monthly reward points.</div><div class="row-form"><select onchange="starIntelPeriodChanged(this.value,null)"><option value="week" '+(starIntelType==='week'?'selected':'')+'>Weekly</option><option value="month" '+(starIntelType==='month'?'selected':'')+'>Monthly</option></select></label><label>'+(starIntelType==='month'?'Reporting month':'Reporting week')+' <input type="'+(starIntelType==='month'?'month':'week')+'" value="'+escAttr(starIntelPeriodInputValue())+'" onchange="starIntelPeriodChanged(null,this.value)"></label><b>'+esc(range.label)+'</b></div>' +
     (starIntelError?'<div class="hint" style="color:var(--brick)">Could not load: '+esc(starIntelError)+'</div>':'') +
     (starIntelLoading?'<div class="hint">Loading…</div>':'') +
     '<div class="table-scroll"><table class="no-stack"><tr><th>#</th><th>Teacher</th><th>Score /100</th><th>Delivery</th><th>Student care</th><th>Planning</th><th>Assessment</th><th>LIB workflow</th></tr>' +
