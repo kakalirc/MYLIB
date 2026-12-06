@@ -24277,7 +24277,7 @@ function renderStarTeacherIntelligence() {
      
     (starIntelLoadedKey ? '<h3 style="margin:14px 0 6px">Cumulative performance · entire available tenure</h3><div class="hint">Uses the latest saved revision for each completed month. Earlier tenure months without reliable saved evidence are not fabricated; coverage dates show what is actually included.</div><div class="table-scroll"><table class="no-stack"><tr><th>Teacher</th><th>Cumulative /100</th><th>Months included</th><th>Evidence coverage</th></tr>' + cumulativeRows.map(x => '<tr><td><b>' + esc(teacherLabel(x.teacher)) + '</b></td><td><b>' + (x.result.score == null ? 'Not yet available' : x.result.score) + '</b></td><td>' + x.result.months.length + '</td><td>' + (x.result.from ? esc(x.result.from + ' to ' + x.result.to) : 'No completed monthly snapshots') + '</td></tr>').join('') + '</table></div>' : '') +
     (starIntelError
-      ? '<div class="hint' style="color:var(--brick)">Could not load: ' + esc(starIntelError) + '. Apply the new migration before testing this panel.</div>'
+      ? '<div class="hint" style="color:var(--brick)">Could not load: ' + esc(starIntelError) + '. Apply the new migration before testing this panel.</div>'
       : '') +
     (starIntelLoading ? '<div class="hint">Loading…</div>' : '') +
     (starIntelLoadedKey
