@@ -202,45 +202,30 @@
       setStatus('Inventorying Supabase Storage buckets…');
       const { data: buckets, error: bucketsError } = await sb.storage.listBuckets();
       if (bucketsError) throw new Error('Could not inventory Storage buckets: ' + bucketsError.message);
-      const storageObjects = [];
+      const storageInventory = [];
       for (let i = 0; i < (buckets || []).length; i++) {
         const bucket = buckets[i];
-        setStatus('Backing up Storage files from bucket ' + (i + 1) + '/' + buckets.length + ': ' + bucket.name + ' (' + storageObjects.length + ' files so far)…');
-        await listAllStorageFiles(bucket.name, '', storageObjects);
+        setStatus('Inventorying Storage bucket ' + (i + 1) + '/' + buckets.length + ': ' + bucket.name);
+        await listStorageInventory(bucket.name, '', storageInventory);
+      }
+      if (storageInventory.some(o => !Number.isFinite(o.size) || o.size < 0)) {
+        throw new Error('Storage returned a file without a reliable size. Backup stopped rather than creating an unverifiable package.');
       }
 
-      const backup = {
+      const backupBase = {
         format: 'MYLIB_COMPLETE_BACKUP_PACKAGE',
         version: 1,
         created_at: new Date().toISOString(),
         application: 'MY LIB',
         database: { format: manifest.format, version: manifest.version, manifest, tables, consistency: snapshot.consistency || 'snapshot' },
-        storage: {
-          buckets: (buckets || []).map(b => ({
-            name: b.name, id: b.id, public: !!b.public,
-            file_size_limit: b.file_size_limit || null,
-            allowed_mime_types: b.allowed_mime_types || null,
-            object_count: storageObjects.filter(o => o.bucket === b.name).length,
-            object_bytes: storageObjects.filter(o => o.bucket === b.name).reduce((sum, o) => sum + Number(o.size || 0), 0)
-          })),
-          objects: storageObjects
-        },
-        integrity: {
-          database_table_count: manifest.tables.length,
-          database_row_count: totalRows,
-          storage_bucket_count: (buckets || []).length,
-          storage_object_count: storageObjects.length,
-          storage_bytes: storageObjects.reduce((sum, o) => sum + Number(o.size || 0), 0)
-        },
         exclusions: {
           sensitive_columns: manifest.tables.filter(t => (t.excluded_columns || []).length).map(t => ({ table: t.table, columns: t.excluded_columns })),
           auth_credentials: 'Supabase Auth passwords and password hashes are never exported. Restore requires the corresponding Auth users to exist already.'
         }
       };
 
-      setStatus('Packaging ' + totalRows.toLocaleString() + ' database rows and ' + storageObjects.length.toLocaleString() + ' Storage files…');
-      const json = JSON.stringify(backup);
-      const packed = await compressBackup(json);
+      setStatus('Streaming ' + totalRows.toLocaleString() + ' database rows and ' + storageInventory.length.toLocaleString() + ' Storage files into the backup…');
+      const packed = await buildStreamingBackupBlob(backupBase, buckets || [], storageInventory);
       const url = URL.createObjectURL(packed.blob);
       const a = document.createElement('a');
       const stamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -250,7 +235,7 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-      setStatus('Backup downloaded and verified: ' + manifest.tables.length + ' tables, ' + totalRows.toLocaleString() + ' rows, ' + (buckets || []).length + ' buckets and ' + storageObjects.length.toLocaleString() + ' files. Sensitive credentials were excluded.');
+      setStatus('Backup downloaded and verified: ' + manifest.tables.length + ' tables, ' + totalRows.toLocaleString() + ' rows, ' + (buckets || []).length + ' buckets and ' + storageInventory.length.toLocaleString() + ' files. Sensitive credentials were excluded.');
     } catch (error) {
       console.error('MY LIB full backup failed:', error);
       setStatus(error.message || String(error), true);
