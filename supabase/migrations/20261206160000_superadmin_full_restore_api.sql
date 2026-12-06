@@ -184,7 +184,7 @@ begin
     end if;
 
     select string_agg(format('%I', c.column_name), ', ' order by c.ordinal_position),
-           string_agg(format('(jsonb_populate_record(null::public.%I, rows.item)).%I', v_name, c.column_name), ', ' order by c.ordinal_position),
+           string_agg(format('(jsonb_populate_record(null::public.%I, src.item)).%I', v_name, c.column_name), ', ' order by c.ordinal_position),
            string_agg(format('%I = excluded.%I', c.column_name, c.column_name), ', ' order by c.ordinal_position)
       into v_columns, v_select_columns, v_update_columns
     from information_schema.columns c
@@ -204,7 +204,7 @@ begin
     end if;
 
     v_sql := format(
-      'insert into public.%I (%s) overriding system value select %s from jsonb_array_elements($1) as rows(item)',
+      'insert into public.%I (%s) overriding system value select %s from jsonb_array_elements($1) as src(item)',
       v_name, v_columns, v_select_columns
     );
     if v_name = any(v_secret_merge) then
@@ -220,7 +220,7 @@ begin
   -- and any Auth accounts created after the backup remain intact.
   if v_table_data ? 'profiles' and jsonb_array_length(v_table_data->'profiles') > 0 then
     select string_agg(format('%I', c.column_name), ', ' order by c.ordinal_position),
-           string_agg(format('(jsonb_populate_record(null::public.profiles, rows.item)).%I', c.column_name), ', ' order by c.ordinal_position),
+           string_agg(format('(jsonb_populate_record(null::public.profiles, src.item)).%I', c.column_name), ', ' order by c.ordinal_position),
            string_agg(format('%I = excluded.%I', c.column_name, c.column_name), ', ' order by c.ordinal_position)
       into v_columns, v_select_columns, v_update_columns
     from information_schema.columns c
@@ -232,8 +232,8 @@ begin
     if v_columns is not null then
       v_sql := format(
         'insert into public.profiles (%s) overriding system value
-         select %s from jsonb_array_elements($1) as rows(item)
-         where coalesce((jsonb_populate_record(null::public.profiles, rows.item)).role, '''') <> ''Admin''
+         select %s from jsonb_array_elements($1) as src(item)
+         where coalesce((jsonb_populate_record(null::public.profiles, src.item)).role, '''') <> ''Admin''
          on conflict (id) do update set %s
          where public.profiles.role <> ''Admin''',
         v_columns, v_select_columns,
