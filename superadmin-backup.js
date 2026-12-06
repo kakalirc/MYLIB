@@ -159,12 +159,14 @@
         version: 1,
         created_at: new Date().toISOString(),
         application: 'MY LIB',
-        database: { format: manifest.format, version: manifest.version, manifest, tables },
+        database: { format: manifest.format, version: manifest.version, manifest, tables, consistency: snapshot.consistency || 'snapshot' },
         storage: {
           buckets: (buckets || []).map(b => ({
             name: b.name, id: b.id, public: !!b.public,
             file_size_limit: b.file_size_limit || null,
-            allowed_mime_types: b.allowed_mime_types || null
+            allowed_mime_types: b.allowed_mime_types || null,
+            object_count: storageObjects.filter(o => o.bucket === b.name).length,
+            object_bytes: storageObjects.filter(o => o.bucket === b.name).reduce((sum, o) => sum + Number(o.size || 0), 0)
           })),
           objects: storageObjects
         },
