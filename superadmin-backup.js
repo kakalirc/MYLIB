@@ -6,7 +6,7 @@
 (function () {
   const STAGING_ROOT = '__mylib_restore_staging';
   const MAX_PAGE = 500;
-  const RESTORE_PAGE = 100;
+  const RESTORE_PAGE = 50;
 
   function setStatus(message, isError) {
     const el = document.getElementById('fullBackupStatus');
