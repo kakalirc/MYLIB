@@ -140,8 +140,8 @@
       }
 
       setStatus('Database snapshot exported. Releasing temporary snapshot storage…');
-      const { error: finishError } = await sb.rpc('superadmin_backup_finish', { p_job_id: backupJobId });
-      if (finishError) throw new Error('Database snapshot was exported but temporary snapshot cleanup failed: ' + finishError.message);
+      const { data: finished, error: finishError } = await sb.rpc('superadmin_backup_finish', { p_job_id: backupJobId });
+      if (finishError || finished !== true) throw new Error('Database snapshot was exported but temporary snapshot cleanup could not be confirmed' + (finishError ? ': ' + finishError.message : '.'));
       backupJobId = null;
 
       setStatus('Inventorying Supabase Storage buckets…');
