@@ -4659,14 +4659,12 @@ async function truncateAuditLogBeforeDate() {
   loginLogRows = tempLoginLogRows;
 
   truncateMsg = 'Removing exported entries…'; render();
-  // Both exports are complete before the single atomic delete RPC is called.
-  // PostgreSQL commits both table deletions together or rolls both back.
-  const { data: truncateResult, error: truncateErr } = await sb.rpc('truncate_audit_and_login_logs_before', { cutoff: cutoffIso });
-  if (truncateErr) { truncateMsg = 'Both exports succeeded, but no log rows were removed: ' + truncateErr.message; render(); return; }
-  const auditDeletedCount = Number(truncateResult?.audit_deleted || 0);
-  const loginDeletedCount = Number(truncateResult?.login_deleted || 0);
+  const { data: auditDeletedCount, error: auditErr } = await sb.rpc('truncate_audit_log_before', { cutoff: cutoffIso });
+  if (auditErr) { truncateMsg = 'Export succeeded, but Audit Log truncate failed: ' + auditErr.message; render(); return; }
+  const { data: loginDeletedCount, error: loginErr } = await sb.rpc('truncate_login_log_before', { cutoff: cutoffIso });
+  if (loginErr) { truncateMsg = `Audit Log cleaned (${auditDeletedCount} entries), but Login Activity truncate failed: ` + loginErr.message; render(); return; }
 
-  truncateMsg = `Exported and atomically removed ${auditDeletedCount} Audit Log entries and ${loginDeletedCount} Login Activity entries from before ${truncateBeforeDate}.`;
+  truncateMsg = `Exported and removed ${auditDeletedCount} Audit Log entries and ${loginDeletedCount} Login Activity entries from before ${truncateBeforeDate}.`;
   truncateConfirmText = '';
   await loadAuditLog();
   await loadLoginLog();
