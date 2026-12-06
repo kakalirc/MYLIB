@@ -104,6 +104,7 @@
       storage_object_count: inventory.length,
       storage_bytes: totalBytes
     };
+    if (typeof CompressionStream === 'undefined' && totalBytes > 25 * 1024 * 1024) throw new Error('This browser lacks gzip streaming support. Use current Chrome or Edge to back up Storage files larger than 25 MB.');
     const prefix = JSON.stringify({
       format: base.format, version: base.version, created_at: base.created_at,
       application: base.application, database: base.database
@@ -139,7 +140,6 @@
       const compressed = stream.pipeThrough(new CompressionStream('gzip'));
       return { blob: await new Response(compressed).blob(), extension: 'json.gz' };
     }
-    if (totalBytes > 25 * 1024 * 1024) throw new Error('This browser lacks gzip streaming support. Use current Chrome or Edge to back up Storage files larger than 25 MB.');
     return { blob: await new Response(stream).blob(), extension: 'json' };
   }
 
