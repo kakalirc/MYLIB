@@ -194,12 +194,17 @@
     const currentNames = new Set((current || []).map(b => b.name));
     for (const bucket of backupBuckets || []) {
       if (!/^[a-zA-Z0-9._-]{1,100}$/.test(bucket.name || '')) throw new Error('Backup contains an invalid Storage bucket name.');
-      if (currentNames.has(bucket.name)) continue;
-      const { error: createError } = await sb.storage.createBucket(bucket.name, {
+      const options = {
         public: !!bucket.public,
         fileSizeLimit: bucket.file_size_limit || undefined,
         allowedMimeTypes: bucket.allowed_mime_types || undefined
-      });
+      };
+      if (currentNames.has(bucket.name)) {
+        const { error: updateError } = await sb.storage.updateBucket(bucket.name, options);
+        if (updateError) throw new Error('Could not restore settings for Storage bucket "' + bucket.name + '": ' + updateError.message);
+        continue;
+      }
+      const { error: createError } = await sb.storage.createBucket(bucket.name, options);
       if (createError) throw new Error('Could not create Storage bucket "' + bucket.name + '": ' + createError.message);
       createdBuckets.push(bucket.name);
       currentNames.add(bucket.name);
