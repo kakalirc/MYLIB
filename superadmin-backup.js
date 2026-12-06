@@ -305,6 +305,10 @@
       }
       if (Number(backup.integrity.database_row_count) !== verifiedDatabaseRows) throw new Error('Backup database total row count does not match its manifest.');
       validateStorageObjects(backup.storage && backup.storage.objects, backup.storage && backup.storage.buckets);
+      const verifiedStorageBytes = backup.storage.objects.reduce((sum, o) => sum + Number(o.size || 0), 0);
+      if (Number(backup.integrity.storage_bucket_count) !== backup.storage.buckets.length ||
+          Number(backup.integrity.storage_object_count) !== backup.storage.objects.length ||
+          Number(backup.integrity.storage_bytes) !== verifiedStorageBytes) throw new Error('Backup Storage totals do not match the file inventory.');
 
       const backupId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + Math.random().toString(36).slice(2));
       await ensureBuckets(backup.storage.buckets || [], createdBuckets);
