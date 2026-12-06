@@ -107,7 +107,7 @@ This file records the production schema and requirements. It does not apply migr
 
 ### Storage backup
 - The backup enumerates every Storage bucket and downloads each object's actual bytes.
-- The package includes bucket configuration, object paths, content types, cache settings, custom metadata, available owner IDs, sizes and SHA-256 checksums. Restore reapplies ownership for existing Auth users where possible.
+- Storage file contents are serialized one file at a time through a backpressure-aware stream rather than assembling all base64 file payloads in memory. The package includes bucket configuration, object paths, content types, cache settings, custom metadata, available owner IDs, sizes and SHA-256 checksums. Restore reapplies ownership for existing Auth users where possible.
 - New Storage RLS policies grant bucket/object read and management rights only to authenticated Superadmins. Existing role policies remain in force for non-Superadmins.
 
 ### Restore
