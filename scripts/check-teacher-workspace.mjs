@@ -26,6 +26,10 @@ const missingHelp = requiredHelp.filter(value => !help.includes(value));
 const checks = [
   [app.includes("title: 'Teacher Dashboard'") && app.includes("My Day, Action Centre, Student Care, Demos, Performance, Support and Notes"), 'Daily feature tip reflects the current dashboard tabs'],
   [app.includes("title: 'Student 360°'") && app.includes("Student Lifecycle"), 'Daily feature tip covers the current Student 360° workflow'],
+  ...['methodology','overview','lifecycle','studyplan','lessonprep','schedule','attendance','homework','progress','notes','subscription'].map(tab => [
+    app.includes("trackUse('student360.tab.' + tab, true)") && app.includes("const allowed = ['methodology','overview','lifecycle','studyplan','lessonprep','schedule','attendance','homework','progress','notes','subscription']"),
+    'Student 360° tab usage uses the existing global tracker (' + tab + ')'
+  ]),
   [app.includes("title: 'My Availability'") && app.includes("subtab: 'availability'"), 'Daily feature tip opens My Availability inside Class Schedule'],
   [!app.includes('Frequency & Timing for detailed student/subject records'), 'Daily feature tip no longer references the retired Frequency & Timing workflow'],
   [app.includes('teacherQbAccess'), 'Question Bank access guard'],
