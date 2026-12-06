@@ -105,12 +105,15 @@
   }
 
   window.createFullBackup = async function () {
+    let backupJobId = null;
     try {
       assertSuperadmin();
-      setStatus('Preparing database manifest…');
-      const { data: manifest, error: manifestError } = await sb.rpc('superadmin_backup_manifest');
-      if (manifestError) throw new Error('Database backup API is not available yet. Apply the PR migrations in the isolated test environment first. ' + manifestError.message);
-      if (!manifest || manifest.format !== 'MYLIB_FULL_BACKUP' || !Array.isArray(manifest.tables)) {
+      setStatus('Creating a consistent database snapshot. Writes may pause briefly while all tables are copied…');
+      const { data: snapshot, error: manifestError } = await sb.rpc('superadmin_backup_start');
+      if (manifestError) throw new Error('Consistent database backup API is not available yet. The PR migrations must be applied in an isolated test environment before testing. ' + manifestError.message);
+      backupJobId = snapshot && snapshot.job_id;
+      const manifest = snapshot && snapshot.manifest;
+      if (!backupJobId || !manifest || manifest.format !== 'MYLIB_FULL_BACKUP' || !Array.isArray(manifest.tables)) {
         throw new Error('The database returned an invalid backup manifest.');
       }
 
@@ -122,8 +125,8 @@
         const rows = [];
         setStatus('Exporting database table ' + (i + 1) + '/' + manifest.tables.length + ': ' + table.table + ' (' + rows.length + '/' + expected + ')…');
         for (let offset = 0; offset < expected || (expected === 0 && offset === 0); offset += MAX_PAGE) {
-          const { data: page, error } = await sb.rpc('superadmin_backup_table_page', {
-            p_table: table.table, p_limit: MAX_PAGE, p_offset: offset
+          const { data: page, error } = await sb.rpc('superadmin_backup_snapshot_page', {
+            p_job_id: backupJobId, p_table: table.table, p_limit: MAX_PAGE, p_offset: offset
           });
           if (error) throw new Error('Database export failed for ' + table.table + ': ' + error.message);
           if (!page || !Array.isArray(page.rows)) throw new Error('Invalid page returned for ' + table.table + '.');
@@ -135,6 +138,11 @@
         tables[table.table] = rows;
         totalRows += rows.length;
       }
+
+      setStatus('Database snapshot exported. Releasing temporary snapshot storage…');
+      const { error: finishError } = await sb.rpc('superadmin_backup_finish', { p_job_id: backupJobId });
+      if (finishError) throw new Error('Database snapshot was exported but temporary snapshot cleanup failed: ' + finishError.message);
+      backupJobId = null;
 
       setStatus('Inventorying Supabase Storage buckets…');
       const { data: buckets, error: bucketsError } = await sb.storage.listBuckets();
@@ -189,6 +197,11 @@
     } catch (error) {
       console.error('MY LIB full backup failed:', error);
       setStatus(error.message || String(error), true);
+    } finally {
+      if (backupJobId) {
+        try { await sb.rpc('superadmin_backup_finish', { p_job_id: backupJobId }); }
+        catch (cleanupError) { console.warn('Could not release backup snapshot; it will expire automatically:', cleanupError); }
+      }
     }
   };
 
