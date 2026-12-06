@@ -237,17 +237,29 @@
     }
   }
 
-  function validateStorageObjects(objects) {
-    if (!Array.isArray(objects)) throw new Error('Backup is missing its Storage object list.');
+  function validateStorageObjects(objects, buckets) {
+    if (!Array.isArray(objects) || !Array.isArray(buckets)) throw new Error('Backup is missing its Storage bucket or object inventory.');
+    const bucketNames = new Set(buckets.map(b => b && b.name).filter(Boolean));
+    if (bucketNames.size !== buckets.length) throw new Error('Backup contains duplicate or invalid Storage bucket names.');
     const seen = new Set();
+    const bucketCounts = new Map();
+    const bucketBytes = new Map();
     for (const object of objects) {
       if (!object || typeof object.bucket !== 'string' || typeof object.path !== 'string' ||
-          !object.path || object.path.startsWith('/') || object.path.split('/').some(part => part === '..' || !part) ||
-          typeof object.base64 !== 'string') throw new Error('Backup contains an invalid Storage object entry.');
+          !object.path || object.path.startsWith('/') || object.path === STAGING_ROOT || object.path.startsWith(STAGING_ROOT + '/') ||
+          object.path.split('/').some(part => part === '..' || !part) || !bucketNames.has(object.bucket) ||
+          typeof object.base64 !== 'string' || !Number.isInteger(Number(object.size)) || Number(object.size) < 0) throw new Error('Backup contains an invalid Storage object entry.');
       const key = object.bucket + '/' + object.path;
       if (seen.has(key)) throw new Error('Backup contains duplicate Storage path: ' + key);
       seen.add(key);
       if (!/^[A-Za-z0-9+/]*={0,2}$/.test(object.base64)) throw new Error('Backup contains invalid file data for ' + key);
+      if (object.sha256 && !/^[a-f0-9]{64}$/i.test(object.sha256)) throw new Error('Backup contains an invalid SHA-256 checksum for ' + key);
+      bucketCounts.set(object.bucket, (bucketCounts.get(object.bucket) || 0) + 1);
+      bucketBytes.set(object.bucket, (bucketBytes.get(object.bucket) || 0) + Number(object.size));
+    }
+    for (const bucket of buckets) {
+      if (bucket.object_count != null && Number(bucket.object_count) !== (bucketCounts.get(bucket.name) || 0)) throw new Error('Storage object count mismatch for bucket ' + bucket.name + '.');
+      if (bucket.object_bytes != null && Number(bucket.object_bytes) !== (bucketBytes.get(bucket.name) || 0)) throw new Error('Storage byte count mismatch for bucket ' + bucket.name + '.');
     }
   }
 
@@ -279,16 +291,20 @@
         throw new Error('This is not a supported complete MY LIB backup package.');
       }
       const manifest = backup.database.manifest;
-      if (!Array.isArray(manifest.tables) || Object.keys(backup.database.tables).length !== manifest.tables.length) {
+      if (!Array.isArray(manifest.tables) || Object.keys(backup.database.tables).length !== manifest.tables.length ||
+          !backup.integrity || Number(backup.integrity.database_table_count) !== manifest.tables.length) {
         throw new Error('Backup table inventory is incomplete.');
       }
+      let verifiedDatabaseRows = 0;
       for (const table of manifest.tables) {
         const rows = backup.database.tables[table.table];
         if (!Array.isArray(rows) || rows.length !== Number(table.row_count)) {
           throw new Error('Backup row-count check failed for ' + table.table + '.');
         }
+        verifiedDatabaseRows += rows.length;
       }
-      validateStorageObjects(backup.storage && backup.storage.objects);
+      if (Number(backup.integrity.database_row_count) !== verifiedDatabaseRows) throw new Error('Backup database total row count does not match its manifest.');
+      validateStorageObjects(backup.storage && backup.storage.objects, backup.storage && backup.storage.buckets);
 
       const backupId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + Math.random().toString(36).slice(2));
       await ensureBuckets(backup.storage.buckets || [], createdBuckets);
