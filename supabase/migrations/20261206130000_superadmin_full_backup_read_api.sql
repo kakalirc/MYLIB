@@ -35,13 +35,13 @@ begin
       into v_columns
     from information_schema.columns c
     where c.table_schema = 'public' and c.table_name = v_table.table_name
-      and c.column_name !~* '(^|_)(password|passwd|secret|api_key|access_token|refresh_token|session_token|worker_lease_token|private_key|client_secret|service_role_key)(_|$)';
+      and c.column_name !~* '(^|_)(password|passwd|secret|credential|api_key|token|jwt|worker_lease_token|private_key|client_secret|service_role_key|signing_key|encryption_key)(_|$)';
 
     select coalesce(jsonb_agg(c.column_name order by c.ordinal_position), '[]'::jsonb)
       into v_excluded_columns
     from information_schema.columns c
     where c.table_schema = 'public' and c.table_name = v_table.table_name
-      and c.column_name ~* '(^|_)(password|passwd|secret|api_key|access_token|refresh_token|session_token|worker_lease_token|private_key|client_secret|service_role_key)(_|$)';
+      and c.column_name ~* '(^|_)(password|passwd|secret|credential|api_key|token|jwt|worker_lease_token|private_key|client_secret|service_role_key|signing_key|encryption_key)(_|$)';
 
     select coalesce(jsonb_agg(a.attname order by k.ord), '[]'::jsonb)
       into v_primary_key
@@ -132,7 +132,7 @@ begin
     into v_excluded
   from information_schema.columns c
   where c.table_schema = 'public' and c.table_name = p_table
-    and c.column_name ~* '(^|_)(password|passwd|secret|api_key|access_token|refresh_token|session_token|worker_lease_token|private_key|client_secret|service_role_key)(_|$)';
+    and c.column_name ~* '(^|_)(password|passwd|secret|credential|api_key|token|jwt|worker_lease_token|private_key|client_secret|service_role_key|signing_key|encryption_key)(_|$)';
 
   select string_agg(format('%I', a.attname), ', ' order by k.ord)
     into v_order
