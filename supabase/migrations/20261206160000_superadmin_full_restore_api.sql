@@ -202,6 +202,7 @@ begin
            )))
       );
       execute v_sql using v_table_data->'profiles';
+      v_restored := v_restored || jsonb_build_object('profiles_non_admin_upserted', jsonb_array_length(v_table_data->'profiles'));
     end if;
   end if;
 
@@ -209,7 +210,8 @@ begin
   set local session_replication_role = origin;
 
   for v_fk in
-    select con.oid, child.relname as child_table, parent.relname as parent_table,
+    select con.oid, child.oid as child_relid, parent.oid as parent_relid,
+           child.relname as child_table, parent.relname as parent_table,
            con.conkey, con.confkey
     from pg_constraint con
     join pg_class child on child.oid=con.conrelid
@@ -221,8 +223,8 @@ begin
            string_agg(format('child.%I IS NOT NULL', ca.attname), ' AND ' order by k.ord)
       into v_join, v_nonnull
     from unnest(v_fk.conkey, v_fk.confkey) with ordinality k(child_attnum, parent_attnum, ord)
-    join pg_attribute ca on ca.attrelid=v_fk.oid::regclass and ca.attnum=k.child_attnum
-    join pg_attribute pa on pa.attrelid=(select con.confrelid from pg_constraint con where con.oid=v_fk.oid) and pa.attnum=k.parent_attnum;
+    join pg_attribute ca on ca.attrelid=v_fk.child_relid and ca.attnum=k.child_attnum
+    join pg_attribute pa on pa.attrelid=v_fk.parent_relid and pa.attnum=k.parent_attnum;
     if v_join is not null then
       execute format(
         'select count(*) from public.%I child where %s and not exists (select 1 from public.%I parent where %s)',
