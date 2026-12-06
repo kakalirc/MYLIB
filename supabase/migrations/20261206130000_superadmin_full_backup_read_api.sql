@@ -1,5 +1,5 @@
 -- Full-system backup read API. This is read-only and Superadmin-only.
--- Credentials and live worker/session tokens are deliberately omitted from row payloads.
+-- Credential material and live worker/session tokens are deliberately omitted.
 create or replace function public.superadmin_backup_manifest()
 returns jsonb
 language plpgsql
@@ -7,63 +7,80 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_tables jsonb;
+  v_tables jsonb := '[]'::jsonb;
+  v_table record;
+  v_count bigint;
+  v_columns jsonb;
+  v_excluded_columns jsonb;
+  v_primary_key jsonb;
+  v_foreign_keys jsonb;
   v_excluded text[] := array['api_key','password_hash','session_token_hash','worker_lease_token'];
 begin
   if coalesce(my_role(), '') <> 'Admin' or not am_i_superuser_admin() then
     raise exception 'Only a Superadmin can create a full backup.';
   end if;
 
-  select coalesce(jsonb_agg(
-    jsonb_build_object(
-      'table', t.table_name,
-      'row_count', (select count(*) from information_schema.tables t2
-                    where t2.table_schema = 'public' and t2.table_name = t.table_name
-                      and t2.table_type = 'BASE TABLE'),
+  for v_table in
+    select table_name
+    from information_schema.tables
+    where table_schema = 'public' and table_type = 'BASE TABLE'
+    order by table_name
+  loop
+    execute format('select count(*) from public.%I', v_table.table_name) into v_count;
+
+    select coalesce(jsonb_agg(c.column_name order by c.ordinal_position), '[]'::jsonb)
+      into v_columns
+    from information_schema.columns c
+    where c.table_schema = 'public' and c.table_name = v_table.table_name
+      and not (c.column_name = any(v_excluded));
+
+    select coalesce(jsonb_agg(c.column_name order by c.ordinal_position), '[]'::jsonb)
+      into v_excluded_columns
+    from information_schema.columns c
+    where c.table_schema = 'public' and c.table_name = v_table.table_name
+      and c.column_name = any(v_excluded);
+
+    select coalesce(jsonb_agg(a.attname order by k.ord), '[]'::jsonb)
+      into v_primary_key
+    from pg_index i
+    join lateral unnest(i.indkey) with ordinality as k(attnum, ord) on true
+    join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.attnum
+    where i.indrelid = format('public.%I', v_table.table_name)::regclass and i.indisprimary;
+
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'constraint', tc.constraint_name,
       'columns', (
-        select coalesce(jsonb_agg(c.column_name order by c.ordinal_position), '[]'::jsonb)
-        from information_schema.columns c
-        where c.table_schema = 'public' and c.table_name = t.table_name
-          and not (c.column_name = any(v_excluded))
+        select jsonb_agg(kcu.column_name order by kcu.ordinal_position)
+        from information_schema.key_column_usage kcu
+        where kcu.constraint_schema = tc.constraint_schema
+          and kcu.constraint_name = tc.constraint_name
+          and kcu.table_name = tc.table_name
       ),
-      'excluded_columns', (
-        select coalesce(jsonb_agg(c.column_name order by c.ordinal_position), '[]'::jsonb)
-        from information_schema.columns c
-        where c.table_schema = 'public' and c.table_name = t.table_name
-          and c.column_name = any(v_excluded)
-      ),
-      'primary_key', (
-        select coalesce(jsonb_agg(a.attname order by k.ord), '[]'::jsonb)
-        from pg_index i
-        join lateral unnest(i.indkey) with ordinality as k(attnum, ord) on true
-        join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.attnum
-        where i.indrelid = format('public.%I', t.table_name)::regclass and i.indisprimary
-      ),
-      'foreign_keys', (
-        select coalesce(jsonb_agg(jsonb_build_object(
-          'columns', (select jsonb_agg(kcu.column_name order by kcu.ordinal_position)
-                      from information_schema.key_column_usage kcu
-                      where kcu.constraint_schema = tc.constraint_schema
-                        and kcu.constraint_name = tc.constraint_name
-                        and kcu.table_name = tc.table_name),
-          'references_table', ccu.table_name,
-          'references_columns', (select jsonb_agg(ccu2.column_name order by ccu2.ordinal_position)
-                                 from information_schema.constraint_column_usage ccu2
-                                 where ccu2.constraint_schema = tc.constraint_schema
-                                   and ccu2.constraint_name = tc.constraint_name)
-        )), '[]'::jsonb)
-        from information_schema.table_constraints tc
-        join information_schema.constraint_column_usage ccu
-          on ccu.constraint_schema = tc.constraint_schema
-         and ccu.constraint_name = tc.constraint_name
-        where tc.table_schema = 'public' and tc.table_name = t.table_name
-          and tc.constraint_type = 'FOREIGN KEY'
+      'references_table', ccu.table_name,
+      'references_columns', (
+        select jsonb_agg(ccu2.column_name order by ccu2.ordinal_position)
+        from information_schema.constraint_column_usage ccu2
+        where ccu2.constraint_schema = tc.constraint_schema
+          and ccu2.constraint_name = tc.constraint_name
       )
-    ) order by t.table_name
-  ), '[]'::jsonb)
-  into v_tables
-  from information_schema.tables t
-  where t.table_schema = 'public' and t.table_type = 'BASE TABLE';
+    )), '[]'::jsonb)
+      into v_foreign_keys
+    from information_schema.table_constraints tc
+    join information_schema.constraint_column_usage ccu
+      on ccu.constraint_schema = tc.constraint_schema
+     and ccu.constraint_name = tc.constraint_name
+    where tc.table_schema = 'public' and tc.table_name = v_table.table_name
+      and tc.constraint_type = 'FOREIGN KEY';
+
+    v_tables := v_tables || jsonb_build_array(jsonb_build_object(
+      'table', v_table.table_name,
+      'row_count', v_count,
+      'columns', v_columns,
+      'excluded_columns', v_excluded_columns,
+      'primary_key', v_primary_key,
+      'foreign_keys', v_foreign_keys
+    ));
+  end loop;
 
   return jsonb_build_object(
     'format', 'MYLIB_FULL_BACKUP',
