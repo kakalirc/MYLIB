@@ -24349,12 +24349,14 @@ function renderStarTeacherIntelligence() {
 // Admin Star Teacher workspace — additive navigation over the existing scoring and reward systems.
 let starAdminWorkspaceTab = 'overview';
 let starAdminProfileTeacherId = '';
+let starFormalAppraisalHistoryRows = [], starFormalAppraisalHistoryLoaded = false, starFormalAppraisalHistoryLoading = false, starFormalAppraisalHistoryError = '';
 
 function setStarAdminWorkspaceTab(tab) {
-  const allowed = ['overview','game','cumulative','teacher360','trends','performance','rules','history','settings'];
+  const allowed = ['overview','game','cumulative','teacher360','trends','performance','rules','history','appraisalHistory','settings'];
   if (!allowed.includes(tab)) return;
   starAdminWorkspaceTab = tab;
   if (tab === 'game' && !starExtra.loaded && !starExtra.loading) loadStarExtras();
+  if (tab === 'appraisalHistory' && !starFormalAppraisalHistoryLoaded && !starFormalAppraisalHistoryLoading) loadStarFormalAppraisalHistory();
   if (['overview','cumulative','teacher360','trends','performance','rules','history','settings'].includes(tab) &&
       !starIntelLoadedKey && !starIntelLoading && !starIntelError) loadStarIntelData();
   render();
@@ -24487,6 +24489,83 @@ function renderStarAdminHistory() {
     '</table></div></div>';
 }
 
+async function loadStarFormalAppraisalHistory(force) {
+  if (currentRole !== 'Admin' || !sb || starFormalAppraisalHistoryLoading) return;
+  if (starFormalAppraisalHistoryLoaded && !force) return;
+  starFormalAppraisalHistoryLoading = true;
+  starFormalAppraisalHistoryError = '';
+  try {
+    const [auditResult, periodResult] = await Promise.all([
+      sb.from('teacher_appraisal_audit')
+        .select('id,entity_id,action,actor_id,details,created_at')
+        .eq('entity_type','teacher_appraisals')
+        .eq('action','UPDATE')
+        .order('created_at',{ascending:true})
+        .order('id',{ascending:true})
+        .limit(5000),
+      sb.from('teacher_appraisal_periods').select('id,label,start_date,end_date')
+    ]);
+    if (auditResult.error) throw auditResult.error;
+    if (periodResult.error) throw periodResult.error;
+    const periodsById = new Map((periodResult.data || []).map(p => [p.id,p]));
+    const revisionCounts = {};
+    starFormalAppraisalHistoryRows = (auditResult.data || [])
+      .filter(row => row.details && row.details.after && row.details.after.status === 'finalised')
+      .map(row => {
+        const snapshot = row.details.after;
+        const appraisalId = row.entity_id || snapshot.id;
+        revisionCounts[appraisalId] = (revisionCounts[appraisalId] || 0) + 1;
+        return {
+          auditId: row.id,
+          appraisalId,
+          revision: revisionCounts[appraisalId],
+          actorId: row.actor_id,
+          savedAt: row.created_at,
+          snapshot,
+          period: periodsById.get(snapshot.period_id) || null
+        };
+      })
+      .sort((a,b) => new Date(b.savedAt) - new Date(a.savedAt));
+    starFormalAppraisalHistoryLoaded = true;
+  } catch (error) {
+    starFormalAppraisalHistoryError = error && error.message ? error.message : String(error);
+  } finally {
+    starFormalAppraisalHistoryLoading = false;
+    if (starAdminWorkspaceTab === 'appraisalHistory') render();
+  }
+}
+
+function renderStarFormalAppraisalHistory() {
+  const rows = starFormalAppraisalHistoryRows || [];
+  const metricRows = snapshot => (snapshot.category_scores || []).flatMap(category =>
+    (category.subcategories || []).flatMap(subcategory =>
+      (subcategory.metrics || []).map(metric => ({category:category.name,subcategory:subcategory.name,metric}))
+    )
+  );
+  return '<div class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><h3 style="margin:0">Formal Teacher Appraisal History</h3><button class="btn-small" '+(starFormalAppraisalHistoryLoading?'disabled':'')+' onclick="loadStarFormalAppraisalHistory(true)">↻ Refresh history</button></div>' +
+    '<div class="hint" style="margin:8px 0 14px">Every finalisation is retained as a read-only historical version. Reopening and finalising again adds another version; it does not replace the earlier finalised snapshot. Each entry includes its original score, category and criterion breakdown, evidence, observations and exact framework configuration.</div>' +
+    (starFormalAppraisalHistoryError ? '<div class="hint" style="color:var(--brick)">Could not load formal appraisal history: '+esc(starFormalAppraisalHistoryError)+'</div>' : '') +
+    (starFormalAppraisalHistoryLoading ? '<div class="hint">Loading historical appraisal records…</div>' : '') +
+    (!starFormalAppraisalHistoryLoading && !starFormalAppraisalHistoryError && !rows.length ? '<div class="empty">No finalised appraisals have been recorded yet. Once an Admin finalises an appraisal, its complete historical snapshot will appear here automatically.</div>' : '') +
+    (rows.length ? '<div class="table-scroll"><table class="no-stack"><tr><th>Teacher</th><th>Appraisal period</th><th>Revision</th><th>Score</th><th>Rating</th><th>Framework</th><th>Finalised</th><th>Complete history</th></tr>' +
+      rows.map(row => {
+        const s = row.snapshot || {};
+        const teacher = (data.teachers || []).find(t => String(t.id) === String(s.teacher_id));
+        const period = row.period || {};
+        const periodLabel = period.label || ((period.start_date || s.period_id || 'Period') + (period.end_date ? ' – '+period.end_date : ''));
+        const categories = s.category_scores || [];
+        const breakdown = categories.map(c => '<div style="margin:8px 0;padding:9px;border:1px solid var(--line);border-radius:7px"><b>'+esc(c.name)+'</b> · '+Number(c.points||0).toFixed(2)+' / '+Number(c.weight||0).toFixed(2) +
+          (c.subcategories || []).map(sc => '<div style="margin:6px 0 0 10px"><b>'+esc(sc.name)+'</b> · '+Number(sc.points||0).toFixed(2)+' / '+Number(sc.weight||0).toFixed(2) +
+            (sc.metrics || []).map(metric => '<div class="hint" style="margin:4px 0 4px 12px">'+esc(metric.name)+' — '+(metric.score_percent == null ? 'Admin review / N/A' : Number(metric.score_percent).toFixed(1)+'%')+' · '+Number(metric.points||0).toFixed(2)+' / '+Number(metric.weight||0).toFixed(2)+(metric.manual_observation ? '<br>Admin observation: '+esc(metric.manual_observation) : '')+(metric.value ? '<br>Values: '+esc(JSON.stringify(metric.value)) : '')+(metric.detail && metric.detail.length ? '<br>Evidence records: '+metric.detail.length : '')+'</div>').join('')+'</div>').join('')+'</div>').join('');
+        return '<tr><td><b>'+esc(teacher ? teacherLabel(teacher) : (s.teacher_id || 'Teacher'))+'</b></td><td>'+esc(periodLabel)+'</td><td>#'+row.revision+'</td><td><b>'+Number(s.total_score||0).toFixed(2)+'/100</b></td><td>'+esc(s.rating||'—')+'</td><td>v'+esc(s.config_snapshot?.version||'—')+'</td><td>'+esc(formatTimestampIST(s.finalised_at || row.savedAt))+'</td><td><details><summary>View full appraisal</summary><div style="padding:10px 0">'+
+          '<div class="hint">Finalised by: '+esc(s.finalised_by||row.actorId||'—')+' · Snapshot recorded: '+esc(formatTimestampIST(row.savedAt))+' · Appraisal ID: '+esc(row.appraisalId)+'</div>'+
+          '<h4>Category and criterion breakdown</h4>'+breakdown+
+          '<h4>Overall observation</h4><div class="detail">'+esc(s.overall_observation||'—')+'</div><h4>Recommendation</h4><div class="detail">'+esc(s.recommendation||'—')+'</div>'+
+          '<details><summary>Complete immutable snapshot JSON</summary><pre style="white-space:pre-wrap;max-width:100%;overflow:auto">'+esc(JSON.stringify(s,null,2))+'</pre></details></div></details></td></tr>';
+      }).join('')+'</table></div>' : '') +
+    '</div>';
+}
+
 function renderStarAdminSettings() {
   const teachers=starAdminWorkspaceTeachers();
   const evidenceCount=starIntelEvents.length;
@@ -24501,9 +24580,10 @@ function renderStarTeacherAdmin() {
   const tabs = [
     ['overview','Overview'],['game','Monthly Game'],['cumulative','Cumulative Performance'],
     ['teacher360','Teacher 360°'],['trends','Trends'],['performance','Period Assessment'],
-    ['rules','Scoring Rules'],['history','Snapshot History'],['settings','Settings']
+    ['rules','Scoring Rules'],['history','Snapshot History'],['appraisalHistory','Formal Appraisal History'],['settings','Settings']
   ];
   if (!starIntelLoadedKey && !starIntelLoading && !starIntelError) setTimeout(() => loadStarIntelData(), 0);
+  if (starAdminWorkspaceTab === 'appraisalHistory' && !starFormalAppraisalHistoryLoaded && !starFormalAppraisalHistoryLoading) setTimeout(() => loadStarFormalAppraisalHistory(), 0);
   const views = {
     overview:renderStarAdminOverview,
     game:starAdminCardHtml,
@@ -24513,6 +24593,7 @@ function renderStarTeacherAdmin() {
     performance:renderStarAdminPerformance,
     rules:renderStarAdminRules,
     history:renderStarAdminHistory,
+    appraisalHistory:renderStarFormalAppraisalHistory,
     settings:renderStarAdminSettings
   };
   return '<div><h2 style="font-family:\'Zilla Slab\',serif;margin:0 0 6px">Star Teacher Monitoring</h2>' +
