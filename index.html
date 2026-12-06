@@ -20058,7 +20058,7 @@ function renderSuperadmin() {
     <div class="card" style="border-color:var(--brick)">
       <h2 style="color:var(--brick)">Legacy Excel import (limited)</h2>
       ${!dangerZoneUnlocked ? dangerZoneLockHtml('import') : `
-      <div class="hint">Restore from a file produced by "Export to Excel" above. This replaces every teacher, subject, student, enrollment, subscription, and attendance record with what's in the file. Login accounts are never touched — they're not part of the backup.</div>
+      <div class="hint">This legacy Excel importer restores only selected operational records and is not a full-system recovery tool. Use Full Database & Storage Backup / Recovery above for complete database and Storage recovery.</div>
       <div class="row-form">
         <input type="file" id="importFileInput" accept=".xlsx" onchange="handleImportFile(event)">
       </div>
