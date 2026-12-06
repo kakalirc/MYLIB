@@ -20034,15 +20034,29 @@ function renderSuperadmin() {
       `}
     </div>
     ${bulkAcademicYearConfirmModalHtml()}
+    <div class="card" style="border-color:var(--forest)">
+      <h2 style="color:var(--forest)">Full Database &amp; Storage Backup / Recovery</h2>
+      ${!dangerZoneUnlocked ? dangerZoneLockHtml("export") : `
+      <div class="hint">Creates one compressed backup containing every public database table and the actual files in every Supabase Storage bucket. Sensitive credentials and Supabase Auth passwords are excluded. Keep the backup in a secure location.</div>
+      <div class="row-form"><button class="btn-primary" onclick="createFullBackup()">Download complete backup</button></div>
+      <div class="hint">Restore validates the package and stages Storage files before running the database restore transaction. Existing Supabase Auth users and Superadmin profiles are preserved. Storage finalization follows the database transaction and is reported separately if any file fails.</div>
+      <div class="row-form" style="align-items:center">
+        <input type="file" id="fullRestoreFile" accept=".json,.gz,.json.gz,application/json,application/gzip">
+        <input type="text" id="fullRestoreConfirm" placeholder="Type RESTORE FULL BACKUP" style="max-width:240px">
+        <button class="btn-small" style="background:var(--brick);color:#fff" onclick="restoreFullBackup()">Restore full backup</button>
+      </div>
+      <div id="fullBackupStatus" class="hint" role="status" aria-live="polite"></div>
+      `}
+    </div>
     <div class="card" style="border-color:var(--brick)">
-      <h2 style="color:var(--brick)">Export all data (for Access)</h2>
+      <h2 style="color:var(--brick)">Legacy Excel export (limited — for Access)</h2>
       ${!dangerZoneUnlocked ? dangerZoneLockHtml('export') : `
       <div class="hint">Downloads an Excel file with one sheet per table. In Access: File → Get External Data → From Excel, and import each sheet as a table.</div>
       <button class="btn-gold" onclick="exportExcel()">Export to Excel</button>
       `}
     </div>
     <div class="card" style="border-color:var(--brick)">
-      <h2 style="color:var(--brick)">Import backup</h2>
+      <h2 style="color:var(--brick)">Legacy Excel import (limited)</h2>
       ${!dangerZoneUnlocked ? dangerZoneLockHtml('import') : `
       <div class="hint">Restore from a file produced by "Export to Excel" above. This replaces every teacher, subject, student, enrollment, subscription, and attendance record with what's in the file. Login accounts are never touched — they're not part of the backup.</div>
       <div class="row-form">
@@ -31362,5 +31376,6 @@ document.head.appendChild(adminV2Loader);
 <script src="past-paper-discovery.js?v=20261112-discovery1"></script>
 <script src="question-bank-host.js?v=20261113-release2"></script>
 <script src="help-search.js?v=20261119-teacher3"></script>
+<script src="superadmin-backup.js?v=20261206-fullbackup1"></script>
 </body>
 </html>
