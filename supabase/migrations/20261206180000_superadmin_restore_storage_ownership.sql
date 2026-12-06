@@ -15,7 +15,7 @@ begin
   if coalesce(my_role(), '') <> 'Admin' or not coalesce(am_i_superuser_admin(), false) then
     raise exception 'Only a Superadmin can restore Storage object ownership.';
   end if;
-  if jsonb_typeof(p_objects) <> 'array' then
+  if coalesce(jsonb_typeof(p_objects), '') <> 'array' then
     raise exception 'Storage ownership manifest must be an array.';
   end if;
 
