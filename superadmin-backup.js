@@ -86,6 +86,7 @@
   }
 
   async function buildStreamingBackupBlob(base, buckets, inventory) {
+    const tableManifest = base.database.manifest.tables;
     const bucketManifest = (buckets || []).map(bucket => {
       const files = inventory.filter(o => o.bucket === bucket.name);
       return {
@@ -98,58 +99,99 @@
     });
     const totalBytes = inventory.reduce((sum, o) => sum + Number(o.size || 0), 0);
     const integrity = {
-      database_table_count: base.database.manifest.tables.length,
+      database_table_count: tableManifest.length,
       database_row_count: base.database.tables ? Object.values(base.database.tables).reduce((sum, rows) => sum + rows.length, 0) : 0,
       storage_bucket_count: bucketManifest.length,
       storage_object_count: inventory.length,
       storage_bytes: totalBytes
     };
-    if (typeof CompressionStream === 'undefined' && totalBytes > 25 * 1024 * 1024) throw new Error('This browser lacks gzip streaming support. Use current Chrome or Edge to back up Storage files larger than 25 MB.');
-    const prefix = JSON.stringify({
-      format: base.format, version: base.version, created_at: base.created_at,
-      application: base.application, database: base.database
-    }).slice(0, -1) + ',"storage":{"buckets":' + JSON.stringify(bucketManifest) + ',"objects":[';
+    if (typeof CompressionStream === 'undefined' && totalBytes > 25 * 1024 * 1024) {
+      throw new Error('This browser lacks gzip streaming support. Use current Chrome or Edge to back up Storage files larger than 25 MB.');
+    }
+
+    const topPrefix = JSON.stringify({
+      format: base.format, version: base.version, created_at: base.created_at, application: base.application
+    }).slice(0, -1);
+    const dbPrefix = JSON.stringify({
+      format: base.database.format,
+      version: base.database.version,
+      manifest: base.database.manifest,
+      consistency: base.database.consistency
+    }).slice(0, -1) + ',"tables":{';
+    const storagePrefix = '}},"storage":{"buckets":' + JSON.stringify(bucketManifest) + ',"objects":[';
     const suffix = ']},"integrity":' + JSON.stringify(integrity) + ',"exclusions":' + JSON.stringify(base.exclusions) + '}';
     const encoder = new TextEncoder();
-    let index = 0;
+
     let started = false;
+    let tableIndex = 0;
+    let rowIndex = 0;
+    let tableStarted = false;
+    let storageStarted = false;
+    let storageIndex = 0;
     let ended = false;
+
     const stream = new ReadableStream({
       async pull(controller) {
         try {
           if (!started) {
             started = true;
-            controller.enqueue(encoder.encode(prefix));
+            controller.enqueue(encoder.encode(topPrefix + ',"database":' + dbPrefix));
             return;
           }
-          if (index >= inventory.length) {
-            if (!ended) {
-              ended = true;
-              controller.enqueue(encoder.encode(suffix));
-              controller.close();
+          if (tableIndex < tableManifest.length) {
+            const table = tableManifest[tableIndex];
+            const rows = base.database.tables[table.table] || [];
+            if (!tableStarted) {
+              tableStarted = true;
+              controller.enqueue(encoder.encode((tableIndex ? ',' : '') + JSON.stringify(table.table) + ':['));
+              return;
             }
+            if (rowIndex < rows.length) {
+              const row = JSON.stringify(rows[rowIndex]);
+              controller.enqueue(encoder.encode((rowIndex ? ',' : '') + row));
+              rowIndex++;
+              return;
+            }
+            controller.enqueue(encoder.encode(']'));
+            tableIndex++;
+            rowIndex = 0;
+            tableStarted = false;
             return;
           }
-          const item = inventory[index];
-          setStatus('Downloading Storage file ' + (index + 1) + '/' + inventory.length + ': ' + item.bucket + '/' + item.path);
-          const { data: blob, error } = await sb.storage.from(item.bucket).download(item.path);
-          if (error) throw new Error('Could not download Storage object ' + item.bucket + '/' + item.path + ': ' + error.message);
-          const bytes = new Uint8Array(await blob.arrayBuffer());
-          if (item.size !== bytes.byteLength) throw new Error('Storage object size changed during backup: ' + item.bucket + '/' + item.path);
-          const object = {
-            ...item,
-            content_type: blob.type || item.content_type || 'application/octet-stream',
-            size: bytes.byteLength,
-            sha256: await sha256Hex(bytes),
-            base64: bytesToBase64(bytes)
-          };
-          controller.enqueue(encoder.encode((index ? ',' : '') + JSON.stringify(object)));
-          index++;
+          if (!storageStarted) {
+            storageStarted = true;
+            controller.enqueue(encoder.encode(storagePrefix));
+            return;
+          }
+          if (storageIndex < inventory.length) {
+            const item = inventory[storageIndex];
+            setStatus('Downloading Storage file ' + (storageIndex + 1) + '/' + inventory.length + ': ' + item.bucket + '/' + item.path);
+            const { data: blob, error } = await sb.storage.from(item.bucket).download(item.path);
+            if (error) throw new Error('Could not download Storage object ' + item.bucket + '/' + item.path + ': ' + error.message);
+            const bytes = new Uint8Array(await blob.arrayBuffer());
+            if (item.size !== bytes.byteLength) throw new Error('Storage object size changed during backup: ' + item.bucket + '/' + item.path);
+            const object = {
+              ...item,
+              content_type: blob.type || item.content_type || 'application/octet-stream',
+              size: bytes.byteLength,
+              sha256: await sha256Hex(bytes),
+              base64: bytesToBase64(bytes)
+            };
+            controller.enqueue(encoder.encode((storageIndex ? ',' : '') + JSON.stringify(object)));
+            storageIndex++;
+            return;
+          }
+          if (!ended) {
+            ended = true;
+            controller.enqueue(encoder.encode(suffix));
+            controller.close();
+          }
         } catch (error) {
           controller.error(error);
         }
       }
     });
+
     if (typeof CompressionStream !== 'undefined') {
       const compressed = stream.pipeThrough(new CompressionStream('gzip'));
       return { blob: await new Response(compressed).blob(), extension: 'json.gz' };
