@@ -76,6 +76,9 @@
           sha256: await sha256Hex(bytes),
           last_modified: entry.updated_at || entry.created_at || null,
           etag: entry.metadata && entry.metadata.eTag || null,
+          cache_control: entry.metadata && entry.metadata.cacheControl || null,
+          user_metadata: entry.metadata && entry.metadata.userMetadata || null,
+          storage_metadata: entry.metadata || null,
           base64: bytesToBase64(bytes)
         });
       }
@@ -279,10 +282,13 @@
         if (object.sha256 && (await sha256Hex(bytes)) !== object.sha256) throw new Error('Storage SHA-256 integrity check failed for ' + object.bucket + '/' + object.path + '.');
         const blob = new Blob([bytes], { type: object.content_type || 'application/octet-stream' });
         const { error } = await sb.storage.from(object.bucket).upload(stagingPath, blob, {
-          upsert: true, contentType: object.content_type || 'application/octet-stream'
+          upsert: true,
+          contentType: object.content_type || 'application/octet-stream',
+          cacheControl: object.cache_control || '3600',
+          metadata: object.user_metadata || undefined
         });
         if (error) throw new Error('Could not stage Storage object ' + object.bucket + '/' + object.path + ': ' + error.message);
-        staged.push({ bucket: object.bucket, originalPath: object.path, stagingPath, contentType: object.content_type });
+        staged.push({ bucket: object.bucket, originalPath: object.path, stagingPath, contentType: object.content_type, cacheControl: object.cache_control, userMetadata: object.user_metadata });
       }
 
       setStatus('Running full database preflight and transactional restore…');
@@ -302,7 +308,10 @@
           continue;
         }
         const { error: writeError } = await sb.storage.from(item.bucket).upload(item.originalPath, blob, {
-          upsert: true, contentType: item.contentType || blob.type || 'application/octet-stream'
+          upsert: true,
+          contentType: item.contentType || blob.type || 'application/octet-stream',
+          cacheControl: item.cacheControl || '3600',
+          metadata: item.userMetadata || undefined
         });
         if (writeError) {
           storageFailures.push(item.bucket + '/' + item.originalPath + ': ' + writeError.message);
