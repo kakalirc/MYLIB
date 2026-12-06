@@ -10034,8 +10034,18 @@ async function resetAllData() {
   // reset function below can't reach — removing a real login needs the service
   // role, via the same Edge Function used everywhere else in the app.
   const nonAdminUsers = data.users.filter(u => u.role !== 'Admin');
+  const removedLoginNames = [];
   for (const u of nonAdminUsers) {
-    await callAdminFunction({ action: 'delete', userId: u.id });
+    const { error: deleteError } = await callAdminFunction({ action: 'delete', userId: u.id });
+    if (deleteError) {
+      const alreadyRemoved = removedLoginNames.length
+        ? ' These earlier logins were already removed: ' + removedLoginNames.join(', ') + '.'
+        : '';
+      resetDoneMsg = 'Reset stopped before database deletion because the ' + u.role + ' login for ' + (u.username || u.id) + ' could not be removed: ' + deleteError + '.' + alreadyRemoved + ' Resolve the account issue and review the remaining logins before retrying.';
+      render();
+      return;
+    }
+    removedLoginNames.push((u.username || u.id) + ' (' + u.role + ')');
   }
   const { error } = await sb.rpc('full_database_reset');
   if (error) { resetDoneMsg = 'Could not complete the reset: ' + error.message; render(); return; }
