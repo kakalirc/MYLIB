@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 
 const app = readFileSync('index.html', 'utf8');
+const appraisal = readFileSync('teacher-appraisal/index.html', 'utf8');
 const help = readFileSync('help-search.js', 'utf8');
 const guide = readFileSync('guides-src/teacher.py', 'utf8');
 const attendanceMigration = readFileSync('supabase/migrations/20261205120000_attendance_single_source_schedule_reconciliation.sql', 'utf8');
@@ -26,6 +27,12 @@ const missingFunctions = requiredFunctions.filter(name => !app.includes('functio
 const requiredHelp = ["key: 'studentworkspace'","key: 'frequency'","key: 'weekly-setup'"];
 const missingHelp = requiredHelp.filter(value => !help.includes(value));
 const checks = [
+  [appraisal.includes("meaningful.has(String(f))") && appraisal.includes("Screen opens, tab visits, student/subject selection and daily tips are excluded."), 'Formal appraisal digital adoption counts meaningful completed actions, not navigation'],
+  [appraisal.includes("metric.id==='lib_methodology_workflow'") && appraisal.includes("context_verified") && appraisal.includes("student360_events"), 'Formal appraisal includes evidence-backed LIB Teaching Methodology workflow review'],
+  [appraisal.includes("inPeriod(x.updated_at)") && appraisal.includes("Availability is included only when its record was created during this appraisal period."), 'Learning support and availability evidence are scoped to the appraisal period'],
+  [appraisal.includes("String(x.updated_at||'').slice(0,10)>=start") && appraisal.includes("Only teacher notes updated during this appraisal period are included"), 'Professional record evidence is scoped to the appraisal period'],
+  [appraisal.includes("prepareRecommendedConfigV16") && appraisal.includes("draftEffectiveFrom='2027-01-01'") && appraisal.includes("lib_methodology_workflow"), 'Version 16 draft preparation preserves Version 15 and sets a next-full-period effective date'],
+  [app.includes("appraisalHistory") && app.includes("from('teacher_appraisal_audit')") && app.includes("row.details.after.status === 'finalised'"), 'Star Teacher displays every finalised formal appraisal version from the protected audit history'],
 
   [app.includes("p_student_id: studentId") && app.includes("student_id, student_name, student_code, subject_id, subject_name") && app.includes("value=\"activity\""), 'Teacher Student 360° usage stores student/subject context and exposes a Student Activity view'],
   [app.includes("title: 'Teacher Dashboard'") && app.includes("My Day, Action Centre, Student Care, Demos, Performance, Support and Notes"), 'Daily feature tip reflects the current dashboard tabs'],
