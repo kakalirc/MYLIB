@@ -1510,14 +1510,20 @@ function aiUsageUserLabel(r) {
 // who, role, which feature, when. No content. Fire-and-forget; never blocks or breaks the app.
 let trackOff = false;   // set once the server says SQL 49 is not there, so we stop trying
 const trackLast = {};   // feature → last time logged; screen opens are logged at most once a minute
-function trackUse(feature, once) {
+function trackUse(feature, once, context) {
   if (typeof starArm === 'function') starArm(feature);   // Star Teacher pop-up
   if (trackOff || !isLoggedIn || !currentUserId || biometricLockActive) return;
   const now = Date.now();
-  if (once && trackLast[feature] && now - trackLast[feature] < 60000) return;
-  trackLast[feature] = now;
+  const studentId = context && context.studentId ? String(context.studentId) : '';
+  const subjectId = context && context.subjectId ? String(context.subjectId) : '';
+  const dedupeKey = feature + (studentId ? ':' + studentId : '') + (subjectId ? ':' + subjectId : '');
+  if (once && trackLast[dedupeKey] && now - trackLast[dedupeKey] < 60000) return;
+  trackLast[dedupeKey] = now;
   try {
-    sb.rpc('log_app_event', { p_feature: feature }).then(r => {
+    const request = studentId
+      ? sb.rpc('log_app_event', { p_feature: feature, p_student_id: studentId, p_subject_id: subjectId || null })
+      : sb.rpc('log_app_event', { p_feature: feature });
+    request.then(r => {
       if (r && r.error && /log_app_event|schema cache|does not exist/i.test(r.error.message || '')) trackOff = true;
     }, () => {});
   } catch (e) {}
@@ -1881,7 +1887,7 @@ function toggleAppUsageRow(key) { appUsageExpanded[key] = !appUsageExpanded[key]
 async function appUsageSelect(from, to) {
   let rows = [];
   for (let i = 0; i < 200000; i += 1000) {
-    const r = await sb.from('app_events').select('user_id, role, linked_id, feature, created_at').gte('created_at', from).lt('created_at', to).not('feature', 'like', 'teacher.tip.%').order('created_at').order('id').range(i, i + 999);
+    const r = await sb.from('app_events').select('user_id, role, linked_id, feature, student_id, student_name, student_code, subject_id, subject_name, created_at').gte('created_at', from).lt('created_at', to).not('feature', 'like', 'teacher.tip.%').order('created_at').order('id').range(i, i + 999);
     if (r.error) return { error: r.error };
     rows = rows.concat(r.data || []);
     if (!r.data || r.data.length < 1000) break;
@@ -1930,6 +1936,16 @@ function appUsageHtml() {
   const byOrder = (a, b) => order(a) - order(b) || appUsageFeatureLabel(a).localeCompare(appUsageFeatureLabel(b));
   const arrow = key => `<span style="display:inline-block;width:14px;font-size:11px;color:var(--muted)">${appUsageExpanded[key] ? '▼' : '▶'}</span>`;
   const sub = (cols, html) => `<tr><td colspan="${cols}" style="background:var(--paper);padding:6px 10px 10px 28px">${html}</td></tr>`;
+  if (appUsageView === 'activity') {
+    const activity = rows.filter(r => r.role === 'Teacher' && r.student_id).slice().sort((a,b) => String(b.created_at).localeCompare(String(a.created_at)));
+    if (!activity.length) return '<div class="empty">No student-linked teacher activity recorded for this month yet. New activity will appear as teachers open Student 360° and select students or subjects.</div>';
+    return `<div class="table-scroll"><table><thead><tr><th>When (IST)</th><th>Teacher</th><th>Student</th><th>Student ID / Code</th><th>Subject</th><th>Activity</th></tr></thead><tbody>${activity.map(r => {
+      const teacher = appUsageUserLabel(r.user_id, r.role, r.linked_id);
+      const student = r.student_name || 'Student record';
+      const studentId = [r.student_code, r.student_id].filter(Boolean).join(' · ');
+      return `<tr><td>${esc(formatTimestampIST(r.created_at))}</td><td>${esc(teacher)}</td><td>${esc(student)}</td><td style="font-size:11px;max-width:190px;word-break:break-all">${esc(studentId)}</td><td>${esc(r.subject_name || '—')}</td><td>${esc(appUsageFeatureLabel(r.feature))}</td></tr>`;
+    }).join('')}</tbody></table></div><div class="hint">This is an activity trail, not proof of attention or comprehension. Screen visits and actions are recorded separately from data changes in Audit Log.</div>`;
+  }
   if (appUsageView === 'feature') {
     if (!rows.length) return '<div class="empty">Nothing logged this month.</div>';
     const by = {};
@@ -2744,9 +2760,20 @@ function teacherWorkspaceSetTab(tab) {
   const allowed = ['methodology','overview','lifecycle','studyplan','lessonprep','schedule','attendance','homework','progress','notes','subscription'];
   if (!allowed.includes(tab)) return;
   teacherWorkspaceActiveTab = tab;
-  // Record explicit Student 360° navigation in the existing global App Usage stream.
-  // Keep the event value limited to the fixed tab key; never include student/subject data.
-  trackUse('student360.tab.' + tab, true);
+  // Attribute each Student 360° tab visit to the selected student and subject.
+  trackUse('student360.tab.' + tab, true, { studentId: teacherWorkspaceStudentId, subjectId: teacherWorkspaceSubjectId });
+  render();
+}
+function teacherWorkspaceSelectStudent(id) {
+  teacherWorkspaceStudentId = id || '';
+  teacherWorkspaceSubjectId = '';
+  const student = data.students.find(x => x.id === teacherWorkspaceStudentId);
+  trackUse('student360.student.select', false, { studentId: teacherWorkspaceStudentId });
+  render();
+}
+function teacherWorkspaceSelectSubject(id) {
+  teacherWorkspaceSubjectId = id || '';
+  trackUse('student360.subject.select', false, { studentId: teacherWorkspaceStudentId, subjectId: teacherWorkspaceSubjectId });
   render();
 }
 let studyPlanTeacherStudentId = '';
@@ -21165,10 +21192,10 @@ function renderTeacherStudentWorkspace(teacher) {
       </div>
       <div style="display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-top:10px">
         <label style="display:flex;flex:2 1 300px;min-width:240px;align-items:center;gap:8px;font-size:13px">Student
-          <select aria-label="Select student" onchange="teacherWorkspaceStudentId=this.value;teacherWorkspaceSubjectId='';render()" style="flex:1;min-width:0;margin:0">${studentOptions}</select>
+          <select aria-label="Select student" onchange="teacherWorkspaceSelectStudent(this.value)" style="flex:1;min-width:0;margin:0">${studentOptions}</select>
         </label>
         <label style="display:flex;flex:1 1 180px;min-width:160px;align-items:center;gap:8px;font-size:13px">Subject
-          <select aria-label="Select subject" onchange="teacherWorkspaceSubjectId=this.value;render()" ${!mySubjects.length?'disabled':''} style="flex:1;min-width:0;margin:0"><option value="">Select subject…</option>${subjOptions}</select>
+          <select aria-label="Select subject" onchange="teacherWorkspaceSelectSubject(this.value)" ${!mySubjects.length?'disabled':''} style="flex:1;min-width:0;margin:0"><option value="">Select subject…</option>${subjOptions}</select>
         </label>
         <div style="display:flex;align-items:center;gap:7px;flex:0 1 auto;min-height:38px">
           <span class="hint" style="white-space:nowrap">${[gradeName,boardName].filter(Boolean).map(esc).join(' · ') || 'Student details'}</span>
@@ -23882,11 +23909,12 @@ function renderAppUsageAdmin() {
         ${!appUsageOpen ? `<span class="tag" style="margin-left:auto;font-size:11px;font-weight:400">which features people use</span>` : ''}
       </h2>
       ${appUsageOpen ? `
-      <div class="hint">Which parts of the app each person uses: screens opened and key actions (attendance, homework, practice papers, briefs, resources, chat, AI). Only who, what and when is kept, never marks, messages or money. Logins are in Audit Log.</div>
+      <div class="hint">Application-wide usage for all roles. Teacher Student 360° activity additionally records the selected student and subject so Admins can see who was worked with, which area was opened and when. Actual record changes remain in Audit Log; private message or homework content is not copied into App Usage.</div>
       <div class="row-form">
         <select onchange="setAppUsageView(this.value)">
           <option value="feature" ${appUsageView==='feature'?'selected':''}>By feature</option>
           <option value="user" ${appUsageView==='user'?'selected':''}>By user</option>
+          <option value="activity" ${appUsageView==='activity'?'selected':''}>Student activity (teacher)</option>
           <option value="notusing" ${appUsageView==='notusing'?'selected':''}>Not using (last 30 days)</option>
         </select>
         <select onchange="setAppUsageRole(this.value)">
