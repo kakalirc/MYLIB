@@ -83,7 +83,7 @@ begin
 
     select coalesce((entry->>'row_count')::bigint, 0)
       into v_expected
-    from jsonb_array_elements(v_manifest->'tables') entry
+    from jsonb_array_elements(v_manifest->'tables') as entries(entry)
     where entry->>'table'=v_table.table_name;
 
     execute format(
