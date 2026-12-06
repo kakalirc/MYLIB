@@ -119,6 +119,7 @@ This file records the production schema and requirements. It does not apply migr
 
 ### Verification status and remaining gate
 - JavaScript syntax checks for `superadmin-backup.js` and all inline scripts in `index.html` passed.
+- The Netlify deploy-preview check passed for the latest PR commit. This verifies the frontend build only; the new Supabase migrations are intentionally not applied to production.
 - Production schema inspection confirmed 100 public base tables, 7 Storage buckets, the four sensitive columns listed above, and the absence of existing Storage bucket RLS policies. The PR adds the required Superadmin-only policies.
 - No migration has been applied to production and no production data or Storage objects have been modified.
 - A disposable Supabase database branch was not created because it can incur additional compute charges. Therefore the SQL restore migration and full backup/restore round-trip have not yet been executed in an isolated database. PR #471 must remain draft and must not be merged/deployed until that test is completed without using production data.
