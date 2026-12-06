@@ -23992,7 +23992,7 @@ async function loadStarIntelData(force) {
       appUsageSelect(from, toDate.toISOString()),
       sb.from('star_teacher_scoring_rules').select('weights').eq('id', 'default').maybeSingle(),
       sb.from('star_teacher_score_snapshots')
-        .select('teacher_id,teacher_name,period_type,period_start,period_end,score,dimensions,evidence,created_at')
+        .select('teacher_id,teacher_name,period_type,period_start,period_end,score,weights,dimensions,evidence,created_at')
         .order('created_at', { ascending: false }).limit(100)
     ]);
     if (usage.error) throw usage.error;
@@ -24173,6 +24173,7 @@ async function saveStarIntelSnapshots() {
       period_start: range.start,
       period_end: range.end,
       score: result.score,
+      weights: Object.assign({}, starIntelRules),
       dimensions: result.dimensions,
       evidence: result.evidence,
       created_by: currentUserId
@@ -24186,15 +24187,13 @@ async function saveStarIntelSnapshots() {
 
   starIntelSaving = true;
   render();
-  const { error } = await sb.from('star_teacher_score_snapshots').upsert(rows, {
-    onConflict: 'teacher_id,period_type,period_start'
-  });
+  const { error } = await sb.from('star_teacher_score_snapshots').insert(rows);
   starIntelSaving = false;
 
   if (error) {
     starIntelMsg = 'Could not save snapshots: ' + error.message;
   } else {
-    starIntelMsg = 'Saved ' + rows.length + ' snapshots for ' + range.label + '. Historical scores are preserved.';
+    starIntelMsg = 'Saved ' + rows.length + ' snapshots for ' + range.label + '. A new immutable snapshot revision has been saved; previous saves are retained.';
     starIntelLoadedKey = '';
   }
   await loadStarIntelData(true);
@@ -24244,7 +24243,7 @@ function renderStarTeacherIntelligence() {
         '<div class="hint">Only completed action events contribute to activity evidence. The LIB workflow measure checks that a student has a study plan, a tracked lesson-preparation brief and a class marked in the selected period. Student 360° screen opens provide context but earn no points by themselves.</div>'
       : '') +
     '<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">Scoring weights and methodology dimensions</summary>' +
-      '<div class="hint" style="padding-top:8px">Weights are relative and normalised across applicable dimensions only. Categories with no assigned work in the selected period are excluded, not scored as zero. Saved snapshots are not recalculated when weights change.</div>' +
+      '<div class="hint" style="padding-top:8px">Weights are relative and normalised across applicable dimensions only. Categories with no assigned work in the selected period are excluded, not scored as zero. Each save creates a new immutable snapshot revision, including the exact weights used. Earlier snapshots are retained.</div>' +
       starIntelWeightsHtml() +
       '<button class="btn-small" ' + (starIntelSaving ? 'disabled' : '') + ' onclick="saveStarIntelRules()">Save weights</button>' +
     '</details>' +
@@ -24253,11 +24252,11 @@ function renderStarTeacherIntelligence() {
       ' onclick="saveStarIntelSnapshots()">Save ' + (starIntelType === 'week' ? 'weekly' : 'monthly') + ' snapshots</button></div>' +
     (starIntelMsg ? '<div class="hint" style="margin-top:8px">' + esc(starIntelMsg) + '</div>' : '') +
     '<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">Saved score history (' + saved.length + ')</summary>' +
-      '<div class="table-scroll"><table><tr><th>Teacher</th><th>Period</th><th>Score</th><th>Saved</th></tr>' +
+      '<div class="table-scroll"><table><tr><th>Teacher</th><th>Period</th><th>Score</th><th>Weights</th><th>Saved</th></tr>' +
       saved.slice(0, 50).map(snapshot =>
         '<tr><td>' + esc(snapshot.teacher_name || 'Teacher') + '</td><td>' +
         esc(snapshot.period_start) + ' – ' + esc(snapshot.period_end) + '</td><td><b>' +
-        snapshot.score + '</b></td><td>' + esc(formatTimestampIST(snapshot.created_at)) + '</td></tr>'
+        snapshot.score + '</b></td><td>' + esc(Object.entries(snapshot.weights || {}).map(([key,value]) => key + ':' + value).join(', ')) + '</td><td>' + esc(formatTimestampIST(snapshot.created_at)) + '</td></tr>'
       ).join('') +
       '</table></div>' +
     '</details>' +
