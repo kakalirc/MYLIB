@@ -1514,8 +1514,15 @@ function trackUse(feature, once, context) {
   if (typeof starArm === 'function') starArm(feature);   // Star Teacher pop-up
   if (trackOff || !isLoggedIn || !currentUserId || biometricLockActive) return;
   const now = Date.now();
-  const studentId = context && context.studentId ? String(context.studentId) : '';
-  const subjectId = context && context.subjectId ? String(context.subjectId) : '';
+  let studentId = context && context.studentId ? String(context.studentId) : '';
+  let subjectId = context && context.subjectId ? String(context.subjectId) : '';
+  // For established teacher actions outside Student 360°, attach only the form's active student context.
+  if (!studentId && currentRole === 'Teacher') {
+    if (feature.startsWith('homework.')) { studentId = hwTeacherStudentId || hwFilterStudentId || ''; subjectId = hwTeacherSubjectId || ''; }
+    else if (feature.startsWith('studyplan.')) { studentId = studyPlanTeacherStudentId || ''; subjectId = studyPlanTeacherSubjectId || ''; }
+    else if (feature === 'attendance.give') { studentId = logDraft.studentId || ''; subjectId = logDraft.subjectId || ''; }
+    else if (feature === 'class.schedule') { studentId = weeklyPatternDraft.studentId || ''; subjectId = weeklyPatternDraft.subjectId || ''; }
+  }
   const dedupeKey = feature + (studentId ? ':' + studentId : '') + (subjectId ? ':' + subjectId : '');
   if (once && trackLast[dedupeKey] && now - trackLast[dedupeKey] < 60000) return;
   trackLast[dedupeKey] = now;
@@ -21113,6 +21120,8 @@ function renderTeacherStudentWorkspace(teacher) {
   const mySubjects = byName(subjectsForStudentAndTeacher(student.id, teacher.id));
   const subject = mySubjects.find(s => s.id === teacherWorkspaceSubjectId) || mySubjects[0] || null;
   if (subject && teacherWorkspaceSubjectId !== subject.id) teacherWorkspaceSubjectId = subject.id;
+  // Count entry into the workspace's current student/subject context, including its default tab.
+  trackUse('student360.tab.' + teacherWorkspaceActiveTab, true, { studentId: student.id, subjectId: subject ? subject.id : '' });
   const gradeName = student.gradeId ? (grades.find(g => g.id === student.gradeId) || {}).name || '' : '';
   const boardName = student.boardId ? (boards.find(b => b.id === student.boardId) || {}).name || '' : '';
   const plan = subject ? (data.studyPlans || []).find(p => p.studentId === student.id && p.subjectId === subject.id) : null;
