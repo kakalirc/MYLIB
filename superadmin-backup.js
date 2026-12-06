@@ -25,6 +25,12 @@
     }
   }
 
+  async function sha256Hex(bytes) {
+    if (!crypto.subtle) throw new Error('Secure browser cryptography is required for Storage integrity checks.');
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    return Array.from(digest, b => b.toString(16).padStart(2, '0')).join('');
+  }
+
   function bytesToBase64(bytes) {
     let binary = '';
     const chunk = 0x8000;
@@ -67,6 +73,7 @@
           path,
           content_type: blob.type || (entry.metadata && entry.metadata.mimetype) || 'application/octet-stream',
           size: bytes.byteLength,
+          sha256: await sha256Hex(bytes),
           last_modified: entry.updated_at || entry.created_at || null,
           etag: entry.metadata && entry.metadata.eTag || null,
           base64: bytesToBase64(bytes)
@@ -264,6 +271,7 @@
         setStatus('Staging Storage file ' + (i + 1) + '/' + objects.length + ': ' + object.bucket + '/' + object.path);
         const bytes = base64ToBytes(object.base64);
         if (Number(object.size) !== bytes.byteLength) throw new Error('Storage size check failed for ' + object.bucket + '/' + object.path + '.');
+        if (object.sha256 && (await sha256Hex(bytes)) !== object.sha256) throw new Error('Storage SHA-256 integrity check failed for ' + object.bucket + '/' + object.path + '.');
         const blob = new Blob([bytes], { type: object.content_type || 'application/octet-stream' });
         const { error } = await sb.storage.from(object.bucket).upload(stagingPath, blob, {
           upsert: true, contentType: object.content_type || 'application/octet-stream'
