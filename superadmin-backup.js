@@ -6,6 +6,7 @@
 (function () {
   const STAGING_ROOT = '__mylib_restore_staging';
   const MAX_PAGE = 500;
+  const RESTORE_PAGE = 100;
 
   function setStatus(message, isError) {
     const el = document.getElementById('fullBackupStatus');
@@ -273,6 +274,8 @@
     let staged = [];
     const createdBuckets = [];
     let databaseCommitted = false;
+    let restoreJobId = null;
+    let restoreCommitUncertain = false;
     try {
       assertSuperadmin();
       const fileInput = document.getElementById('fullRestoreFile');
@@ -313,8 +316,30 @@
       const backupId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + Math.random().toString(36).slice(2));
       await ensureBuckets(backup.storage.buckets || [], createdBuckets);
 
-      // Stage every object under a separate prefix first. If staging or database
-      // preflight fails, live paths remain untouched and staging is removed.
+      setStatus('Creating restore staging job and uploading database rows in small batches…');
+      const { data: restoreJob, error: restoreStartError } = await sb.rpc('superadmin_restore_start', {
+        p_manifest: manifest
+      });
+      if (restoreStartError) throw new Error('Could not start database restore staging: ' + restoreStartError.message);
+      restoreJobId = restoreJob && restoreJob.job_id;
+      if (!restoreJobId) throw new Error('Database restore staging did not return a job ID.');
+
+      for (let t = 0; t < manifest.tables.length; t++) {
+        const table = manifest.tables[t];
+        const rows = backup.database.tables[table.table];
+        for (let offset = 0; offset < rows.length; offset += RESTORE_PAGE) {
+          const pageRows = rows.slice(offset, offset + RESTORE_PAGE);
+          setStatus('Staging database table ' + (t + 1) + '/' + manifest.tables.length + ': ' + table.table +
+            ' (' + Math.min(offset + pageRows.length, rows.length) + '/' + rows.length + ')…');
+          const { error } = await sb.rpc('superadmin_restore_stage_page', {
+            p_job_id: restoreJobId, p_table: table.table, p_rows: pageRows, p_offset: offset
+          });
+          if (error) throw new Error('Could not stage restore rows for ' + table.table + ' at row ' + offset + ': ' + error.message);
+        }
+      }
+
+      // Stage every Storage object under a separate prefix. If staging or the
+      // database preflight fails, live object paths remain untouched.
       const objects = backup.storage.objects || [];
       for (let i = 0; i < objects.length; i++) {
         const object = objects[i];
@@ -334,13 +359,36 @@
         staged.push({ bucket: object.bucket, originalPath: object.path, stagingPath, contentType: object.content_type, cacheControl: object.cache_control, userMetadata: object.user_metadata, ownerId: object.owner_id });
       }
 
-      setStatus('Running full database preflight and transactional restore…');
-      const { data: restoreResult, error: restoreError } = await sb.rpc('superadmin_restore_full_backup', {
-        p_database: backup.database
+      setStatus('Running full database preflight and atomic restore transaction…');
+      let restoreResult = null;
+      const { data: commitData, error: restoreError } = await sb.rpc('superadmin_restore_commit', {
+        p_job_id: restoreJobId
       });
-      if (restoreError) throw new Error('Database restore rolled back: ' + restoreError.message);
+      if (!restoreError) {
+        restoreResult = commitData;
+      } else {
+        // A gateway timeout can occur after PostgreSQL commits. Query the durable
+        // job status before deciding whether it is safe to remove staged files.
+        const { data: statusData, error: statusError } = await sb.rpc('superadmin_restore_status', { p_job_id: restoreJobId });
+        if (!statusError && statusData && statusData.status === 'committed') {
+          restoreResult = statusData.result;
+        } else {
+          const { error: cancelError } = await sb.rpc('superadmin_restore_cancel', { p_job_id: restoreJobId });
+          const { data: afterCancel, error: afterCancelError } = await sb.rpc('superadmin_restore_status', { p_job_id: restoreJobId });
+          if (!afterCancelError && afterCancel && afterCancel.status === 'committed') {
+            restoreResult = afterCancel.result;
+          } else if (!afterCancelError && afterCancel && afterCancel.status === 'missing' && !cancelError) {
+            restoreJobId = null;
+            throw new Error('Database restore did not commit; staged data was cancelled. ' + restoreError.message);
+          } else {
+            restoreCommitUncertain = true;
+            throw new Error('Could not confirm whether the database restore committed. Staged Storage files have been retained for safety. Check restore status before retrying. ' + restoreError.message);
+          }
+        }
+      }
       if (!restoreResult || restoreResult.status !== 'database_restored') throw new Error('Database restore did not return a verified success status.');
       databaseCommitted = true;
+      restoreJobId = null;
 
       const storageFailures = [];
       try { await applyBucketSettings(backup.storage.buckets || []); }
@@ -402,14 +450,28 @@
       if (confirmInput) confirmInput.value = '';
     } catch (error) {
       console.error('MY LIB full restore failed:', error);
-      if (!databaseCommitted) {
+      if (!databaseCommitted && restoreJobId && !restoreCommitUncertain) {
+        try {
+          const { data: jobStatus } = await sb.rpc('superadmin_restore_status', { p_job_id: restoreJobId });
+          if (jobStatus && jobStatus.status === 'committed') databaseCommitted = true;
+          else {
+            await sb.rpc('superadmin_restore_cancel', { p_job_id: restoreJobId });
+            const { data: finalStatus } = await sb.rpc('superadmin_restore_status', { p_job_id: restoreJobId });
+            if (finalStatus && finalStatus.status === 'committed') databaseCommitted = true;
+            else restoreJobId = null;
+          }
+        } catch (_) { restoreCommitUncertain = true; }
+      }
+      if (!databaseCommitted && !restoreCommitUncertain) {
         await removeStagedObjects(staged);
         for (const bucketName of createdBuckets) {
           try { await sb.storage.deleteBucket(bucketName); } catch (_) {}
         }
         setStatus(error.message || String(error), true);
+      } else if (restoreCommitUncertain) {
+        setStatus('RESTORE COMMIT STATUS UNCERTAIN. No staged Storage files or buckets were deleted. Do not retry until the database restore status is checked. ' + (error.message || String(error)), true);
       } else {
-        setStatus('Database restore committed, but Storage cleanup/finalization needs attention: ' + (error.message || String(error)), true);
+        setStatus('Database restore committed, but Storage finalization needs attention. The staged files were retained where possible; retry Storage finalization using the same backup. ' + (error.message || String(error)), true);
       }
     }
   };
