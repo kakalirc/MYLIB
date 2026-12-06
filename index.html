@@ -10032,25 +10032,19 @@ async function resetAllData() {
   const input = document.getElementById('resetConfirmInput');
   const val = input ? input.value.trim().toUpperCase() : '';
   if (val !== 'RESET') { resetDoneMsg = 'Type RESET (exactly) in the box, then click again.'; render(); return; }
-  // Teacher/Student/Parent logins live in Supabase Auth, a separate system the
-  // reset function below can't reach — removing a real login needs the service
-  // role, via the same Edge Function used everywhere else in the app.
+  // Run the transactional database reset BEFORE touching Supabase Auth.
+  // If the database reset fails, no user login has been removed.
+  const { error } = await sb.rpc('full_database_reset');
+  if (error) { resetDoneMsg = 'Could not complete the reset; no login accounts were removed: ' + error.message; render(); return; }
+
+  // Only after the database transaction succeeds do we remove non-Admin Auth
+  // accounts. Superadmin/Admin accounts are never sent to the delete function.
   const nonAdminUsers = data.users.filter(u => u.role !== 'Admin');
-  const removedLoginNames = [];
+  const failedLoginRemovals = [];
   for (const u of nonAdminUsers) {
     const { error: deleteError } = await callAdminFunction({ action: 'delete', userId: u.id });
-    if (deleteError) {
-      const alreadyRemoved = removedLoginNames.length
-        ? ' These earlier logins were already removed: ' + removedLoginNames.join(', ') + '.'
-        : '';
-      resetDoneMsg = 'Reset stopped before database deletion because the ' + u.role + ' login for ' + (u.username || u.id) + ' could not be removed: ' + deleteError + '.' + alreadyRemoved + ' Resolve the account issue and review the remaining logins before retrying.';
-      render();
-      return;
-    }
-    removedLoginNames.push((u.username || u.id) + ' (' + u.role + ')');
+    if (deleteError) failedLoginRemovals.push((u.username || u.id) + ' (' + u.role + '): ' + deleteError);
   }
-  const { error } = await sb.rpc('full_database_reset');
-  if (error) { resetDoneMsg = 'Could not complete the reset: ' + error.message; render(); return; }
 
   data.teachers = [];
   data.subjects = [];
@@ -10082,7 +10076,7 @@ async function resetAllData() {
   data.users = data.users.filter(u => u.role === 'Admin').map(u => ({ ...u, adminName: '', adminEmail: '', adminAddress: '', photo: '' }));
   myPhoto = '';
   selectedTeacherId = ''; selectedSubjectId = ''; selectedStudentId = '';
-  resetDoneMsg = `Full reset completed on ${todayStr}. Admin logins were kept (profile details cleared); everything else — all records, Categories, Grades, Boards, Subject Names, fee setup, UPI settings, Expenses, Announcements, Notifications, Login Activity, and Audit Log — was removed, and Student/Teacher code numbering was reset to start fresh. Recommended: run this once in the SQL Editor to keep things running smoothly after a large delete like this — VACUUM ANALYZE scheduled_classes, teacher_availability, teacher_leave, sessions, notifications, subscriptions, student_subjects, student_phone_numbers, parent_students, subjects, students, teachers, fee_settings, expenses, category_grades, categories, grades, boards, subject_names, announcements, admin_phone_numbers, login_log, audit_log, profiles;`;
+  resetDoneMsg = `Full reset completed on ${todayStr}. All Admin/Superadmin logins were preserved; Superadmin profile details remain intact. Operational records, fee setup, Expenses, Announcements, Notifications, Login Activity and Audit Log were cleared, and Student/Teacher code numbering was reset. ` + (failedLoginRemovals.length ? 'WARNING: Some Teacher/Student/Parent logins could not be removed and need review: ' + failedLoginRemovals.join('; ') : 'Teacher/Student/Parent logins were removed.') + ' Recommended: run VACUUM ANALYZE during a maintenance window if database performance requires it.';
   if (input) input.value = '';
   render();
 }
