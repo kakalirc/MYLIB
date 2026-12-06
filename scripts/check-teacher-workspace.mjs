@@ -26,12 +26,14 @@ const missingFunctions = requiredFunctions.filter(name => !app.includes('functio
 const requiredHelp = ["key: 'studentworkspace'","key: 'frequency'","key: 'weekly-setup'"];
 const missingHelp = requiredHelp.filter(value => !help.includes(value));
 const checks = [
+
+  [app.includes("p_student_id: studentId") && app.includes("student_id, student_name, student_code, subject_id, subject_name") && app.includes("value=\"activity\""), 'Teacher Student 360° usage stores student/subject context and exposes a Student Activity view'],
   [app.includes("title: 'Teacher Dashboard'") && app.includes("My Day, Action Centre, Student Care, Demos, Performance, Support and Notes"), 'Daily feature tip reflects the current dashboard tabs'],
   [app.includes("title: 'Student 360°'") && app.includes("Student Lifecycle"), 'Daily feature tip covers the current Student 360° workflow'],
   [teacherAuditMigration.includes('on public.homework') && teacherAuditMigration.includes('on public.study_plans') && teacherAuditMigration.includes('on public.student_subject_frequency') && teacherAuditMigration.match(/execute function public\.log_audit_event\(\)/g)?.length === 3, 'Teacher homework, study plans and frequency mutations use the existing global Audit Log trigger'],
   [superadminMigration.includes('full_database_reset()') && superadminMigration.includes('import_backup_data(jsonb)') && superadminMigration.includes('truncate_audit_log_before(timestamp with time zone)') && superadminMigration.includes('truncate_login_log_before(timestamp with time zone)') && superadminMigration.includes('or not am_i_superuser_admin()'), 'Destructive maintenance RPC migration requires Superadmin'],
   ...['methodology','overview','lifecycle','studyplan','lessonprep','schedule','attendance','homework','progress','notes','subscription'].map(tab => [
-    app.includes("trackUse('student360.tab.' + tab, true)") && app.includes("const allowed = ['methodology','overview','lifecycle','studyplan','lessonprep','schedule','attendance','homework','progress','notes','subscription']"),
+    app.includes("trackUse('student360.tab.' + tab, true, { studentId: teacherWorkspaceStudentId, subjectId: teacherWorkspaceSubjectId })") && app.includes("const allowed = ['methodology','overview','lifecycle','studyplan','lessonprep','schedule','attendance','homework','progress','notes','subscription']"),
     'Student 360° tab usage uses the existing global tracker (' + tab + ')'
   ]),
   [app.includes("title: 'My Availability'") && app.includes("subtab: 'availability'"), 'Daily feature tip opens My Availability inside Class Schedule'],
