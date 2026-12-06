@@ -115,12 +115,14 @@ begin
     raise exception 'Restore page exceeds the manifest row count for %.',p_table;
   end if;
 
+  if exists (select 1 from jsonb_array_elements(p_rows) as r(value) where jsonb_typeof(r.value) <> 'object') then
+    raise exception 'Restore page for % must contain only JSON objects.',p_table;
+  end if;
   if exists (
     select 1
     from jsonb_array_elements(p_rows) as r(value),
          lateral jsonb_object_keys(r.value) as k(key)
-    where jsonb_typeof(r.value) <> 'object'
-       or not (k.key = any(v_columns))
+    where not (k.key = any(v_columns))
        or k.key ~* '(^|_)(password|passwd|secret|credential|api_key|token|jwt|private_key|client_secret|service_role_key|signing_key|encryption_key)(_|$)'
   ) then
     raise exception 'Restore page for % contains invalid or sensitive columns.',p_table;
