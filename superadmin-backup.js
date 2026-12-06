@@ -111,29 +111,43 @@
     }).slice(0, -1) + ',"storage":{"buckets":' + JSON.stringify(bucketManifest) + ',"objects":[';
     const suffix = ']},"integrity":' + JSON.stringify(integrity) + ',"exclusions":' + JSON.stringify(base.exclusions) + '}';
     const encoder = new TextEncoder();
+    let index = 0;
+    let started = false;
+    let ended = false;
     const stream = new ReadableStream({
-      start(controller) {
-        (async () => {
-          controller.enqueue(encoder.encode(prefix));
-          for (let i = 0; i < inventory.length; i++) {
-            const item = inventory[i];
-            setStatus('Downloading Storage file ' + (i + 1) + '/' + inventory.length + ': ' + item.bucket + '/' + item.path);
-            const { data: blob, error } = await sb.storage.from(item.bucket).download(item.path);
-            if (error) throw new Error('Could not download Storage object ' + item.bucket + '/' + item.path + ': ' + error.message);
-            const bytes = new Uint8Array(await blob.arrayBuffer());
-            if (item.size !== bytes.byteLength) throw new Error('Storage object size changed during backup: ' + item.bucket + '/' + item.path);
-            const object = {
-              ...item,
-              content_type: blob.type || item.content_type || 'application/octet-stream',
-              size: bytes.byteLength,
-              sha256: await sha256Hex(bytes),
-              base64: bytesToBase64(bytes)
-            };
-            controller.enqueue(encoder.encode((i ? ',' : '') + JSON.stringify(object)));
+      async pull(controller) {
+        try {
+          if (!started) {
+            started = true;
+            controller.enqueue(encoder.encode(prefix));
+            return;
           }
-          controller.enqueue(encoder.encode(suffix));
-          controller.close();
-        })().catch(error => controller.error(error));
+          if (index >= inventory.length) {
+            if (!ended) {
+              ended = true;
+              controller.enqueue(encoder.encode(suffix));
+              controller.close();
+            }
+            return;
+          }
+          const item = inventory[index];
+          setStatus('Downloading Storage file ' + (index + 1) + '/' + inventory.length + ': ' + item.bucket + '/' + item.path);
+          const { data: blob, error } = await sb.storage.from(item.bucket).download(item.path);
+          if (error) throw new Error('Could not download Storage object ' + item.bucket + '/' + item.path + ': ' + error.message);
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          if (item.size !== bytes.byteLength) throw new Error('Storage object size changed during backup: ' + item.bucket + '/' + item.path);
+          const object = {
+            ...item,
+            content_type: blob.type || item.content_type || 'application/octet-stream',
+            size: bytes.byteLength,
+            sha256: await sha256Hex(bytes),
+            base64: bytesToBase64(bytes)
+          };
+          controller.enqueue(encoder.encode((index ? ',' : '') + JSON.stringify(object)));
+          index++;
+        } catch (error) {
+          controller.error(error);
+        }
       }
     });
     if (typeof CompressionStream !== 'undefined') {
