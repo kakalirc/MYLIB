@@ -101,13 +101,13 @@ This file records the production schema and requirements. It does not apply migr
 ### Full database backup
 - Superadmin UI now has a dedicated Full Database & Storage Backup / Recovery section; the existing Excel workflow is explicitly labelled legacy/limited.
 - The backup manifest inventories all current public base tables, row counts, columns, primary keys and foreign keys.
-- The browser pages every table through the Superadmin-only read API, checks page totals against the manifest, and packages all rows into a versioned JSON backup.
+- The browser starts a private, expiring database snapshot job. The database takes SHARE locks on all public tables while copying rows into a private snapshot schema, so the snapshot is point-in-time consistent; browser pagination reads the immutable snapshot after those locks are released. Snapshot rows are removed when export finishes (or expire after two hours).
 - Credential/token columns and Supabase Auth credentials are excluded and listed in the package exclusions.
 - A compressed `.json.gz` package is downloaded using native browser compression where supported.
 
 ### Storage backup
 - The backup enumerates every Storage bucket and downloads each object's actual bytes.
-- The package includes bucket configuration, object paths, content types, cache settings, custom metadata, sizes and SHA-256 checksums.
+- The package includes bucket configuration, object paths, content types, cache settings, custom metadata, available owner IDs, sizes and SHA-256 checksums. Restore reapplies ownership for existing Auth users where possible.
 - New Storage RLS policies grant bucket/object read and management rights only to authenticated Superadmins. Existing role policies remain in force for non-Superadmins.
 
 ### Restore
@@ -115,10 +115,10 @@ This file records the production schema and requirements. It does not apply migr
 - Database row deletion and insertion run in one PostgreSQL transaction. Foreign keys are temporarily disabled only within that transaction and are explicitly checked before commit; any failure raises an exception and rolls the transaction back.
 - Existing Auth users are never created or deleted. Admin/Superadmin profiles are preserved; non-Admin profile rows are upserted only for Auth identities that already exist.
 - Tables containing required secrets (`unlock_settings`, `ka_guest_sessions`) are preserved in place. Non-secret settings in `ai_settings` and `ka_settings` are restored while their live API key/worker token fields are retained.
-- Storage files are first uploaded to a staging prefix. After the database transaction commits, staged files are copied to their original paths and staging objects are removed. If Storage finalization fails, the UI reports a partial restore explicitly and allows retry; PostgreSQL and Storage cannot share one atomic transaction.
+- Storage files are first uploaded to a staging prefix and checksum-verified. After the database transaction commits, staged files are uploaded to their original paths, verified again, and ownership is reapplied for existing Auth users. Bucket configuration is restored after the database commit. If Storage finalization or ownership restoration fails, the UI reports a partial restore explicitly and allows retry; PostgreSQL and Storage cannot share one atomic transaction.
 
 ### Verification status and remaining gate
-- JavaScript syntax check for `superadmin-backup.js` passed.
+- JavaScript syntax checks for `superadmin-backup.js` and all inline scripts in `index.html` passed.
 - Production schema inspection confirmed 100 public base tables, 7 Storage buckets, the four sensitive columns listed above, and the absence of existing Storage bucket RLS policies. The PR adds the required Superadmin-only policies.
 - No migration has been applied to production and no production data or Storage objects have been modified.
 - A disposable Supabase database branch was not created because it can incur additional compute charges. Therefore the SQL restore migration and full backup/restore round-trip have not yet been executed in an isolated database. PR #471 must remain draft and must not be merged/deployed until that test is completed without using production data.
