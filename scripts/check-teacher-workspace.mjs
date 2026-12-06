@@ -8,6 +8,7 @@ const guide = readFileSync('guides-src/teacher.py', 'utf8');
 const attendanceMigration = readFileSync('supabase/migrations/20261205120000_attendance_single_source_schedule_reconciliation.sql', 'utf8');
 const teacherAuditMigration = readFileSync('supabase/migrations/20261206101000_audit_teacher_workflow_tables.sql', 'utf8');
 const superadminMigration = readFileSync('supabase/migrations/20261206100000_superadmin_guard_destructive_admin_rpcs.sql', 'utf8');
+const teacherAppraisalAccessMigration = readFileSync('supabase/migrations/20261206130000_teacher_appraisal_teacher_read_access.sql', 'utf8');
 const require = createRequire(import.meta.url);
 const workspaceUtils = require('../teacher-workspace-utils.js');
 
@@ -34,6 +35,8 @@ const checks = [
   [appraisal.includes('reviewed_within_period') && appraisal.includes('plans_changed_after_period') && appraisal.includes('Not historically recoverable'), 'Study Plan and homework scores do not use post-period changes as historical evidence'],
   [appraisal.includes("prepareRecommendedConfigV16") && appraisal.includes("draftEffectiveFrom='2027-01-01'") && appraisal.includes("lib_methodology_workflow"), 'Version 16 draft preparation preserves Version 15 and sets a next-full-period effective date'],
   [app.includes("appraisalHistory") && app.includes("from('teacher_appraisal_audit')") && app.includes("row.details.after.status === 'finalised'"), 'Star Teacher displays every finalised formal appraisal version from the protected audit history'],
+  [app.includes("get_my_finalised_teacher_appraisals") && app.includes('renderTeacherFormalAppraisal(teacher)') && app.includes('teacherFormalAppraisalRows.length'), 'Teacher Star Teacher exposes the finalised appraisal section without adding a separate menu'],
+  [teacherAppraisalAccessMigration.includes("details->'after'->>'status' = 'finalised'") && teacherAppraisalAccessMigration.includes("details->'after'->>'teacher_id'") && teacherAppraisalAccessMigration.includes('revoke all on function') && teacherAppraisalAccessMigration.includes('grant execute on function'), 'Teacher appraisal history RPC returns only own finalised AFTER snapshots and is explicitly permissioned'],
 
   [app.includes("p_student_id: studentId") && app.includes("student_id, student_name, student_code, subject_id, subject_name") && app.includes("value=\"activity\""), 'Teacher Student 360° usage stores student/subject context and exposes a Student Activity view'],
   [app.includes("title: 'Teacher Dashboard'") && app.includes("My Day, Action Centre, Student Care, Demos, Performance, Support and Notes"), 'Daily feature tip reflects the current dashboard tabs'],
