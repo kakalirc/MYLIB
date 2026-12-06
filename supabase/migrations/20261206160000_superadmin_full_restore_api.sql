@@ -25,6 +25,7 @@ declare
   v_actual integer;
   v_live_count integer;
   v_preserved text[] := array[]::text[];
+  v_secret_merge text[] := array['ai_settings','ka_settings'];
   v_restored jsonb := '{}'::jsonb;
   v_fk record;
   v_join text;
@@ -146,6 +147,10 @@ begin
   where c.table_schema='public'
     and c.column_name ~* '(^|_)(password|passwd|secret|credential|api_key|token|jwt|private_key|client_secret|service_role_key|signing_key|encryption_key)(_|$)';
 
+  -- These two tables can be safely upserted without exporting/replacing their
+  -- nullable live secrets. Required-secret tables remain preserved in place.
+  v_preserved := array_remove(v_preserved, 'ai_settings');
+  v_preserved := array_remove(v_preserved, 'ka_settings');
   -- Profiles are upserted below; never truncate them or modify Admin profiles.
   v_preserved := array_append(v_preserved, 'profiles');
 
@@ -159,7 +164,7 @@ begin
     where table_schema='public' and table_type='BASE TABLE'
     order by table_name
   loop
-    if not (v_table.table_name = any(v_preserved)) then
+    if not (v_table.table_name = any(v_preserved)) and not (v_table.table_name = any(v_secret_merge)) then
       execute format('delete from public.%I', v_table.table_name);
     end if;
   end loop;
@@ -202,6 +207,11 @@ begin
       'insert into public.%I (%s) overriding system value select %s from jsonb_array_elements($1) as rows(item)',
       v_name, v_columns, v_select_columns
     );
+    if v_name = any(v_secret_merge) then
+      -- ai_settings.api_key and ka_settings.worker_lease_token are omitted from
+      -- the export and left untouched on existing rows; both columns are nullable.
+      v_sql := v_sql || ' on conflict (id) do update set ' || v_update_columns;
+    end if;
     execute v_sql using v_rows;
     v_restored := v_restored || jsonb_build_object(v_name, jsonb_array_length(v_rows));
   end loop;
@@ -293,6 +303,7 @@ begin
     'status', 'database_restored',
     'restored_rows_by_table', v_restored,
     'preserved_tables', to_jsonb(v_preserved),
+    'secret_configuration_tables_merged', to_jsonb(v_secret_merge),
     'auth_users_created_or_deleted', 0,
     'message', 'Database restore committed. Auth identities and sensitive configuration tables were preserved.'
   );
