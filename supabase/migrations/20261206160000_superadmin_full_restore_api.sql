@@ -34,6 +34,9 @@ declare
   v_sequence text;
   v_max numeric;
   v_profile_id uuid;
+  v_live_columns text[];
+  v_manifest_columns text[];
+  v_profile_rows integer;
 begin
   if coalesce(my_role(), '') <> 'Admin' or not coalesce(am_i_superuser_admin(), false) then
     raise exception 'Only a Superadmin can restore a full backup.';
@@ -73,6 +76,17 @@ begin
     if not (v_table_data ? v_name) or jsonb_typeof(v_table_data->v_name) <> 'array' then
       raise exception 'Backup data is missing table %.', v_name;
     end if;
+    select coalesce(array_agg(c.column_name order by c.ordinal_position), array[]::text[])
+      into v_live_columns
+    from information_schema.columns c
+    where c.table_schema='public' and c.table_name=v_name
+      and c.column_name !~* '(^|_)(password|passwd|secret|credential|api_key|token|jwt|private_key|client_secret|service_role_key|signing_key|encryption_key)(_|$)';
+    select coalesce(array_agg(x.column_name order by x.ordinality), array[]::text[])
+      into v_manifest_columns
+    from jsonb_array_elements_text(v_table.entry->'columns') with ordinality x(column_name, ordinality);
+    if v_live_columns <> v_manifest_columns then
+      raise exception 'Schema columns do not match for %. No data was changed.', v_name;
+    end if;
     v_expected := coalesce((v_table.entry->>'row_count')::integer, -1);
     v_actual := jsonb_array_length(v_table_data->v_name);
     if v_expected < 0 or v_expected <> v_actual then
@@ -93,6 +107,16 @@ begin
       raise exception 'Backup for % contains an unknown, generated or sensitive column.', v_name;
     end if;
   end loop;
+
+  if exists (
+    select 1 from jsonb_object_keys(v_table_data) as supplied(table_name)
+    where not exists (
+      select 1 from jsonb_array_elements(v_manifest_tables) m(value)
+      where m.value->>'table' = supplied.table_name
+    )
+  ) then
+    raise exception 'Backup contains table data that is not declared in its manifest.';
+  end if;
 
   -- Do not create or delete Auth users. A profile can only be restored if its
   -- Auth identity already exists in this Supabase project.
@@ -165,7 +189,7 @@ begin
     end if;
 
     v_sql := format(
-      'insert into public.%I (%s) overriding system value select %s from jsonb_array_elements($1) item',
+      'insert into public.%I (%s) overriding system value select %s from jsonb_array_elements($1) as rows(item)',
       v_name, v_columns, v_select_columns
     );
     execute v_sql using v_rows;
@@ -188,8 +212,8 @@ begin
     if v_columns is not null then
       v_sql := format(
         'insert into public.profiles (%s) overriding system value
-         select %s from jsonb_array_elements($1) item
-         where coalesce((jsonb_populate_record(null::public.profiles, item)).role, '''') <> ''Admin''
+         select %s from jsonb_array_elements($1) as rows(item)
+         where coalesce((jsonb_populate_record(null::public.profiles, rows.item)).role, '''') <> ''Admin''
          on conflict (id) do update set %s
          where public.profiles.role <> ''Admin''',
         v_columns, v_select_columns,
@@ -202,7 +226,8 @@ begin
            )))
       );
       execute v_sql using v_table_data->'profiles';
-      v_restored := v_restored || jsonb_build_object('profiles_non_admin_upserted', jsonb_array_length(v_table_data->'profiles'));
+      select count(*) into v_profile_rows from jsonb_array_elements(v_table_data->'profiles') p(value) where coalesce(p.value->>'role','') <> 'Admin';
+      v_restored := v_restored || jsonb_build_object('profiles_non_admin_upserted', v_profile_rows);
     end if;
   end if;
 
