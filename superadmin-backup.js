@@ -48,7 +48,7 @@
     return bytes;
   }
 
-  async function listAllStorageFiles(bucketName, prefix, result) {
+  async function listStorageInventory(bucketName, prefix, result) {
     let offset = 0;
     while (true) {
       const { data, error } = await sb.storage.from(bucketName).list(prefix, {
@@ -61,32 +61,86 @@
         const isFolder = entry.id == null && entry.metadata == null;
         if (isFolder) {
           if (path !== STAGING_ROOT && !path.startsWith(STAGING_ROOT + '/')) {
-            await listAllStorageFiles(bucketName, path, result);
+            await listStorageInventory(bucketName, path, result);
           }
           continue;
         }
         if (path === STAGING_ROOT || path.startsWith(STAGING_ROOT + '/')) continue;
-        const { data: blob, error: downloadError } = await sb.storage.from(bucketName).download(path);
-        if (downloadError) throw new Error('Could not download Storage object ' + bucketName + '/' + path + ': ' + downloadError.message);
-        const bytes = new Uint8Array(await blob.arrayBuffer());
         result.push({
           bucket: bucketName,
           path,
-          content_type: blob.type || (entry.metadata && entry.metadata.mimetype) || 'application/octet-stream',
-          size: bytes.byteLength,
-          sha256: await sha256Hex(bytes),
+          content_type: (entry.metadata && entry.metadata.mimetype) || 'application/octet-stream',
+          size: Number((entry.metadata && (entry.metadata.size || entry.metadata.contentLength)) || 0),
           last_modified: entry.updated_at || entry.created_at || null,
+          created_at: entry.created_at || null,
           owner_id: entry.owner || entry.owner_id || null,
           etag: entry.metadata && entry.metadata.eTag || null,
           cache_control: entry.metadata && entry.metadata.cacheControl || null,
-          user_metadata: entry.metadata && entry.metadata.userMetadata || null,
-          storage_metadata: entry.metadata || null,
-          base64: bytesToBase64(bytes)
+          user_metadata: entry.user_metadata || (entry.metadata && entry.metadata.userMetadata) || null,
+          storage_metadata: entry.metadata || null
         });
       }
       if (entries.length < 1000) break;
       offset += entries.length;
     }
+  }
+
+  async function buildStreamingBackupBlob(base, buckets, inventory) {
+    const bucketManifest = (buckets || []).map(bucket => {
+      const files = inventory.filter(o => o.bucket === bucket.name);
+      return {
+        name: bucket.name, id: bucket.id, public: !!bucket.public,
+        file_size_limit: bucket.file_size_limit || null,
+        allowed_mime_types: bucket.allowed_mime_types || null,
+        object_count: files.length,
+        object_bytes: files.reduce((sum, o) => sum + Number(o.size || 0), 0)
+      };
+    });
+    const totalBytes = inventory.reduce((sum, o) => sum + Number(o.size || 0), 0);
+    const integrity = {
+      database_table_count: base.database.manifest.tables.length,
+      database_row_count: base.database.tables ? Object.values(base.database.tables).reduce((sum, rows) => sum + rows.length, 0) : 0,
+      storage_bucket_count: bucketManifest.length,
+      storage_object_count: inventory.length,
+      storage_bytes: totalBytes
+    };
+    const prefix = JSON.stringify({
+      format: base.format, version: base.version, created_at: base.created_at,
+      application: base.application, database: base.database
+    }).slice(0, -1) + ',"storage":{"buckets":' + JSON.stringify(bucketManifest) + ',"objects":[';
+    const suffix = ']},"integrity":' + JSON.stringify(integrity) + ',"exclusions":' + JSON.stringify(base.exclusions) + '}';
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream({
+      start(controller) {
+        (async () => {
+          controller.enqueue(encoder.encode(prefix));
+          for (let i = 0; i < inventory.length; i++) {
+            const item = inventory[i];
+            setStatus('Downloading Storage file ' + (i + 1) + '/' + inventory.length + ': ' + item.bucket + '/' + item.path);
+            const { data: blob, error } = await sb.storage.from(item.bucket).download(item.path);
+            if (error) throw new Error('Could not download Storage object ' + item.bucket + '/' + item.path + ': ' + error.message);
+            const bytes = new Uint8Array(await blob.arrayBuffer());
+            if (item.size && item.size !== bytes.byteLength) throw new Error('Storage object size changed during backup: ' + item.bucket + '/' + item.path);
+            const object = {
+              ...item,
+              content_type: blob.type || item.content_type || 'application/octet-stream',
+              size: bytes.byteLength,
+              sha256: await sha256Hex(bytes),
+              base64: bytesToBase64(bytes)
+            };
+            controller.enqueue(encoder.encode((i ? ',' : '') + JSON.stringify(object)));
+          }
+          controller.enqueue(encoder.encode(suffix));
+          controller.close();
+        })().catch(error => controller.error(error));
+      }
+    });
+    if (typeof CompressionStream !== 'undefined') {
+      const compressed = stream.pipeThrough(new CompressionStream('gzip'));
+      return { blob: await new Response(compressed).blob(), extension: 'json.gz' };
+    }
+    if (totalBytes > 25 * 1024 * 1024) throw new Error('This browser lacks gzip streaming support. Use current Chrome or Edge to back up Storage files larger than 25 MB.');
+    return { blob: await new Response(stream).blob(), extension: 'json' };
   }
 
   async function compressBackup(text) {
