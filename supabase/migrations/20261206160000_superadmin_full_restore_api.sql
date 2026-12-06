@@ -42,8 +42,8 @@ begin
     raise exception 'Only a Superadmin can restore a full backup.';
   end if;
 
-  if jsonb_typeof(p_database) <> 'object'
-     or p_database->>'format' <> 'MYLIB_FULL_BACKUP'
+  if coalesce(jsonb_typeof(p_database), '') <> 'object'
+     or coalesce(p_database->>'format', '') <> 'MYLIB_FULL_BACKUP'
      or coalesce((p_database->>'version')::integer, 0) <> 1 then
     raise exception 'Unsupported or invalid MY LIB backup format.';
   end if;
@@ -51,14 +51,25 @@ begin
   v_manifest := p_database->'manifest';
   v_manifest_tables := v_manifest->'tables';
   v_table_data := p_database->'tables';
-  if jsonb_typeof(v_manifest_tables) <> 'array' or jsonb_typeof(v_table_data) <> 'object' then
+  if coalesce(jsonb_typeof(v_manifest), '') <> 'object'
+     or coalesce(jsonb_typeof(v_manifest_tables), '') <> 'array'
+     or coalesce(jsonb_typeof(v_table_data), '') <> 'object' then
     raise exception 'Backup is missing its table manifest or table data.';
   end if;
 
   select count(*) into v_live_count
   from information_schema.tables
   where table_schema='public' and table_type='BASE TABLE';
-  if jsonb_array_length(v_manifest_tables) <> v_live_count then
+  if jsonb_array_length(v_manifest_tables) <> v_live_count
+     or (select count(distinct value->>'table') from jsonb_array_elements(v_manifest_tables)) <> v_live_count
+     or exists (
+       select 1 from information_schema.tables live
+       where live.table_schema='public' and live.table_type='BASE TABLE'
+         and not exists (
+           select 1 from jsonb_array_elements(v_manifest_tables) m(value)
+           where m.value->>'table'=live.table_name
+         )
+     ) then
     raise exception 'Backup table inventory does not match this database schema. No data was changed.';
   end if;
 
