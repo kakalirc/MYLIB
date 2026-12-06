@@ -24500,7 +24500,7 @@ async function loadStarFormalAppraisalHistory(force) {
     ]);
     if (periodResult.error) throw periodResult.error;
     const auditRows = [];
-    for (let from = 0; from < 1000000; from += 1000) {
+    for (let from = 0; ; from += 1000) {
       const auditResult = await sb.from('teacher_appraisal_audit')
         .select('id,entity_id,action,actor_id,details,created_at')
         .eq('entity_type','teacher_appraisals')
