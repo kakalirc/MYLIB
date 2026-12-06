@@ -45,7 +45,7 @@ begin
 
   -- Expired snapshots are removed on the next backup start. Jobs also expire
   -- automatically after two hours if the browser closes before cleanup.
-  delete from backup_private.jobs where expires_at < now();
+  delete from backup_private.jobs where expires_at < now() or created_by = auth.uid();
 
   select string_agg(format('public.%I', table_name), ', ' order by table_name)
     into v_lock_list
