@@ -3158,7 +3158,7 @@ async function generateResearchBrief() {
   if (note) { researchNotes = [note, ...(researchNotes || [])]; researchBankQs = []; }
   else if (r.data.saveError) researchBrief.error = 'Could not save automatically: ' + r.data.saveError + '. Press Save to try again.';
   if (/\n## From your Question Bank\n/.test(researchBrief.text)) researchBankQs = [];
-  trackUse('brief.make');
+  trackUse('brief.make', false, { studentId: ask.studentId, subjectId: researchDraft.subjectId });
   render();
 }
 // One Question Bank question as a line for the AI and the saved brief: "question (type · marks · year)".
@@ -23930,12 +23930,347 @@ function starAdminCardHtml() {
 }
 
 
+// STAR_TEACHER_INTELLIGENCE_V1 — additive; legacy Star Teacher scoring is not modified.
+let starIntelType = 'month';
+let starIntelDate = todayStr;
+let starIntelEvents = [];
+let starIntelSnapshots = [];
+let starIntelRules = { delivery: 30, studentCare: 25, planning: 20, assessment: 15, methodology: 10 };
+let starIntelLoading = false, starIntelLoadedKey = '', starIntelError = '', starIntelSaving = false, starIntelMsg = '';
+
+function starIntelRange() {
+  const d = new Date(starIntelDate + 'T12:00:00');
+  if (starIntelType === 'month') {
+    const start = starIntelDate.slice(0, 7) + '-01';
+    const endDate = new Date(Number(start.slice(0, 4)), Number(start.slice(5, 7)), 0);
+    return {
+      start,
+      end: endDate.getFullYear() + '-' + String(endDate.getMonth() + 1).padStart(2, '0') + '-' + String(endDate.getDate()).padStart(2, '0'),
+      label: monthLabelOf(start.slice(0, 7)),
+      key: start
+    };
+  }
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  const start = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const endDate = new Date(d);
+  endDate.setDate(endDate.getDate() + 6);
+  const end = endDate.getFullYear() + '-' + String(endDate.getMonth() + 1).padStart(2, '0') + '-' + String(endDate.getDate()).padStart(2, '0');
+  return { start, end, label: start + ' to ' + end, key: start };
+}
+
+function starIntelPeriodChanged(type, date) {
+  if (type) starIntelType = type;
+  if (date) starIntelDate = date;
+  starIntelLoadedKey = '';
+  starIntelError = '';
+  loadStarIntelData(true);
+}
+
+function starIntelAction(event) {
+  return [
+    'attendance.give', 'homework.assign', 'homework.review', 'studyplan.save',
+    'paper.make', 'paper.assign', 'paper.mark', 'brief.make', 'resource.share'
+  ].includes(String(event.feature || ''));
+}
+
+async function loadStarIntelData(force) {
+  if (currentRole !== 'Admin' || !sb || starIntelLoading) return;
+  const range = starIntelRange();
+  const key = starIntelType + ':' + range.key;
+  if (!force && starIntelLoadedKey === key) return;
+
+  starIntelLoading = true;
+  starIntelError = '';
+  render();
+
+  const from = new Date(range.start + 'T00:00:00+05:30').toISOString();
+  const toDate = new Date(range.end + 'T00:00:00+05:30');
+  toDate.setDate(toDate.getDate() + 1);
+
+  try {
+    const [usage, rules, snapshots] = await Promise.all([
+      appUsageSelect(from, toDate.toISOString()),
+      sb.from('star_teacher_scoring_rules').select('weights').eq('id', 'default').maybeSingle(),
+      sb.from('star_teacher_score_snapshots')
+        .select('teacher_id,teacher_name,period_type,period_start,period_end,score,weights,dimensions,evidence,created_at')
+        .order('created_at', { ascending: false }).limit(100)
+    ]);
+    if (usage.error) throw usage.error;
+    if (rules.error) throw rules.error;
+    if (snapshots.error) throw snapshots.error;
+
+    starIntelEvents = usage.rows || [];
+    if (rules.data && rules.data.weights) starIntelRules = Object.assign({}, starIntelRules, rules.data.weights);
+    starIntelSnapshots = snapshots.data || [];
+    starIntelLoadedKey = key;
+  } catch (error) {
+    starIntelError = (error && error.message) || String(error);
+  } finally {
+    starIntelLoading = false;
+    render();
+  }
+}
+
+function starIntelScore(teacher, range) {
+  const events = starIntelEvents.filter(event =>
+    event.role === 'Teacher' &&
+    event.linked_id === teacher.id &&
+    event.created_at &&
+    starDay(event.created_at) >= range.start &&
+    starDay(event.created_at) <= range.end
+  );
+  const meaningfulActions = events.filter(starIntelAction);
+  const studentsWithActions = new Set(meaningfulActions.map(event => event.student_id).filter(Boolean));
+
+  const sessions = data.sessions.filter(session =>
+    session.teacherId === teacher.id && session.date >= range.start && session.date <= range.end
+  );
+  const onTimeClasses = sessions.filter(session =>
+    session.createdAt && starDayDiff(session.date, starDay(session.createdAt)) <= 0
+  ).length;
+
+  const teacherHomework = homeworkData.filter(item => item.teacherId === teacher.id);
+  const submittedHomework = teacherHomework.filter(item =>
+    item.submittedAt && starDay(item.submittedAt) >= range.start && starDay(item.submittedAt) <= range.end
+  );
+  const homeworkReviewedFast = submittedHomework.filter(item =>
+    item.reviewedAt &&
+    new Date(item.reviewedAt) >= new Date(item.submittedAt) &&
+    new Date(item.reviewedAt) - new Date(item.submittedAt) <= 48 * 60 * 60 * 1000
+  ).length;
+
+  const plans = (data.studyPlans || []).filter(plan =>
+    plan.teacherId === teacher.id && starDay(plan.createdAt || plan.updatedAt) <= range.end
+  );
+  const activeStudents = studentsForTeacher(teacher.id).filter(student => !student.archived);
+  const plannedStudentIds = new Set(plans.map(plan => plan.studentId));
+  const studentsWithPlans = activeStudents.filter(student => plannedStudentIds.has(student.id)).length;
+
+  const eventCount = feature => events.filter(event => event.feature === feature).length;
+  const papersAssigned = eventCount('paper.assign');
+  const papersReviewed = eventCount('paper.mark');
+
+  // LIB workflow sequence: a plan exists, lesson prep is recorded for the student,
+  // and a class is marked for that same student during the selected period.
+  const studentsWithLessonPrep = new Set(events
+    .filter(event => event.feature === 'brief.make' && event.student_id)
+    .map(event => event.student_id));
+  const studentsWithClassMarked = new Set(events
+    .filter(event => event.feature === 'attendance.give' && event.student_id)
+    .map(event => event.student_id));
+  const studentsWithClassesThisPeriod = new Set(sessions.map(session => session.studentId).filter(Boolean));
+  const workflowStudentPool = studentsWithClassesThisPeriod.size
+    ? studentsWithClassesThisPeriod
+    : new Set(activeStudents.map(student => student.id));
+  const studentsWithCompleteWorkflow = [...workflowStudentPool].filter(studentId =>
+    plannedStudentIds.has(studentId) &&
+    studentsWithLessonPrep.has(studentId) &&
+    studentsWithClassMarked.has(studentId)
+  ).length;
+
+  const percentage = (numerator, denominator) =>
+    denominator > 0 ? Math.min(100, 100 * numerator / denominator) : 0;
+  const dimensions = {
+    delivery: percentage(onTimeClasses, sessions.length),
+    studentCare: percentage(homeworkReviewedFast, submittedHomework.length),
+    planning: percentage(studentsWithPlans, activeStudents.length),
+    assessment: percentage(papersReviewed, papersAssigned),
+    methodology: percentage(studentsWithCompleteWorkflow, workflowStudentPool.size)
+  };
+
+  // Do not penalise a teacher for dimensions with no applicable assigned work this period.
+  const applicable = {
+    delivery: sessions.length > 0,
+    studentCare: submittedHomework.length > 0,
+    planning: activeStudents.length > 0,
+    assessment: papersAssigned > 0,
+    methodology: studentsWithClassesThisPeriod.size > 0
+  };
+  const totalWeight = Object.keys(applicable).reduce((total, key) =>
+    total + (applicable[key] ? Math.max(0, Number(starIntelRules[key]) || 0) : 0), 0
+  ) || 1;
+  const score = Math.round(Object.keys(dimensions).reduce((total, key) =>
+    total + (applicable[key] ? dimensions[key] * Math.max(0, Number(starIntelRules[key]) || 0) : 0), 0
+  ) / totalWeight);
+
+  return {
+    teacher, score, dimensions,
+    evidence: {
+      classesMarkedSameDay: onTimeClasses,
+      classesInPeriod: sessions.length,
+      homeworkReviewedWithin48h: homeworkReviewedFast,
+      homeworkSubmitted: submittedHomework.length,
+      studentsWithStudyPlans: studentsWithPlans,
+      activeStudents: activeStudents.length,
+      papersReviewed,
+      papersAssigned,
+      studentsWithLessonPrep: studentsWithLessonPrep.size,
+      studentsWithClassMarked: studentsWithClassMarked.size,
+      studentsWithCompleteWorkflow,
+      studentsInPeriodWorkflow: workflowStudentPool.size,
+      studentsWithMeaningfulActions: studentsWithActions.size,
+      meaningfulActions: meaningfulActions.length,
+      student360Events: events.filter(event => String(event.feature || '').startsWith('student360.')).length
+    }
+  };
+}
+
+function starIntelWeightsHtml() {
+  const labels = {
+    delivery: 'Class delivery',
+    studentCare: 'Student care',
+    planning: 'Study planning',
+    assessment: 'Assessment',
+    methodology: 'LIB workflow sequence'
+  };
+  return Object.keys(labels).map(key =>
+    '<label style="display:inline-flex;align-items:center;gap:5px;margin:4px 12px 4px 0">' +
+    labels[key] + ' <input id="star-intel-weight-' + key + '" type="number" min="0" max="100" value="' +
+    (Number(starIntelRules[key]) || 0) + '" style="width:64px"></label>'
+  ).join('');
+}
+
+async function saveStarIntelRules() {
+  if (starIntelSaving) return;
+  const weights = {};
+  ['delivery', 'studentCare', 'planning', 'assessment', 'methodology'].forEach(key => {
+    const input = document.getElementById('star-intel-weight-' + key);
+    weights[key] = input
+      ? Math.max(0, Math.min(100, Number(input.value) || 0))
+      : (Number(starIntelRules[key]) || 0);
+  });
+  if (!Object.values(weights).some(value => value > 0)) {
+    starIntelMsg = 'At least one weight must be greater than zero.';
+    render();
+    return;
+  }
+
+  starIntelSaving = true;
+  render();
+  const { error } = await sb.from('star_teacher_scoring_rules').upsert({
+    id: 'default', weights, updated_by: currentUserId, updated_at: new Date().toISOString()
+  }, { onConflict: 'id' });
+  starIntelSaving = false;
+
+  if (error) {
+    starIntelMsg = 'Could not save weights: ' + error.message;
+  } else {
+    starIntelRules = weights;
+    starIntelMsg = 'Weights saved. Existing Star Teacher points and saved snapshots are unchanged.';
+  }
+  render();
+}
+
+async function saveStarIntelSnapshots() {
+  if (starIntelSaving) return;
+  const range = starIntelRange();
+  const rows = data.teachers.filter(teacher => !teacher.archived).map(teacher => {
+    const result = starIntelScore(teacher, range);
+    return {
+      teacher_id: teacher.id,
+      teacher_name: teacherLabel(teacher),
+      period_type: starIntelType,
+      period_start: range.start,
+      period_end: range.end,
+      score: result.score,
+      weights: Object.assign({}, starIntelRules),
+      dimensions: result.dimensions,
+      evidence: result.evidence,
+      created_by: currentUserId
+    };
+  });
+  if (!rows.length) {
+    starIntelMsg = 'No active teachers were available to snapshot.';
+    render();
+    return;
+  }
+
+  starIntelSaving = true;
+  render();
+  const { error } = await sb.from('star_teacher_score_snapshots').insert(rows);
+  starIntelSaving = false;
+
+  if (error) {
+    starIntelMsg = 'Could not save snapshots: ' + error.message;
+  } else {
+    starIntelMsg = 'Saved ' + rows.length + ' snapshots for ' + range.label + '. A new immutable snapshot revision has been saved; previous saves are retained.';
+    starIntelLoadedKey = '';
+  }
+  await loadStarIntelData(true);
+  render();
+}
+
+function renderStarTeacherIntelligence() {
+  const range = starIntelRange();
+  if (!starIntelLoadedKey && !starIntelLoading && !starIntelError) setTimeout(() => loadStarIntelData(), 0);
+  const rows = starIntelLoadedKey
+    ? data.teachers.filter(teacher => !teacher.archived)
+      .map(teacher => starIntelScore(teacher, range))
+      .sort((a, b) => b.score - a.score)
+    : [];
+  const saved = starIntelSnapshots.filter(snapshot => snapshot.period_type === starIntelType);
+
+  return '<div class="card" style="margin-top:14px;border-top:3px solid var(--gold)">' +
+    '<h2 style="margin-top:0">Star Teacher Performance Intelligence</h2>' +
+    '<div class="hint">Evidence-based completed-work reporting; separate from the Star Teacher game, formal Teacher Appraisal and Teacher Performance Intelligence.</div>' +
+    '<div class="row-form" style="margin-top:10px">' +
+      '<select onchange="starIntelPeriodChanged(this.value,null)">' +
+        '<option value="week" ' + (starIntelType === 'week' ? 'selected' : '') + '>Weekly report</option>' +
+        '<option value="month" ' + (starIntelType === 'month' ? 'selected' : '') + '>Monthly report</option>' +
+      '</select>' +
+      '<label>Reference date <input type="date" value="' + escAttr(starIntelDate) + '" onchange="starIntelPeriodChanged(null,this.value)"></label>' +
+      '<b>' + esc(range.label) + '</b>' +
+    '</div>' +
+    (starIntelError
+      ? '<div class="hint" style="color:var(--brick)">Could not load: ' + esc(starIntelError) + '. Apply the new migration before testing this panel.</div>'
+      : '') +
+    (starIntelLoading ? '<div class="hint">Loading…</div>' : '') +
+    (starIntelLoadedKey
+      ? '<div class="table-scroll"><table class="no-stack">' +
+        '<tr><th>#</th><th>Teacher</th><th>Score /100</th><th>Delivery</th><th>Student care</th><th>Planning</th><th>Assessment</th><th>LIB workflow</th></tr>' +
+        rows.map((result, index) =>
+          '<tr><td>' + (index + 1) + '</td><td><b>' + esc(teacherLabel(result.teacher)) + '</b></td><td><b>' +
+          result.score + '</b></td>' +
+          ['delivery', 'studentCare', 'planning', 'assessment', 'methodology']
+            .map(key => '<td>' + Math.round(result.dimensions[key]) + '%</td>').join('') +
+          '</tr><tr><td colspan="8"><details><summary style="cursor:pointer">Evidence · ' +
+          esc(teacherLabel(result.teacher)) + '</summary><div class="hint" style="padding:6px 0">' +
+          Object.entries(result.evidence).map(([key, value]) =>
+            esc(key.replace(/([A-Z])/g, ' $1')) + ': <b>' + Number(value) + '</b>'
+          ).join(' · ') + '</div></details></td></tr>'
+        ).join('') +
+        '</table></div>' +
+        '<div class="hint">Only completed action events contribute to activity evidence. The LIB workflow measure checks that a student has a study plan, a tracked lesson-preparation brief and a class marked in the selected period. Student 360° screen opens provide context but earn no points by themselves.</div>'
+      : '') +
+    '<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">Scoring weights and methodology dimensions</summary>' +
+      '<div class="hint" style="padding-top:8px">Weights are relative and normalised across applicable dimensions only. Categories with no assigned work in the selected period are excluded, not scored as zero. Each save creates a new immutable snapshot revision, including the exact weights used. Earlier snapshots are retained.</div>' +
+      starIntelWeightsHtml() +
+      '<button class="btn-small" ' + (starIntelSaving ? 'disabled' : '') + ' onclick="saveStarIntelRules()">Save weights</button>' +
+    '</details>' +
+    '<div style="margin-top:12px"><button class="btn-primary" ' +
+      (!starIntelLoadedKey || starIntelSaving ? 'disabled' : '') +
+      ' onclick="saveStarIntelSnapshots()">Save ' + (starIntelType === 'week' ? 'weekly' : 'monthly') + ' snapshots</button></div>' +
+    (starIntelMsg ? '<div class="hint" style="margin-top:8px">' + esc(starIntelMsg) + '</div>' : '') +
+    '<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">Saved score history (' + saved.length + ')</summary>' +
+      '<div class="table-scroll"><table><tr><th>Teacher</th><th>Period</th><th>Score</th><th>Weights</th><th>Saved</th></tr>' +
+      saved.slice(0, 50).map(snapshot =>
+        '<tr><td>' + esc(snapshot.teacher_name || 'Teacher') + '</td><td>' +
+        esc(snapshot.period_start) + ' – ' + esc(snapshot.period_end) + '</td><td><b>' +
+        snapshot.score + '</b></td><td>' + esc(Object.entries(snapshot.weights || {}).map(([key,value]) => key + ':' + value).join(', ')) + '</td><td>' + esc(formatTimestampIST(snapshot.created_at)) + '</td></tr>'
+      ).join('') +
+      '</table></div>' +
+    '</details>' +
+  '</div>';
+}
+// END STAR_TEACHER_INTELLIGENCE_V1
+
 function renderStarTeacherAdmin() {
-  // The existing leaderboard, game switch, start date and teacher drill-down remain unchanged.
+  // Existing Star Teacher game retained; intelligence is an additive Admin panel.
   return `<div>
     <h2 style="font-family:'Zilla Slab',serif;margin:0 0 6px">Star Teacher Monitoring</h2>
     <div class="hint" style="margin-bottom:14px">Monitor each teacher's monthly points, level, badges and activity breakdown. The existing game settings are available here too.</div>
     ${starSafe(() => starAdminCardHtml(), 'Admin monitoring page')}
+    ${starSafe(() => renderStarTeacherIntelligence(), 'Performance intelligence')}
   </div>`;
 }
 
