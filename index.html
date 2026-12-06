@@ -24542,11 +24542,6 @@ async function loadStarFormalAppraisalHistory(force) {
 
 function renderStarFormalAppraisalHistory() {
   const rows = starFormalAppraisalHistoryRows || [];
-  const metricRows = snapshot => (snapshot.category_scores || []).flatMap(category =>
-    (category.subcategories || []).flatMap(subcategory =>
-      (subcategory.metrics || []).map(metric => ({category:category.name,subcategory:subcategory.name,metric}))
-    )
-  );
   return '<div class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><h3 style="margin:0">Formal Teacher Appraisal History</h3><button class="btn-small" '+(starFormalAppraisalHistoryLoading?'disabled':'')+' onclick="loadStarFormalAppraisalHistory(true)">↻ Refresh history</button></div>' +
     '<div class="hint" style="margin:8px 0 14px">Every finalisation is retained as a read-only historical version. Reopening and finalising again adds another version; it does not replace the earlier finalised snapshot. Each entry includes its original score, category and criterion breakdown, evidence, observations and exact framework configuration.</div>' +
     (starFormalAppraisalHistoryError ? '<div class="hint" style="color:var(--brick)">Could not load formal appraisal history: '+esc(starFormalAppraisalHistoryError)+'</div>' : '') +
