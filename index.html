@@ -1523,8 +1523,12 @@ function trackUse(feature, once, context) {
     const request = studentId
       ? sb.rpc('log_app_event', { p_feature: feature, p_student_id: studentId, p_subject_id: subjectId || null })
       : sb.rpc('log_app_event', { p_feature: feature });
-    request.then(r => {
-      if (r && r.error && /log_app_event|schema cache|does not exist/i.test(r.error.message || '')) trackOff = true;
+    request.then(async r => {
+      if (r && r.error && studentId) {
+        // Keep legacy application-wide tracking alive until the context migration is applied.
+        const fallback = await sb.rpc('log_app_event', { p_feature: feature });
+        if (fallback && fallback.error && /log_app_event|schema cache|does not exist/i.test(fallback.error.message || '')) trackOff = true;
+      } else if (r && r.error && /log_app_event|schema cache|does not exist/i.test(r.error.message || '')) trackOff = true;
     }, () => {});
   } catch (e) {}
 }
@@ -1891,7 +1895,11 @@ function toggleAppUsageRow(key) { appUsageExpanded[key] = !appUsageExpanded[key]
 async function appUsageSelect(from, to) {
   let rows = [];
   for (let i = 0; i < 200000; i += 1000) {
-    const r = await sb.from('app_events').select('user_id, role, linked_id, feature, student_id, student_name, student_code, subject_id, subject_name, created_at').gte('created_at', from).lt('created_at', to).not('feature', 'like', 'teacher.tip.%').order('created_at').order('id').range(i, i + 999);
+    let r = await sb.from('app_events').select('user_id, role, linked_id, feature, student_id, student_name, student_code, subject_id, subject_name, created_at').gte('created_at', from).lt('created_at', to).not('feature', 'like', 'teacher.tip.%').order('created_at').order('id').range(i, i + 999);
+    if (r.error && /student_id|student_name|student_code|subject_id|subject_name|column/i.test(r.error.message || '')) {
+      r = await sb.from('app_events').select('user_id, role, linked_id, feature, created_at').gte('created_at', from).lt('created_at', to).not('feature', 'like', 'teacher.tip.%').order('created_at').order('id').range(i, i + 999);
+      if (!r.error) r.data = (r.data || []).map(row => ({ ...row, student_id: null, student_name: null, student_code: null, subject_id: null, subject_name: null }));
+    }
     if (r.error) return { error: r.error };
     rows = rows.concat(r.data || []);
     if (!r.data || r.data.length < 1000) break;
