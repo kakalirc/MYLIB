@@ -70,7 +70,7 @@
           bucket: bucketName,
           path,
           content_type: (entry.metadata && entry.metadata.mimetype) || 'application/octet-stream',
-          size: Number((entry.metadata && (entry.metadata.size || entry.metadata.contentLength)) || 0),
+          size: entry.metadata && (entry.metadata.size != null ? Number(entry.metadata.size) : (entry.metadata.contentLength != null ? Number(entry.metadata.contentLength) : NaN)),
           last_modified: entry.updated_at || entry.created_at || null,
           created_at: entry.created_at || null,
           owner_id: entry.owner || entry.owner_id || null,
@@ -121,7 +121,7 @@
             const { data: blob, error } = await sb.storage.from(item.bucket).download(item.path);
             if (error) throw new Error('Could not download Storage object ' + item.bucket + '/' + item.path + ': ' + error.message);
             const bytes = new Uint8Array(await blob.arrayBuffer());
-            if (item.size && item.size !== bytes.byteLength) throw new Error('Storage object size changed during backup: ' + item.bucket + '/' + item.path);
+            if (item.size !== bytes.byteLength) throw new Error('Storage object size changed during backup: ' + item.bucket + '/' + item.path);
             const object = {
               ...item,
               content_type: blob.type || item.content_type || 'application/octet-stream',
