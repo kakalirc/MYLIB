@@ -1,5 +1,7 @@
--- Full-system backup read API. This is read-only and Superadmin-only.
--- Credential material and live worker/session tokens are deliberately omitted.
+-- Full-system backup read API. Read-only and Superadmin-only.
+-- Secrets, credentials and live tokens are excluded by column-name policy.
+-- This is a read API only; it does not implement restore or Storage object export.
+
 create or replace function public.superadmin_backup_manifest()
 returns jsonb
 language plpgsql
@@ -14,9 +16,8 @@ declare
   v_excluded_columns jsonb;
   v_primary_key jsonb;
   v_foreign_keys jsonb;
-  v_excluded text[] := array['api_key','password_hash','session_token_hash','worker_lease_token'];
 begin
-  if coalesce(my_role(), '') <> 'Admin' or not am_i_superuser_admin() then
+  if coalesce(my_role(), '') <> 'Admin' or not coalesce(am_i_superuser_admin(), false) then
     raise exception 'Only a Superadmin can create a full backup.';
   end if;
 
@@ -28,17 +29,19 @@ begin
   loop
     execute format('select count(*) from public.%I', v_table.table_name) into v_count;
 
+    -- Exclude credential/secret/token columns consistently from both manifest
+    -- and row export. Match complete underscore-delimited terms, not substrings.
     select coalesce(jsonb_agg(c.column_name order by c.ordinal_position), '[]'::jsonb)
       into v_columns
     from information_schema.columns c
     where c.table_schema = 'public' and c.table_name = v_table.table_name
-      and not (c.column_name = any(v_excluded));
+      and c.column_name !~* '(^|_)(password|passwd|secret|api_key|access_token|refresh_token|session_token|worker_lease_token|private_key|client_secret|service_role_key)(_|$)';
 
     select coalesce(jsonb_agg(c.column_name order by c.ordinal_position), '[]'::jsonb)
       into v_excluded_columns
     from information_schema.columns c
     where c.table_schema = 'public' and c.table_name = v_table.table_name
-      and c.column_name = any(v_excluded);
+      and c.column_name ~* '(^|_)(password|passwd|secret|api_key|access_token|refresh_token|session_token|worker_lease_token|private_key|client_secret|service_role_key)(_|$)';
 
     select coalesce(jsonb_agg(a.attname order by k.ord), '[]'::jsonb)
       into v_primary_key
@@ -87,7 +90,7 @@ begin
     'version', 1,
     'schema', 'public',
     'generated_at', now(),
-    'excluded_sensitive_columns', to_jsonb(v_excluded),
+    'sensitive_column_policy', 'underscore-delimited credential, secret and token names excluded',
     'tables', v_tables
   );
 end;
@@ -107,11 +110,12 @@ declare
   v_count bigint;
   v_rows jsonb;
   v_order text;
-  v_excluded text[] := array['api_key','password_hash','session_token_hash','worker_lease_token'];
+  v_excluded text[];
 begin
-  if coalesce(my_role(), '') <> 'Admin' or not am_i_superuser_admin() then
+  if coalesce(my_role(), '') <> 'Admin' or not coalesce(am_i_superuser_admin(), false) then
     raise exception 'Only a Superadmin can read full-backup data.';
   end if;
+
   if p_table is null or p_table !~ '^[a-zA-Z_][a-zA-Z0-9_]*$'
      or not exists (
        select 1 from information_schema.tables
@@ -123,6 +127,12 @@ begin
      or p_offset is null or p_offset < 0 then
     raise exception 'Invalid backup page range.';
   end if;
+
+  select coalesce(array_agg(c.column_name), array[]::text[])
+    into v_excluded
+  from information_schema.columns c
+  where c.table_schema = 'public' and c.table_name = p_table
+    and c.column_name ~* '(^|_)(password|passwd|secret|api_key|access_token|refresh_token|session_token|worker_lease_token|private_key|client_secret|service_role_key)(_|$)';
 
   select string_agg(format('%I', a.attname), ', ' order by k.ord)
     into v_order
@@ -152,7 +162,8 @@ begin
     'offset', p_offset,
     'limit', p_limit,
     'total', v_count,
-    'rows', coalesce(v_rows, '[]'::jsonb)
+    'rows', coalesce(v_rows, '[]'::jsonb),
+    'excluded_columns', to_jsonb(v_excluded)
   );
 end;
 $$;
