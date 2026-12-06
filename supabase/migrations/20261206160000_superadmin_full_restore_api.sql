@@ -169,7 +169,7 @@ begin
     end if;
 
     select string_agg(format('%I', c.column_name), ', ' order by c.ordinal_position),
-           string_agg(format('(jsonb_populate_record(null::public.%I, item)).%I', v_name, c.column_name), ', ' order by c.ordinal_position),
+           string_agg(format('(jsonb_populate_record(null::public.%I, rows.item)).%I', v_name, c.column_name), ', ' order by c.ordinal_position),
            string_agg(format('%I = excluded.%I', c.column_name, c.column_name), ', ' order by c.ordinal_position)
       into v_columns, v_select_columns, v_update_columns
     from information_schema.columns c
@@ -200,7 +200,7 @@ begin
   -- and any Auth accounts created after the backup remain intact.
   if v_table_data ? 'profiles' and jsonb_array_length(v_table_data->'profiles') > 0 then
     select string_agg(format('%I', c.column_name), ', ' order by c.ordinal_position),
-           string_agg(format('(jsonb_populate_record(null::public.profiles, item)).%I', c.column_name), ', ' order by c.ordinal_position),
+           string_agg(format('(jsonb_populate_record(null::public.profiles, rows.item)).%I', c.column_name), ', ' order by c.ordinal_position),
            string_agg(format('%I = excluded.%I', c.column_name, c.column_name), ', ' order by c.ordinal_position)
       into v_columns, v_select_columns, v_update_columns
     from information_schema.columns c
