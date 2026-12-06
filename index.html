@@ -1547,6 +1547,10 @@ const APP_USAGE_SCREENS = {
 };
 function appUsageFeatureLabel(f) {
   const a = APP_USAGE_ACTIONS.find(x => x[0] === f); if (a) return a[1];
+  if (f.startsWith('student360.tab.')) return 'Student 360° · ' + f.slice('student360.tab.'.length);
+  if (f.startsWith('student360.open.')) return 'Opened student workflow · ' + f.slice('student360.open.'.length);
+  if (f === 'student360.student.select') return 'Selected student in Student 360°';
+  if (f === 'student360.subject.select') return 'Selected subject in Student 360°';
   if (f.startsWith('tab:')) { const k = f.slice(4); return 'Opened ' + (APP_USAGE_SCREENS[k] || k); }
   return f;
 }
@@ -21282,6 +21286,8 @@ function teacherWorkspaceGo(tab, action) {
     scrollY: window.scrollY || 0
   };
   const destination = tab === 'notes' ? 'dashboard' : tab;
+  // Record contextual hand-offs from Student 360° into the selected student's workflow.
+  trackUse('student360.open.' + tab, false, { studentId: student.id, subjectId: subject ? subject.id : '' });
   setTeacherPortalTab(destination);
   // Apply contextual filters after setTeacherPortalTab, because some destinations reset their filters on entry.
   if (tab === 'studyplans') {
