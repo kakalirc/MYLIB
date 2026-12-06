@@ -1,0 +1,325 @@
+/* MY LIB Superadmin full backup and recovery.
+ * Uses existing Supabase client/session only; no paid services or new credentials.
+ * Database restore is a single transactional RPC. Storage is staged, then finalized
+ * after the database commit because Supabase Storage is outside PostgreSQL transactions.
+ */
+(function () {
+  const STAGING_ROOT = '__mylib_restore_staging';
+  const MAX_PAGE = 500;
+
+  function setStatus(message, isError) {
+    const el = document.getElementById('fullBackupStatus');
+    if (el) {
+      el.textContent = message;
+      el.style.color = isError ? 'var(--brick)' : 'var(--forest)';
+    }
+  }
+
+  function assertSuperadmin() {
+    if (typeof sb === 'undefined' || !sb) throw new Error('The database connection is not ready.');
+    if (typeof isCurrentUserSuperuserAdmin !== 'function' || !isCurrentUserSuperuserAdmin()) {
+      throw new Error('Only a Superadmin can use full backup and restore.');
+    }
+    if (typeof dangerZoneUnlocked !== 'undefined' && !dangerZoneUnlocked) {
+      throw new Error('Unlock the Superadmin Danger Zone first.');
+    }
+  }
+
+  function bytesToBase64(bytes) {
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + chunk, bytes.length)));
+    }
+    return btoa(binary);
+  }
+
+  function base64ToBytes(value) {
+    const binary = atob(value);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+
+  async function listAllStorageFiles(bucketName, prefix, result) {
+    let offset = 0;
+    while (true) {
+      const { data, error } = await sb.storage.from(bucketName).list(prefix, {
+        limit: 1000, offset, sortBy: { column: 'name', order: 'asc' }
+      });
+      if (error) throw new Error('Could not list Storage bucket "' + bucketName + '": ' + error.message);
+      const entries = data || [];
+      for (const entry of entries) {
+        const path = prefix ? prefix + '/' + entry.name : entry.name;
+        const isFolder = entry.id == null && entry.metadata == null;
+        if (isFolder) {
+          if (path !== STAGING_ROOT && !path.startsWith(STAGING_ROOT + '/')) {
+            await listAllStorageFiles(bucketName, path, result);
+          }
+          continue;
+        }
+        if (path === STAGING_ROOT || path.startsWith(STAGING_ROOT + '/')) continue;
+        const { data: blob, error: downloadError } = await sb.storage.from(bucketName).download(path);
+        if (downloadError) throw new Error('Could not download Storage object ' + bucketName + '/' + path + ': ' + downloadError.message);
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        result.push({
+          bucket: bucketName,
+          path,
+          content_type: blob.type || (entry.metadata && entry.metadata.mimetype) || 'application/octet-stream',
+          size: bytes.byteLength,
+          last_modified: entry.updated_at || entry.created_at || null,
+          etag: entry.metadata && entry.metadata.eTag || null,
+          base64: bytesToBase64(bytes)
+        });
+      }
+      if (entries.length < 1000) break;
+      offset += entries.length;
+    }
+  }
+
+  async function compressBackup(text) {
+    const blob = new Blob([text], { type: 'application/json' });
+    if (typeof CompressionStream === 'undefined') return { blob, extension: 'json' };
+    const zipped = blob.stream().pipeThrough(new CompressionStream('gzip'));
+    return { blob: await new Response(zipped).blob(), extension: 'json.gz' };
+  }
+
+  async function decompressBackup(file) {
+    if (file.name.toLowerCase().endsWith('.gz')) {
+      if (typeof DecompressionStream === 'undefined') throw new Error('This browser cannot open gzip backups. Use a current Chrome or Edge browser.');
+      const stream = file.stream().pipeThrough(new DecompressionStream('gzip'));
+      return await new Response(stream).text();
+    }
+    return await file.text();
+  }
+
+  window.createFullBackup = async function () {
+    try {
+      assertSuperadmin();
+      setStatus('Preparing database manifest…');
+      const { data: manifest, error: manifestError } = await sb.rpc('superadmin_backup_manifest');
+      if (manifestError) throw new Error('Database backup API is not available yet. Apply the PR migrations in the isolated test environment first. ' + manifestError.message);
+      if (!manifest || manifest.format !== 'MYLIB_FULL_BACKUP' || !Array.isArray(manifest.tables)) {
+        throw new Error('The database returned an invalid backup manifest.');
+      }
+
+      const tables = {};
+      let totalRows = 0;
+      for (let i = 0; i < manifest.tables.length; i++) {
+        const table = manifest.tables[i];
+        const expected = Number(table.row_count || 0);
+        const rows = [];
+        setStatus('Exporting database table ' + (i + 1) + '/' + manifest.tables.length + ': ' + table.table + ' (' + rows.length + '/' + expected + ')…');
+        for (let offset = 0; offset < expected || (expected === 0 && offset === 0); offset += MAX_PAGE) {
+          const { data: page, error } = await sb.rpc('superadmin_backup_table_page', {
+            p_table: table.table, p_limit: MAX_PAGE, p_offset: offset
+          });
+          if (error) throw new Error('Database export failed for ' + table.table + ': ' + error.message);
+          if (!page || !Array.isArray(page.rows)) throw new Error('Invalid page returned for ' + table.table + '.');
+          if (Number(page.total) !== expected) throw new Error('Table ' + table.table + ' changed during backup. Restart the backup so its manifest and rows match.');
+          rows.push(...page.rows);
+          if (page.rows.length < MAX_PAGE) break;
+        }
+        if (rows.length !== expected) throw new Error('Incomplete database export for ' + table.table + ': expected ' + expected + ', received ' + rows.length + '.');
+        tables[table.table] = rows;
+        totalRows += rows.length;
+      }
+
+      setStatus('Inventorying Supabase Storage buckets…');
+      const { data: buckets, error: bucketsError } = await sb.storage.listBuckets();
+      if (bucketsError) throw new Error('Could not inventory Storage buckets: ' + bucketsError.message);
+      const storageObjects = [];
+      for (let i = 0; i < (buckets || []).length; i++) {
+        const bucket = buckets[i];
+        setStatus('Backing up Storage files from bucket ' + (i + 1) + '/' + buckets.length + ': ' + bucket.name + ' (' + storageObjects.length + ' files so far)…');
+        await listAllStorageFiles(bucket.name, '', storageObjects);
+      }
+
+      const backup = {
+        format: 'MYLIB_COMPLETE_BACKUP_PACKAGE',
+        version: 1,
+        created_at: new Date().toISOString(),
+        application: 'MY LIB',
+        database: { format: manifest.format, version: manifest.version, manifest, tables },
+        storage: {
+          buckets: (buckets || []).map(b => ({
+            name: b.name, id: b.id, public: !!b.public,
+            file_size_limit: b.file_size_limit || null,
+            allowed_mime_types: b.allowed_mime_types || null
+          })),
+          objects: storageObjects
+        },
+        integrity: {
+          database_table_count: manifest.tables.length,
+          database_row_count: totalRows,
+          storage_bucket_count: (buckets || []).length,
+          storage_object_count: storageObjects.length,
+          storage_bytes: storageObjects.reduce((sum, o) => sum + Number(o.size || 0), 0)
+        },
+        exclusions: {
+          sensitive_columns: manifest.tables.filter(t => (t.excluded_columns || []).length).map(t => ({ table: t.table, columns: t.excluded_columns })),
+          auth_credentials: 'Supabase Auth passwords and password hashes are never exported. Restore requires the corresponding Auth users to exist already.'
+        }
+      };
+
+      setStatus('Packaging ' + totalRows.toLocaleString() + ' database rows and ' + storageObjects.length.toLocaleString() + ' Storage files…');
+      const json = JSON.stringify(backup);
+      const packed = await compressBackup(json);
+      const url = URL.createObjectURL(packed.blob);
+      const a = document.createElement('a');
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      a.href = url;
+      a.download = 'MYLIB-full-backup-' + stamp + '.' + packed.extension;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      setStatus('Backup downloaded and verified: ' + manifest.tables.length + ' tables, ' + totalRows.toLocaleString() + ' rows, ' + (buckets || []).length + ' buckets and ' + storageObjects.length.toLocaleString() + ' files. Sensitive credentials were excluded.');
+    } catch (error) {
+      console.error('MY LIB full backup failed:', error);
+      setStatus(error.message || String(error), true);
+    }
+  };
+
+  async function ensureBuckets(backupBuckets, createdBuckets) {
+    const { data: current, error } = await sb.storage.listBuckets();
+    if (error) throw new Error('Could not inspect destination Storage buckets: ' + error.message);
+    const currentNames = new Set((current || []).map(b => b.name));
+    for (const bucket of backupBuckets || []) {
+      if (!/^[a-zA-Z0-9._-]{1,100}$/.test(bucket.name || '')) throw new Error('Backup contains an invalid Storage bucket name.');
+      if (currentNames.has(bucket.name)) continue;
+      const { error: createError } = await sb.storage.createBucket(bucket.name, {
+        public: !!bucket.public,
+        fileSizeLimit: bucket.file_size_limit || undefined,
+        allowedMimeTypes: bucket.allowed_mime_types || undefined
+      });
+      if (createError) throw new Error('Could not create Storage bucket "' + bucket.name + '": ' + createError.message);
+      createdBuckets.push(bucket.name);
+      currentNames.add(bucket.name);
+    }
+  }
+
+  function validateStorageObjects(objects) {
+    if (!Array.isArray(objects)) throw new Error('Backup is missing its Storage object list.');
+    const seen = new Set();
+    for (const object of objects) {
+      if (!object || typeof object.bucket !== 'string' || typeof object.path !== 'string' ||
+          !object.path || object.path.startsWith('/') || object.path.split('/').some(part => part === '..' || !part) ||
+          typeof object.base64 !== 'string') throw new Error('Backup contains an invalid Storage object entry.');
+      const key = object.bucket + '/' + object.path;
+      if (seen.has(key)) throw new Error('Backup contains duplicate Storage path: ' + key);
+      seen.add(key);
+      if (!/^[A-Za-z0-9+/]*={0,2}$/.test(object.base64)) throw new Error('Backup contains invalid file data for ' + key);
+    }
+  }
+
+  async function removeStagedObjects(staged) {
+    for (const item of staged) {
+      try { await sb.storage.from(item.bucket).remove([item.stagingPath]); } catch (_) {}
+    }
+  }
+
+  window.restoreFullBackup = async function () {
+    let staged = [];
+    const createdBuckets = [];
+    let databaseCommitted = false;
+    try {
+      assertSuperadmin();
+      const fileInput = document.getElementById('fullRestoreFile');
+      const confirmInput = document.getElementById('fullRestoreConfirm');
+      const file = fileInput && fileInput.files && fileInput.files[0];
+      if (!file) throw new Error('Choose a MY LIB full backup file first.');
+      if (!confirmInput || confirmInput.value.trim() !== 'RESTORE FULL BACKUP') {
+        throw new Error('Type RESTORE FULL BACKUP exactly to confirm.');
+      }
+
+      setStatus('Reading and validating backup package…');
+      const backup = JSON.parse(await decompressBackup(file));
+      if (!backup || backup.format !== 'MYLIB_COMPLETE_BACKUP_PACKAGE' || backup.version !== 1 ||
+          !backup.database || backup.database.format !== 'MYLIB_FULL_BACKUP' ||
+          !backup.database.manifest || !backup.database.tables) {
+        throw new Error('This is not a supported complete MY LIB backup package.');
+      }
+      const manifest = backup.database.manifest;
+      if (!Array.isArray(manifest.tables) || Object.keys(backup.database.tables).length !== manifest.tables.length) {
+        throw new Error('Backup table inventory is incomplete.');
+      }
+      for (const table of manifest.tables) {
+        const rows = backup.database.tables[table.table];
+        if (!Array.isArray(rows) || rows.length !== Number(table.row_count)) {
+          throw new Error('Backup row-count check failed for ' + table.table + '.');
+        }
+      }
+      validateStorageObjects(backup.storage && backup.storage.objects);
+
+      const backupId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + Math.random().toString(36).slice(2));
+      await ensureBuckets(backup.storage.buckets || [], createdBuckets);
+
+      // Stage every object under a separate prefix first. If staging or database
+      // preflight fails, live paths remain untouched and staging is removed.
+      const objects = backup.storage.objects || [];
+      for (let i = 0; i < objects.length; i++) {
+        const object = objects[i];
+        const stagingPath = STAGING_ROOT + '/' + backupId + '/' + object.path;
+        setStatus('Staging Storage file ' + (i + 1) + '/' + objects.length + ': ' + object.bucket + '/' + object.path);
+        const bytes = base64ToBytes(object.base64);
+        if (Number(object.size) !== bytes.byteLength) throw new Error('Storage size check failed for ' + object.bucket + '/' + object.path + '.');
+        const blob = new Blob([bytes], { type: object.content_type || 'application/octet-stream' });
+        const { error } = await sb.storage.from(object.bucket).upload(stagingPath, blob, {
+          upsert: true, contentType: object.content_type || 'application/octet-stream'
+        });
+        if (error) throw new Error('Could not stage Storage object ' + object.bucket + '/' + object.path + ': ' + error.message);
+        staged.push({ bucket: object.bucket, originalPath: object.path, stagingPath, contentType: object.content_type });
+      }
+
+      setStatus('Running full database preflight and transactional restore…');
+      const { data: restoreResult, error: restoreError } = await sb.rpc('superadmin_restore_full_backup', {
+        p_database: backup.database
+      });
+      if (restoreError) throw new Error('Database restore rolled back: ' + restoreError.message);
+      databaseCommitted = true;
+
+      const storageFailures = [];
+      for (let i = 0; i < staged.length; i++) {
+        const item = staged[i];
+        setStatus('Finalizing Storage file ' + (i + 1) + '/' + staged.length + ': ' + item.bucket + '/' + item.originalPath);
+        const { data: blob, error: readError } = await sb.storage.from(item.bucket).download(item.stagingPath);
+        if (readError) {
+          storageFailures.push(item.bucket + '/' + item.originalPath + ': ' + readError.message);
+          continue;
+        }
+        const { error: writeError } = await sb.storage.from(item.bucket).upload(item.originalPath, blob, {
+          upsert: true, contentType: item.contentType || blob.type || 'application/octet-stream'
+        });
+        if (writeError) {
+          storageFailures.push(item.bucket + '/' + item.originalPath + ': ' + writeError.message);
+          continue;
+        }
+        await sb.storage.from(item.bucket).remove([item.stagingPath]);
+      }
+
+      if (storageFailures.length) {
+        setStatus('DATABASE RESTORED, BUT STORAGE FINALIZATION IS INCOMPLETE. ' + storageFailures.length +
+          ' file(s) need retry. Re-run restore with the same backup to finish. First issue: ' + storageFailures[0], true);
+      } else {
+        setStatus('Full restore completed: database transaction committed; ' +
+          Object.values(restoreResult.restored_rows_by_table || {}).reduce((a, n) => a + Number(n || 0), 0).toLocaleString() +
+          ' rows restored/upserted; ' + staged.length + ' Storage files finalized. ' +
+          'Preserved tables: ' + ((restoreResult.preserved_tables || []).join(', ') || 'none') +
+          '. Supabase Auth users and Superadmin accounts were not created or deleted.');
+      }
+      if (confirmInput) confirmInput.value = '';
+    } catch (error) {
+      console.error('MY LIB full restore failed:', error);
+      if (!databaseCommitted) {
+        await removeStagedObjects(staged);
+        for (const bucketName of createdBuckets) {
+          try { await sb.storage.deleteBucket(bucketName); } catch (_) {}
+        }
+        setStatus(error.message || String(error), true);
+      } else {
+        setStatus('Database restore committed, but Storage cleanup/finalization needs attention: ' + (error.message || String(error)), true);
+      }
+    }
+  };
+})();
