@@ -24495,21 +24495,26 @@ async function loadStarFormalAppraisalHistory(force) {
   starFormalAppraisalHistoryLoading = true;
   starFormalAppraisalHistoryError = '';
   try {
-    const [auditResult, periodResult] = await Promise.all([
-      sb.from('teacher_appraisal_audit')
+    const [periodResult] = await Promise.all([
+      sb.from('teacher_appraisal_periods').select('id,label,start_date,end_date')
+    ]);
+    if (periodResult.error) throw periodResult.error;
+    const auditRows = [];
+    for (let from = 0; from < 1000000; from += 1000) {
+      const auditResult = await sb.from('teacher_appraisal_audit')
         .select('id,entity_id,action,actor_id,details,created_at')
         .eq('entity_type','teacher_appraisals')
         .eq('action','UPDATE')
         .order('created_at',{ascending:true})
         .order('id',{ascending:true})
-        .limit(5000),
-      sb.from('teacher_appraisal_periods').select('id,label,start_date,end_date')
-    ]);
-    if (auditResult.error) throw auditResult.error;
-    if (periodResult.error) throw periodResult.error;
+        .range(from,from+999);
+      if (auditResult.error) throw auditResult.error;
+      auditRows.push(...(auditResult.data || []));
+      if (!auditResult.data || auditResult.data.length < 1000) break;
+    }
     const periodsById = new Map((periodResult.data || []).map(p => [p.id,p]));
     const revisionCounts = {};
-    starFormalAppraisalHistoryRows = (auditResult.data || [])
+    starFormalAppraisalHistoryRows = auditRows
       .filter(row => row.details && row.details.after && row.details.after.status === 'finalised')
       .map(row => {
         const snapshot = row.details.after;
