@@ -24391,7 +24391,7 @@ function renderStarAdminCumulative() {
     (starIntelLoading ? '<div class="hint">Loading performance data…</div>' : '') +
     '<div class="table-scroll"><table class="no-stack"><tr><th>Teacher</th><th>Cumulative /100</th><th>Months included</th><th>Coverage</th><th>Delivery</th><th>Student care</th><th>Planning</th><th>Assessment</th><th>LIB workflow</th></tr>' +
     rows.map(x => '<tr><td><button class="btn-small" onclick="starAdminProfileTeacherId=\'' + escAttr(x.teacher.id) + '\';setStarAdminWorkspaceTab(\'teacher360\')">' + esc(teacherLabel(x.teacher)) + '</button></td><td><b>' + (x.result.score == null ? 'Not yet available' : x.result.score) + '</b></td><td>' + x.result.months.length + '</td><td>' + (x.result.from ? esc(x.result.from + ' – ' + x.result.to) : 'No saved monthly evidence') + '</td>' +
-    ['delivery','studentCare','planning','assessment','methodology'].map(k => '<td>' + (Math.round(x.result.dimensions[k]) + '%') + '</td>').join('') + '</tr>').join('') +
+    ['delivery','studentCare','planning','assessment','methodology'].map(k => '<td>' + (x.result.months.length ? Math.round(x.result.dimensions[k]) + '%' : '—') + '</td>').join('') + '</tr>').join('') +
     '</table></div></div>';
 }
 
@@ -24408,7 +24408,7 @@ function renderStarAdminTeacher360() {
     teachers.map(t => '<option value="' + escAttr(t.id) + '" ' + (String(t.id)===String(teacher.id)?'selected':'') + '>' + esc(teacherLabel(t)) + '</option>').join('') +
     '</select></div><div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0"><div class="card" style="margin:0;flex:1"><div class="hint">Cumulative tenure score</div><div style="font-size:28px;font-weight:800">' + (cumulative.score == null ? '—' : cumulative.score + '/100') + '</div><div class="hint">' + cumulative.months.length + ' saved months</div></div><div class="card" style="margin:0;flex:1"><div class="hint">Selected ' + esc(starIntelRange().label) + ' score</div><div style="font-size:28px;font-weight:800">' + (starIntelLoadedKey ? period.score + '/100' : 'Loading…') + '</div><div class="hint">Weekly/monthly evidence score</div></div></div>' +
     '<h4>Five performance dimensions</h4><div class="table-scroll"><table><tr><th>Dimension</th><th>Current period</th><th>Cumulative tenure</th></tr>' +
-    Object.keys(dimLabels).map(k => '<tr><td>' + dimLabels[k] + '</td><td>' + (starIntelLoadedKey ? Math.round(period.dimensions[k]) + '%' : '—') + '</td><td>' + (cumulative.dimensions[k] == null ? 'Not enough evidence' : Math.round(cumulative.dimensions[k]) + '%') + '</td></tr>').join('') +
+    Object.keys(dimLabels).map(k => '<tr><td>' + dimLabels[k] + '</td><td>' + (starIntelLoadedKey ? Math.round(period.dimensions[k]) + '%' : '—') + '</td><td>' + (cumulative.months.length ? Math.round(cumulative.dimensions[k]) + '%' : '—') + '</td></tr>').join('') +
     '</table></div><h4>Evidence for selected period</h4><div class="table-scroll"><table><tr><th>Evidence measure</th><th>Recorded</th></tr>' +
     Object.entries(evidenceLabels).map(([k,label]) => '<tr><td>' + label + '</td><td>' + Number(period.evidence[k] || 0) + '</td></tr>').join('') +
     '</table></div><div class="hint">This view reports tracked work and available evidence. It does not make automatic disciplinary or employment decisions.</div></div>';
