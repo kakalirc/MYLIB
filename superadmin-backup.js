@@ -75,6 +75,7 @@
           size: bytes.byteLength,
           sha256: await sha256Hex(bytes),
           last_modified: entry.updated_at || entry.created_at || null,
+          owner_id: entry.owner || entry.owner_id || null,
           etag: entry.metadata && entry.metadata.eTag || null,
           cache_control: entry.metadata && entry.metadata.cacheControl || null,
           user_metadata: entry.metadata && entry.metadata.userMetadata || null,
@@ -296,6 +297,7 @@
         p_database: backup.database
       });
       if (restoreError) throw new Error('Database restore rolled back: ' + restoreError.message);
+      if (!restoreResult || restoreResult.status !== 'database_restored') throw new Error('Database restore did not return a verified success status.');
       databaseCommitted = true;
 
       const storageFailures = [];
@@ -307,6 +309,12 @@
           storageFailures.push(item.bucket + '/' + item.originalPath + ': ' + readError.message);
           continue;
         }
+        const stagedBytes = new Uint8Array(await blob.arrayBuffer());
+        const expectedObject = (backup.storage.objects || []).find(o => o.bucket === item.bucket && o.path === item.originalPath);
+        if (expectedObject && expectedObject.sha256 && (await sha256Hex(stagedBytes)) !== expectedObject.sha256) {
+          storageFailures.push(item.bucket + '/' + item.originalPath + ': staged file checksum mismatch');
+          continue;
+        }
         const { error: writeError } = await sb.storage.from(item.bucket).upload(item.originalPath, blob, {
           upsert: true,
           contentType: item.contentType || blob.type || 'application/octet-stream',
@@ -315,6 +323,11 @@
         });
         if (writeError) {
           storageFailures.push(item.bucket + '/' + item.originalPath + ': ' + writeError.message);
+          continue;
+        }
+        const { data: finalBlob, error: verifyError } = await sb.storage.from(item.bucket).download(item.originalPath);
+        if (verifyError || (expectedObject && expectedObject.sha256 && (await sha256Hex(new Uint8Array(await finalBlob.arrayBuffer()))) !== expectedObject.sha256)) {
+          storageFailures.push(item.bucket + '/' + item.originalPath + ': final file verification failed' + (verifyError ? ' (' + verifyError.message + ')' : ''));
           continue;
         }
         await sb.storage.from(item.bucket).remove([item.stagingPath]);
@@ -328,6 +341,7 @@
           Object.values(restoreResult.restored_rows_by_table || {}).reduce((a, n) => a + Number(n || 0), 0).toLocaleString() +
           ' rows restored/upserted; ' + staged.length + ' Storage files finalized. ' +
           'Preserved tables: ' + ((restoreResult.preserved_tables || []).join(', ') || 'none') +
+          '. Secret-bearing settings merged with live secret values: ' + ((restoreResult.secret_configuration_tables_merged || []).join(', ') || 'none') +
           '. Supabase Auth users and Superadmin accounts were not created or deleted.');
       }
       if (confirmInput) confirmInput.value = '';
