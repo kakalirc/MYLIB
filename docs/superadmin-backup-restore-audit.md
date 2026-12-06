@@ -1,8 +1,8 @@
 # Superadmin backup, restore and reset audit
 
-Audit date: 2026-12-06  
-Repository: `kakalirc/MYLIB`  
-Target branch: `main`  
+Audit date: 2026-12-06
+Repository: `kakalirc/MYLIB`
+Target branch: `main`
 Production schema reviewed: `public`
 
 ## Current-state finding
