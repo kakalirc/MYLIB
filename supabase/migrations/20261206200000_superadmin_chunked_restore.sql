@@ -89,8 +89,11 @@ begin
   if coalesce(my_role(), '') <> 'Admin' or not coalesce(am_i_superuser_admin(), false) then
     raise exception 'Only a Superadmin can stage a full restore.';
   end if;
+  if coalesce(jsonb_typeof(p_rows),'') <> 'array' then
+    raise exception 'Restore staging rows must be a JSON array.';
+  end if;
   if p_job_id is null or p_table is null or p_offset is null or p_offset < 0
-     or coalesce(jsonb_typeof(p_rows),'') <> 'array' or jsonb_array_length(p_rows) > 100 then
+     or jsonb_array_length(p_rows) > 100 then
     raise exception 'Invalid restore staging page.';
   end if;
 
