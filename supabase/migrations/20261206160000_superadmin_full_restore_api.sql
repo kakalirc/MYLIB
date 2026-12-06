@@ -53,6 +53,9 @@ begin
   v_manifest_tables := v_manifest->'tables';
   v_table_data := p_database->'tables';
   if coalesce(jsonb_typeof(v_manifest), '') <> 'object'
+     or coalesce(v_manifest->>'format', '') <> 'MYLIB_FULL_BACKUP'
+     or coalesce((v_manifest->>'version')::integer, 0) <> 1
+     or coalesce(v_manifest->>'schema', '') <> 'public'
      or coalesce(jsonb_typeof(v_manifest_tables), '') <> 'array'
      or coalesce(jsonb_typeof(v_table_data), '') <> 'object' then
     raise exception 'Backup is missing its table manifest or table data.';
@@ -146,6 +149,19 @@ begin
   from information_schema.columns c
   where c.table_schema='public'
     and c.column_name ~* '(^|_)(password|passwd|secret|credential|api_key|token|jwt|private_key|client_secret|service_role_key|signing_key|encryption_key)(_|$)';
+
+  -- Preserve any table with no insertable non-secret columns as well.
+  v_preserved := v_preserved || coalesce((
+    select array_agg(t.table_name)
+    from information_schema.tables t
+    where t.table_schema='public' and t.table_type='BASE TABLE'
+      and not exists (
+        select 1 from information_schema.columns c
+        where c.table_schema='public' and c.table_name=t.table_name
+          and c.is_generated='NEVER'
+          and c.column_name !~* '(^|_)(password|passwd|secret|credential|api_key|token|jwt|private_key|client_secret|service_role_key|signing_key|encryption_key)(_|$)'
+      )
+  ), array[]::text[]);
 
   -- These two tables can be safely upserted without exporting/replacing their
   -- nullable live secrets. Required-secret tables remain preserved in place.
