@@ -20039,7 +20039,7 @@ function renderSuperadmin() {
       ${!dangerZoneUnlocked ? dangerZoneLockHtml("export") : `
       <div class="hint">Creates one downloadable backup containing every public database table and the actual files in every Supabase Storage bucket (gzip-compressed in browsers that support it). Database writes pause briefly while a consistent snapshot is captured, so run this during a low-activity period. Sensitive credentials and Supabase Auth passwords are excluded. Keep the backup in a secure location.</div>
       <div class="row-form"><button class="btn-primary" onclick="createFullBackup()">Download complete backup</button></div>
-      <div class="hint">Restore validates the package and stages Storage files before running the database restore transaction. Existing Supabase Auth users and Superadmin profiles are preserved. Storage finalization follows the database transaction and is reported separately if any file fails.</div>
+      <div class="hint">Restore validates the package, stages database rows in batches and temporarily copies Storage files before running the database restore transaction. Ensure the project has free database and Storage capacity roughly equal to the backup size. Existing Supabase Auth users and Superadmin profiles are preserved. Storage finalization follows the database transaction and is reported separately if any file fails.</div>
       <div class="row-form" style="align-items:center">
         <input type="file" id="fullRestoreFile" accept=".json,.gz,.json.gz,application/json,application/gzip">
         <input type="text" id="fullRestoreConfirm" placeholder="Type RESTORE FULL BACKUP" style="max-width:240px">
