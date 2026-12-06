@@ -6,7 +6,9 @@ create table if not exists backup_private.restore_jobs (
   created_by uuid not null,
   created_at timestamptz not null default now(),
   expires_at timestamptz not null,
-  manifest jsonb not null
+  manifest jsonb not null,
+  status text not null default 'staging',
+  result jsonb
 );
 
 create table if not exists backup_private.restore_rows (
@@ -159,6 +161,8 @@ begin
   select * into v_job from backup_private.restore_jobs
   where id=p_job_id and created_by=auth.uid() and expires_at>now();
   if not found then raise exception 'Restore staging job is missing or expired.'; end if;
+  if v_job.status = 'committed' then return v_job.result; end if;
+  if v_job.status <> 'staging' then raise exception 'Restore staging job is not in a committable state.'; end if;
 
   for v_entry in select value as entry from jsonb_array_elements(v_job.manifest->'tables')
   loop
@@ -187,10 +191,32 @@ begin
   -- FK or sequence error aborts the whole restore and leaves staging available
   -- for explicit retry/cancel until expiry.
   v_result := public.superadmin_restore_full_backup(v_database);
-  delete from backup_private.restore_jobs where id=p_job_id;
+  delete from backup_private.restore_rows where job_id=p_job_id;
+  update backup_private.restore_jobs
+     set status='committed', result=v_result, expires_at=now()+interval '24 hours'
+   where id=p_job_id;
   return v_result;
 end;
 $$;
+
+create or replace function public.superadmin_restore_status(p_job_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, backup_private, pg_temp
+as $
+declare
+  v_job backup_private.restore_jobs%rowtype;
+begin
+  if coalesce(my_role(), '') <> 'Admin' or not coalesce(am_i_superuser_admin(), false) then
+    raise exception 'Only a Superadmin can inspect a full restore job.';
+  end if;
+  select * into v_job from backup_private.restore_jobs
+  where id=p_job_id and created_by=auth.uid();
+  if not found then return jsonb_build_object('status','missing'); end if;
+  return jsonb_build_object('status',v_job.status,'result',v_job.result,'expires_at',v_job.expires_at);
+end;
+$;
 
 create or replace function public.superadmin_restore_cancel(p_job_id uuid)
 returns boolean
@@ -204,7 +230,7 @@ begin
   if coalesce(my_role(), '') <> 'Admin' or not coalesce(am_i_superuser_admin(), false) then
     raise exception 'Only a Superadmin can cancel a full restore.';
   end if;
-  delete from backup_private.restore_jobs where id=p_job_id and created_by=auth.uid();
+  delete from backup_private.restore_jobs where id=p_job_id and created_by=auth.uid() and status='staging';
   get diagnostics v_deleted = row_count;
   return v_deleted = 1;
 end;
@@ -214,7 +240,9 @@ revoke all on function public.superadmin_restore_start(jsonb) from public, anon;
 revoke all on function public.superadmin_restore_stage_page(uuid,text,jsonb,integer) from public, anon;
 revoke all on function public.superadmin_restore_commit(uuid) from public, anon;
 revoke all on function public.superadmin_restore_cancel(uuid) from public, anon;
+revoke all on function public.superadmin_restore_status(uuid) from public, anon;
 grant execute on function public.superadmin_restore_start(jsonb) to authenticated;
 grant execute on function public.superadmin_restore_stage_page(uuid,text,jsonb,integer) to authenticated;
 grant execute on function public.superadmin_restore_commit(uuid) to authenticated;
 grant execute on function public.superadmin_restore_cancel(uuid) to authenticated;
+grant execute on function public.superadmin_restore_status(uuid) to authenticated;
