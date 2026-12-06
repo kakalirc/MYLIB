@@ -24319,14 +24319,182 @@ function renderStarTeacherIntelligence() {
 }
 // END STAR_TEACHER_INTELLIGENCE_V1
 
+// Admin Star Teacher workspace — additive navigation over the existing scoring and reward systems.
+let starAdminWorkspaceTab = 'overview';
+let starAdminProfileTeacherId = '';
+
+function setStarAdminWorkspaceTab(tab) {
+  const allowed = ['overview','game','cumulative','teacher360','trends','performance','rules','history','settings'];
+  if (!allowed.includes(tab)) return;
+  starAdminWorkspaceTab = tab;
+  if (tab === 'game' && !starExtra.loaded && !starExtra.loading) loadStarExtras();
+  if (['overview','cumulative','teacher360','trends','performance','rules','history','settings'].includes(tab) &&
+      !starIntelLoadedKey && !starIntelLoading && !starIntelError) loadStarIntelData();
+  render();
+}
+
+function starAdminWorkspaceTeachers() {
+  return data.teachers.filter(t => !t.archived).slice().sort((a,b) => teacherLabel(a).localeCompare(teacherLabel(b)));
+}
+
+function starAdminCumulativeRows() {
+  return starAdminWorkspaceTeachers().map(teacher => ({teacher, result:starIntelCumulative(teacher.id)}))
+    .sort((a,b) => (b.result.score ?? -1) - (a.result.score ?? -1));
+}
+
+function starAdminExportCumulative() {
+  const rows = starAdminCumulativeRows().map(({teacher,result}) => ({
+    Teacher: teacherLabel(teacher),
+    'Cumulative score /100': result.score == null ? '' : result.score,
+    'Months included': result.months.length,
+    'Coverage from': result.from || '',
+    'Coverage to': result.to || '',
+    Delivery: result.dimensions.delivery == null ? '' : Math.round(result.dimensions.delivery),
+    'Student care': result.dimensions.studentCare == null ? '' : Math.round(result.dimensions.studentCare),
+    Planning: result.dimensions.planning == null ? '' : Math.round(result.dimensions.planning),
+    Assessment: result.dimensions.assessment == null ? '' : Math.round(result.dimensions.assessment),
+    'LIB workflow': result.dimensions.methodology == null ? '' : Math.round(result.dimensions.methodology)
+  }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Cumulative performance');
+  XLSX.writeFile(wb, 'star-teacher-cumulative.xlsx');
+}
+
+function starAdminTabButton(id, label) {
+  return '<button type="button" class="btn-small" aria-pressed="' + (starAdminWorkspaceTab === id ? 'true' : 'false') +
+    '" onclick="setStarAdminWorkspaceTab(\'' + id + '\')" style="padding:9px 12px;border-radius:9px;' +
+    (starAdminWorkspaceTab === id ? 'background:var(--ink);color:var(--paper);border-color:var(--ink);' : '') +
+    '">' + label + '</button>';
+}
+
+function renderStarAdminOverview() {
+  const teachers = starAdminWorkspaceTeachers();
+  const cumulative = starAdminCumulativeRows();
+  const assessed = cumulative.filter(x => x.result.score != null);
+  const average = assessed.length ? Math.round(assessed.reduce((n,x) => n + x.result.score,0) / assessed.length) : null;
+  const snapshotMonths = new Set(starIntelSnapshots.filter(x => x.period_type === 'month').map(x => String(x.period_start || '').slice(0,7))).size;
+  const latest = starIntelSnapshots.slice().sort((a,b) => new Date(b.created_at)-new Date(a.created_at))[0];
+  const metric = (label,value,sub) => '<div class="card" style="margin:0;min-width:145px;flex:1"><div class="hint">' + label + '</div><div style="font-size:26px;font-weight:800;margin:4px 0">' + value + '</div><div class="hint">' + sub + '</div></div>';
+  return '<div class="card"><h3 style="margin-top:0">Performance overview</h3><div class="hint">Cumulative performance is evidence-weighted and separate from monthly reward points. Teachers without sufficient saved monthly evidence are shown as not yet assessed.</div>' +
+    '<div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0">' +
+    metric('Active teachers',teachers.length,'Currently active') +
+    metric('With cumulative scores',assessed.length,'Teachers with saved monthly evidence') +
+    metric('Average cumulative score',average == null ? '—' : average + '/100','Among assessed teachers only') +
+    metric('Months represented',snapshotMonths,'Distinct months with saved snapshots') +
+    '</div>' +
+    '<div class="table-scroll"><table class="no-stack"><tr><th>Teacher</th><th>Cumulative /100</th><th>Months</th><th>Evidence coverage</th></tr>' +
+    cumulative.slice(0,10).map(x => '<tr><td><button class="btn-small" onclick="starAdminProfileTeacherId=\'' + escAttr(x.teacher.id) + '\';setStarAdminWorkspaceTab(\'teacher360\')">' + esc(teacherLabel(x.teacher)) + '</button></td><td><b>' + (x.result.score == null ? 'Not yet available' : x.result.score) + '</b></td><td>' + x.result.months.length + '</td><td>' + (x.result.from ? esc(x.result.from + ' – ' + x.result.to) : 'No completed monthly snapshots') + '</td></tr>').join('') +
+    '</table></div><div class="hint">Latest saved snapshot: ' + (latest ? esc(formatTimestampIST(latest.created_at)) : 'No snapshots saved yet') + '</div></div>';
+}
+
+function renderStarAdminCumulative() {
+  const rows = starAdminCumulativeRows();
+  return '<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap"><h3 style="margin:0">Cumulative performance · entire available tenure</h3><button class="btn-small" onclick="starAdminExportCumulative()">⬇ Export Excel</button></div>' +
+    '<div class="hint">Uses the latest saved revision for each completed month. Earlier months without reliable saved evidence are not fabricated. Missing evidence is not scored as zero.</div>' +
+    (starIntelLoading ? '<div class="hint">Loading performance data…</div>' : '') +
+    '<div class="table-scroll"><table class="no-stack"><tr><th>Teacher</th><th>Cumulative /100</th><th>Months included</th><th>Coverage</th><th>Delivery</th><th>Student care</th><th>Planning</th><th>Assessment</th><th>LIB workflow</th></tr>' +
+    rows.map(x => '<tr><td><button class="btn-small" onclick="starAdminProfileTeacherId=\'' + escAttr(x.teacher.id) + '\';setStarAdminWorkspaceTab(\'teacher360\')">' + esc(teacherLabel(x.teacher)) + '</button></td><td><b>' + (x.result.score == null ? 'Not yet available' : x.result.score) + '</b></td><td>' + x.result.months.length + '</td><td>' + (x.result.from ? esc(x.result.from + ' – ' + x.result.to) : 'No saved monthly evidence') + '</td>' +
+    ['delivery','studentCare','planning','assessment','methodology'].map(k => '<td>' + (x.result.dimensions[k] == null ? '—' : Math.round(x.result.dimensions[k]) + '%') + '</td>').join('') + '</tr>').join('') +
+    '</table></div></div>';
+}
+
+function renderStarAdminTeacher360() {
+  const teachers = starAdminWorkspaceTeachers();
+  if (!teachers.some(t => String(t.id) === String(starAdminProfileTeacherId))) starAdminProfileTeacherId = teachers[0] ? String(teachers[0].id) : '';
+  const teacher = teachers.find(t => String(t.id) === String(starAdminProfileTeacherId));
+  if (!teacher) return '<div class="card"><h3>Teacher 360°</h3><div class="hint">No active teachers are available.</div></div>';
+  const cumulative = starIntelCumulative(teacher.id);
+  const period = starIntelScore(teacher, starIntelRange());
+  const dimLabels = {delivery:'Class delivery',studentCare:'Student care',planning:'Study planning',assessment:'Assessment',methodology:'LIB workflow'};
+  const evidenceLabels = {classesMarkedSameDay:'Classes marked same day',classesInPeriod:'Classes in period',homeworkReviewedWithin48h:'Homework reviewed within 48 hours',homeworkSubmitted:'Homework submitted',studentsWithStudyPlans:'Students with study plans',activeStudents:'Active students',papersReviewed:'Papers reviewed',papersAssigned:'Papers assigned',studentsWithLessonPrep:'Students with lesson preparation',studentsWithClassMarked:'Students with attendance marked',studentsWithCompleteWorkflow:'Students completing workflow',studentsInPeriodWorkflow:'Students in workflow pool',studentsWithMeaningfulActions:'Students with meaningful actions',meaningfulActions:'Meaningful actions',student360Events:'Student 360° events'};
+  return '<div class="card"><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><h3 style="margin:0">Teacher 360°</h3><select aria-label="Select teacher" onchange="starAdminProfileTeacherId=this.value;render()">' +
+    teachers.map(t => '<option value="' + escAttr(t.id) + '" ' + (String(t.id)===String(teacher.id)?'selected':'') + '>' + esc(teacherLabel(t)) + '</option>').join('') +
+    '</select></div><div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0"><div class="card" style="margin:0;flex:1"><div class="hint">Cumulative tenure score</div><div style="font-size:28px;font-weight:800">' + (cumulative.score == null ? '—' : cumulative.score + '/100') + '</div><div class="hint">' + cumulative.months.length + ' saved months</div></div><div class="card" style="margin:0;flex:1"><div class="hint">Selected ' + esc(starIntelRange().label) + ' score</div><div style="font-size:28px;font-weight:800">' + (starIntelLoadedKey ? period.score + '/100' : 'Loading…') + '</div><div class="hint">Weekly/monthly evidence score</div></div></div>' +
+    '<h4>Five performance dimensions</h4><div class="table-scroll"><table><tr><th>Dimension</th><th>Current period</th><th>Cumulative tenure</th></tr>' +
+    Object.keys(dimLabels).map(k => '<tr><td>' + dimLabels[k] + '</td><td>' + (starIntelLoadedKey ? Math.round(period.dimensions[k]) + '%' : '—') + '</td><td>' + (cumulative.dimensions[k] == null ? 'Not enough evidence' : Math.round(cumulative.dimensions[k]) + '%') + '</td></tr>').join('') +
+    '</table></div><h4>Evidence for selected period</h4><div class="table-scroll"><table><tr><th>Evidence measure</th><th>Recorded</th></tr>' +
+    Object.entries(evidenceLabels).map(([k,label]) => '<tr><td>' + label + '</td><td>' + Number(period.evidence[k] || 0) + '</td></tr>').join('') +
+    '</table></div><div class="hint">This view reports tracked work and available evidence. It does not make automatic disciplinary or employment decisions.</div></div>';
+}
+
+function renderStarAdminTrends() {
+  const byMonth = new Map();
+  starIntelSnapshots.filter(x => x.period_type === 'month').forEach(x => {
+    const key = String(x.period_start || '').slice(0,7);
+    if (!key) return;
+    if (!byMonth.has(key)) byMonth.set(key, []);
+    byMonth.get(key).push(x);
+  });
+  const rows = [...byMonth.entries()].sort((a,b) => b[0].localeCompare(a[0])).map(([month,items]) => {
+    const latestByTeacher = new Map();
+    items.forEach(x => { const old=latestByTeacher.get(x.teacher_id); if(!old || new Date(x.created_at)>new Date(old.created_at)) latestByTeacher.set(x.teacher_id,x); });
+    const vals=[...latestByTeacher.values()].filter(x=>Number.isFinite(Number(x.score)));
+    return {month,teachers:vals.length,average:vals.length?Math.round(vals.reduce((n,x)=>n+Number(x.score),0)/vals.length):null};
+  });
+  return '<div class="card"><h3 style="margin-top:0">Monthly performance trend</h3><div class="hint">Monthly averages use the latest saved snapshot revision per teacher for each month. This is a descriptive trend, not a ranking adjustment.</div><div class="table-scroll"><table><tr><th>Month</th><th>Teachers with scores</th><th>Average score /100</th></tr>' +
+    (rows.length ? rows.map(x=>'<tr><td>'+esc(monthLabelOf(x.month))+'</td><td>'+x.teachers+'</td><td><b>'+(x.average==null?'—':x.average)+'</b></td></tr>').join('') : '<tr><td colspan="3">No monthly snapshots have been saved yet.</td></tr>') +
+    '</table></div></div>';
+}
+
+function renderStarAdminPerformance() {
+  const range = starIntelRange();
+  const rows = starAdminWorkspaceTeachers().map(t=>starIntelScore(t,range)).sort((a,b)=>b.score-a.score);
+  return '<div class="card"><h3 style="margin-top:0">Weekly / monthly performance assessment</h3><div class="hint">Review the selected period before saving an immutable snapshot revision. Saving does not change monthly reward points.</div><div class="row-form"><select onchange="starIntelPeriodChanged(this.value,null)"><option value="week" '+(starIntelType==='week'?'selected':'')+'>Weekly</option><option value="month" '+(starIntelType==='month'?'selected':'')+'>Monthly</option></select><label>Reference date <input type="date" value="'+escAttr(starIntelDate)+'" onchange="starIntelPeriodChanged(null,this.value)"></label><b>'+esc(range.label)+'</b></div>' +
+    (starIntelError?'<div class="hint" style="color:var(--brick)">Could not load: '+esc(starIntelError)+'</div>':'') +
+    (starIntelLoading?'<div class="hint">Loading…</div>':'') +
+    '<div class="table-scroll"><table class="no-stack"><tr><th>#</th><th>Teacher</th><th>Score /100</th><th>Delivery</th><th>Student care</th><th>Planning</th><th>Assessment</th><th>LIB workflow</th></tr>' +
+    (starIntelLoadedKey ? rows.map((r,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(teacherLabel(r.teacher))+'</td><td><b>'+r.score+'</b></td>'+['delivery','studentCare','planning','assessment','methodology'].map(k=>'<td>'+Math.round(r.dimensions[k])+'%</td>').join('')+'</tr>').join('') : '') +
+    '</table></div><div class="hint">Dimensions with no applicable assigned work are excluded from the weighted score, rather than treated as zero.</div><button class="btn-primary" '+(!starIntelLoadedKey||starIntelSaving?'disabled':'')+' onclick="saveStarIntelSnapshots()">Save '+(starIntelType==='week'?'weekly':'monthly')+' snapshots</button>' +
+    (starIntelMsg?'<div class="hint">'+esc(starIntelMsg)+'</div>':'')+'</div>';
+}
+
+function renderStarAdminRules() {
+  return '<div class="card"><h3 style="margin-top:0">Scoring weights and methodology</h3><div class="hint">Weights are relative and normalised across applicable dimensions only. Categories with no assigned work in the selected period are excluded, not scored as zero. Saving rules affects future calculations; existing snapshots retain the weights used when they were saved.</div>' +
+    '<div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0">'+starIntelWeightsHtml()+'</div><button class="btn-primary" '+(starIntelSaving?'disabled':'')+' onclick="saveStarIntelRules()">Save scoring weights</button>'+(starIntelMsg?'<div class="hint">'+esc(starIntelMsg)+'</div>':'')+'</div>';
+}
+
+function renderStarAdminHistory() {
+  const snapshots=starIntelSnapshots.slice().sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+  return '<div class="card"><h3 style="margin-top:0">Saved snapshot history ('+snapshots.length+')</h3><div class="hint">Historical revisions are read-only here. Saving a new snapshot adds a revision; it does not overwrite earlier records.</div><div class="table-scroll"><table class="no-stack"><tr><th>Teacher</th><th>Period type</th><th>Period</th><th>Score</th><th>Weights</th><th>Saved</th></tr>' +
+    (snapshots.length?snapshots.slice(0,150).map(x=>'<tr><td>'+esc(x.teacher_name||'Teacher')+'</td><td>'+esc(x.period_type)+'</td><td>'+esc(x.period_start)+' – '+esc(x.period_end)+'</td><td><b>'+esc(x.score)+'</b></td><td>'+esc(Object.entries(x.weights||{}).map(([k,v])=>k+': '+v).join(', '))+'</td><td>'+esc(formatTimestampIST(x.created_at))+'</td></tr>').join(''):'<tr><td colspan="6">No saved snapshots yet.</td></tr>')+
+    '</table></div></div>';
+}
+
+function renderStarAdminSettings() {
+  const teachers=starAdminWorkspaceTeachers();
+  const evidenceCount=starIntelEvents.length;
+  const latest=starIntelSnapshots.slice().sort((a,b)=>new Date(b.created_at)-new Date(a.created_at))[0];
+  return '<div class="card"><h3 style="margin-top:0">Workspace settings & data status</h3><div class="hint">These controls refresh the existing Star Teacher performance data. They do not alter teacher access, reward settings, database structure or historical records.</div>' +
+    '<div class="table-scroll"><table><tr><th>Data status</th><th>Current value</th></tr><tr><td>Active teachers</td><td>'+teachers.length+'</td></tr><tr><td>Loaded usage evidence events</td><td>'+evidenceCount+'</td></tr><tr><td>Saved snapshots available</td><td>'+starIntelSnapshots.length+'</td></tr><tr><td>Latest snapshot</td><td>'+(latest?esc(formatTimestampIST(latest.created_at)):'None yet')+'</td></tr><tr><td>Current reporting period</td><td>'+esc(starIntelRange().label)+'</td></tr></table></div>' +
+    (starIntelError?'<div class="hint" style="color:var(--brick)">Data load issue: '+esc(starIntelError)+'</div>':'')+
+    '<button class="btn-primary" '+(starIntelLoading?'disabled':'')+' onclick="starIntelLoadedKey=\'\';starIntelError=\'\';loadStarIntelData(true)">↻ Refresh performance data</button></div>';
+}
+
 function renderStarTeacherAdmin() {
-  // Existing Star Teacher game retained; intelligence is an additive Admin panel.
-  return `<div>
-    <h2 style="font-family:'Zilla Slab',serif;margin:0 0 6px">Star Teacher Monitoring</h2>
-    <div class="hint" style="margin-bottom:14px">Monitor each teacher's monthly points, level, badges and activity breakdown. The existing game settings are available here too.</div>
-    ${starSafe(() => starAdminCardHtml(), 'Admin monitoring page')}
-    ${starSafe(() => renderStarTeacherIntelligence(), 'Performance intelligence')}
-  </div>`;
+  const tabs = [
+    ['overview','Overview'],['game','Monthly Game'],['cumulative','Cumulative Performance'],
+    ['teacher360','Teacher 360°'],['trends','Trends'],['performance','Period Assessment'],
+    ['rules','Scoring Rules'],['history','Snapshot History'],['settings','Settings']
+  ];
+  if (!starIntelLoadedKey && !starIntelLoading && !starIntelError) setTimeout(() => loadStarIntelData(), 0);
+  const views = {
+    overview:renderStarAdminOverview,
+    game:starAdminCardHtml,
+    cumulative:renderStarAdminCumulative,
+    teacher360:renderStarAdminTeacher360,
+    trends:renderStarAdminTrends,
+    performance:renderStarAdminPerformance,
+    rules:renderStarAdminRules,
+    history:renderStarAdminHistory,
+    settings:renderStarAdminSettings
+  };
+  return '<div><h2 style="font-family:\'Zilla Slab\',serif;margin:0 0 6px">Star Teacher Monitoring</h2>' +
+    '<div class="hint" style="margin-bottom:12px">Manage monthly rewards and evidence-based teacher performance separately from one compact workspace.</div>' +
+    '<div role="tablist" aria-label="Star Teacher sections" style="display:flex;gap:7px;flex-wrap:wrap;margin:10px 0 14px">' +
+    tabs.map(([id,label])=>starAdminTabButton(id,label)).join('') + '</div>' +
+    '<div class="hint" style="margin:0 0 10px">Section: <b>'+esc(tabs.find(x=>x[0]===starAdminWorkspaceTab)?.[1]||'Overview')+'</b></div>' +
+    starSafe(() => views[starAdminWorkspaceTab](), 'Star Teacher '+starAdminWorkspaceTab) +
+    '</div>';
 }
 
 function renderAppUsageAdmin() {
