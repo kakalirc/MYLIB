@@ -2747,6 +2747,7 @@ function resetTeacherAttendanceReportFilters() {
   render();
 }
 let teacherPortalTab = 'dashboard';
+let teacherFormalAppraisalRows = [], teacherFormalAppraisalLoading = false, teacherFormalAppraisalLoaded = false, teacherFormalAppraisalError = '';
 let teacherHomeMoreOpen = true; // Dashboard helpers and student notes are visible by default.
 let teacherDashboardActiveTab = 'myday';
 function setTeacherDashboardTab(tab) { if (!['myday','actions','students','demos','performance','support','notes'].includes(tab)) return; teacherDashboardActiveTab = tab; render(); }
@@ -13613,7 +13614,7 @@ const SUPPORT_KB = {
 - Question Bank (Daily work): Review Queue (approve new or edited questions), Full Question Bank, Archived, Practice Papers and Past Papers. Pick board, subject and grade to see questions. Old-syllabus questions stay hidden unless you tick "Old syllabus only".
 - Question Bank Monitoring (Teacher Monitoring): read-only teacher-wise Question Bank activity, including access status, visits, questions added/approved, practice papers created, student assignments, submissions and reviews. Counts are based on existing app events and database timestamps.
 - Knowledge Arena (Learning): manage grade and subject suitability, AI generation jobs, rejected-question review, manual questions and daily challenges. Validated AI-generated questions publish automatically after validation. Questions approved from the Rejected queue and manually entered questions remain Drafts until an Admin publishes them. This is separate from the existing Question Bank.
-- Teacher Appraisal (Teacher Monitoring): confidential Admin-only appraisal workflow. Create periods (Monthly, Quarterly, Half-yearly, Yearly or Custom) to generate Draft records for active teachers; configure weighted categories, subcategories and criteria; inspect provisional scores and underlying evidence; complete required Admin scores and observations; recalculate, finalise or reopen with a reason; and print individual or consolidated PDFs. Finalised records are locked and retain their scoring-configuration and evidence snapshot. Teachers, Students and Parents cannot access appraisals. The Test with a teacher preview is NOT SAVED and currently shows the provisional total and category-level points only; use an individual appraisal for criterion-level calculations and evidence.
+- Teacher Appraisal (Teacher Monitoring): confidential Admin-only appraisal workflow. Create periods (Monthly, Quarterly, Half-yearly, Yearly or Custom) to generate Draft records for active teachers; configure weighted categories, subcategories and criteria; inspect provisional scores and underlying evidence; complete required Admin scores and observations; recalculate, finalise or reopen with a reason; and print individual or consolidated PDFs. Finalised records are locked and retain their scoring-configuration and evidence snapshot. Teachers can view only their own finalised appraisals inside Star Teacher; drafts, in-progress scores and Admin review data remain confidential. Students and Parents cannot access appraisals. The Test with a teacher preview is NOT SAVED and currently shows the provisional total and category-level points only; use an individual appraisal for criterion-level calculations and evidence.
 - Analytics: Demo Analysis is the unified admissions funnel, with open/lost outcomes, acquisition sources, record types, course interest, stage records and follow-up history (This month, Last 30 days, Last 90 days or All records). Class Delivery Intelligence shows scheduled, conducted, absent, pending and overdue classes, delivery and attendance rates, a 14-day trend, teacher/student breakdowns and overdue records (period and class-type filters). Student Engagement Intelligence covers attention flags, attendance trend, overdue classes, Student login activity, Study Plans, Homework, student detail and data-quality checks (month, grade and subject filters). Knowledge Arena attempt data is unavailable to this Admin report under current database read policies; it does not infer participation or create a non-participation attention flag. Revenue Intelligence covers class-level fee value, teacher cost and gross contribution; contribution by class type/mode; monthly trend; student/teacher/subject profitability; payroll-to-delivery-month reconciliation; collections, payroll, expenses and financial data quality, with CSV export. Teacher Performance Intelligence compares workload, delivery and attendance, subject workload, six-month trends, student engagement and overdue classes (period, teacher, student, subject and class-type filters). These reports are read-only and depend on data already recorded by the app; check data coverage before drawing conclusions.
 - Settings (System, once called Setup): grades, categories, boards and subject names; Question Bank access and Research access (which teachers get those tabs); add users and manage their logins; change your password.
 - Manage Admins (System): add or remove admin accounts.
@@ -23749,6 +23750,91 @@ function starTrophies(tid) {
   return Object.keys(count).map(n => ({ name: n, icon: icons[n], n: count[n] }));
 }
 
+
+async function loadTeacherFormalAppraisals(force = false) {
+  if (currentRole !== 'Teacher' || !sb || teacherFormalAppraisalLoading) return;
+  if (teacherFormalAppraisalLoaded && !force) return;
+  teacherFormalAppraisalLoading = true;
+  teacherFormalAppraisalError = '';
+  try {
+    // This RPC returns only the immutable AFTER snapshot of each finalisation.
+    // It never returns audit BEFORE values, drafts, or reopened revisions.
+    const { data, error } = await sb.rpc('get_my_finalised_teacher_appraisals');
+    if (error) throw error;
+    teacherFormalAppraisalRows = Array.isArray(data) ? data : [];
+    teacherFormalAppraisalLoaded = true;
+  } catch (error) {
+    teacherFormalAppraisalError = error && error.message ? error.message : String(error);
+    teacherFormalAppraisalLoaded = true;
+  } finally {
+    teacherFormalAppraisalLoading = false;
+    if (currentRole === 'Teacher') render();
+  }
+}
+
+function renderTeacherFormalAppraisal(teacher) {
+  const rows = Array.isArray(teacherFormalAppraisalRows) ? teacherFormalAppraisalRows : [];
+  const chronological = rows.slice().sort((a,b) =>
+    new Date(a.saved_at || a.finalised_at || 0) - new Date(b.saved_at || b.finalised_at || 0) ||
+    Number(a.audit_id || 0) - Number(b.audit_id || 0));
+  const revisions = {};
+  const prepared = chronological.map(row => {
+    const id = String(row.appraisal_id || row.snapshot?.id || '');
+    revisions[id] = (revisions[id] || 0) + 1;
+    return { ...row, revision: revisions[id] };
+  }).sort((a,b) =>
+    new Date(b.saved_at || b.finalised_at || 0) - new Date(a.saved_at || a.finalised_at || 0) ||
+    Number(b.audit_id || 0) - Number(a.audit_id || 0));
+  const renderBreakdown = snapshot => (snapshot.category_scores || []).map(category =>
+    '<div style="margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:8px">' +
+      '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><b>' + esc(category.name || 'Category') + '</b><b>' +
+      Number(category.points || 0).toFixed(2) + ' / ' + Number(category.weight || 0).toFixed(2) + '</b></div>' +
+      (category.subcategories || []).map(subcategory =>
+        '<div style="margin:8px 0 0 10px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><b>' +
+        esc(subcategory.name || 'Area') + '</b><span>' + Number(subcategory.points || 0).toFixed(2) + ' / ' +
+        Number(subcategory.weight || 0).toFixed(2) + '</span></div>' +
+        (subcategory.metrics || []).map(metric =>
+          '<div style="margin:5px 0 5px 12px;font-size:13px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>' +
+          esc(metric.name || 'Criterion') + '</span><b>' +
+          (metric.score_percent == null ? 'Admin review / N/A' : Number(metric.score_percent).toFixed(1) + '%') +
+          ' · ' + Number(metric.points || 0).toFixed(2) + ' / ' + Number(metric.weight || 0).toFixed(2) + '</b></div>' +
+          (metric.manual_observation ? '<div class="hint">Feedback: ' + esc(metric.manual_observation) + '</div>' : '') +
+          (Array.isArray(metric.detail) && metric.detail.length ? '<div class="hint">' + metric.detail.length + ' supporting evidence item(s)</div>' : '') +
+          '</div>').join('') + '</div>').join('') + '</div>'
+  ).join('');
+  const historyHtml = prepared.map((row,index) => {
+    const snapshot = row.snapshot || {};
+    const periodLabel = row.period_label || (
+      row.period_start || row.period_end
+        ? String(row.period_start || '') + (row.period_end ? ' – ' + row.period_end : '')
+        : 'Appraisal period');
+    const score = Number(snapshot.total_score || 0).toFixed(2);
+    const latest = index === 0;
+    return '<div class="card" style="margin:10px 0;border-left:3px solid ' + (latest ? 'var(--gold)' : 'var(--line)') + '">' +
+      '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">' +
+        '<div><b>' + esc(periodLabel) + '</b><div class="hint">Revision ' + row.revision + ' · Framework v' +
+        esc(snapshot.config_snapshot?.version || '—') + ' · Finalised ' +
+        esc(formatTimestampIST(snapshot.finalised_at || row.finalised_at || row.saved_at)) + '</div></div>' +
+        '<div style="text-align:right"><div style="font-size:25px;font-weight:800">' + score + '<span class="hint"> / 100</span></div><b>' +
+        esc(snapshot.rating || 'Finalised') + '</b></div></div>' +
+      '<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">View appraisal details</summary>' +
+        '<h4>Category-wise assessment</h4>' + renderBreakdown(snapshot) +
+        '<h4>Overall feedback</h4><div class="detail">' + esc(snapshot.overall_observation || 'No overall observation recorded.') + '</div>' +
+        '<h4>Recommendation</h4><div class="detail">' + esc(snapshot.recommendation || 'No recommendation recorded.') + '</div>' +
+      '</details></div>';
+  }).join('');
+  return '<div class="card" style="border-top:3px solid var(--gold)">' +
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><h2 style="margin:0">📋 My Formal Appraisal</h2>' +
+    '<div class="hint">Your confidential, finalised appraisal records and feedback.</div></div>' +
+    '<button class="btn-small" ' + (teacherFormalAppraisalLoading ? 'disabled' : '') + ' onclick="loadTeacherFormalAppraisals(true)">↻ Refresh</button></div>' +
+    (teacherFormalAppraisalLoading ? '<div class="hint" style="margin-top:12px">Loading your finalised appraisals…</div>' : '') +
+    (teacherFormalAppraisalError ? '<div class="hint" style="color:var(--brick);margin-top:12px">Appraisal history could not be loaded: ' + esc(teacherFormalAppraisalError) + '. Use Refresh to try again.</div>' : '') +
+    (!teacherFormalAppraisalLoading && !teacherFormalAppraisalError && !prepared.length ?
+      '<div class="empty" style="margin-top:12px">No formal appraisal has been finalised for you yet. Once Admin finalises an appraisal, it will appear here. Drafts and assessments under review are not visible.</div>' : '') +
+    (prepared.length ? '<h3 style="margin:16px 0 6px">Finalised appraisal history</h3>' + historyHtml : '') +
+    '</div>';
+}
+
 function renderStarTeacherCumulative(teacher) {
   if (!starIntelTeacherLoaded && !starIntelTeacherLoading) loadStarIntelTeacher(teacher.id);
   const result = starIntelCumulative(teacher.id);
@@ -23789,6 +23875,7 @@ function renderStarTeacher(teacher) {
   const got = sc.badges.filter(b => b.got).length;
   const diff = prev == null ? '' : sc.total - prev;
   return `
+    ${renderTeacherFormalAppraisal(teacher)}
     ${renderStarTeacherCumulative(teacher)}
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
@@ -25457,6 +25544,7 @@ function renderTeacherPortal() {
     return `<div class="card"><div class="empty">Your teacher record could not be found. Contact the admin.</div></div>`;
   }
   if (teacherFrameworkAccess === null && !teacherFrameworkAccessLoading) loadTeacherFrameworkAccess();
+  if (!teacherFormalAppraisalLoaded && !teacherFormalAppraisalLoading) loadTeacherFormalAppraisals();
   // Menu groups (same page names as before, grouped by how often teachers use them).
   const teacherTabGroups = [
     { label: 'My Classes', tabs: [
@@ -25486,14 +25574,14 @@ function renderTeacherPortal() {
   try { starEarn = starOn ? starEarnNow(teacher).total : 0; } catch (e) { console.error('Star Teacher menu', e); }
   const hwToReview = homeworkData.filter(h => h.teacherId === teacher.id && h.status === 'submitted').length;
   // Help & Search (help-search.js) uses this list of the teacher's pages as its destinations.
-  window.libTeacherNavItems = [['dashboard', 'Dashboard'], ...(starOn ? [['starteacher', 'Star Teacher']] : []),
+  window.libTeacherNavItems = [['dashboard', 'Dashboard'], ...(starOn || teacherFormalAppraisalRows.length ? [['starteacher', 'Star Teacher']] : []),
     ...teacherTabGroups.flatMap(g => g.tabs), ['profile', 'My Profile']].map(([key, label]) => ({ key, label, handler: `setTeacherPortalTab('${key}')` }));
   const openSupport = data.supportTickets.filter(t => t.status !== 'resolved').length;
   const sidebarHtml = `
     <div class="sidebar-nav">
       ${desktopSidebarCollapseButtonHtml('teacher')}
       <div class="sidebar-item ${teacherPortalTab==='dashboard'?'active':''}" data-rail="${desktopSidebarRailIcon('dashboard')}" title="Dashboard" aria-label="Dashboard" onclick="setTeacherPortalTab('dashboard')" style="font-weight:700;margin-bottom:10px">Dashboard</div>
-      ${starOn ? `<div class="sidebar-item ${teacherPortalTab==='starteacher'?'active':''}" data-rail="${desktopSidebarRailIcon('starteacher')}" title="Star Teacher" aria-label="Star Teacher" onclick="setTeacherPortalTab('starteacher')" style="font-weight:700;margin-bottom:10px">🏆 Star Teacher${starEarn ? ` <span class="star-pill" title="Points you can earn right now">+${starEarn}</span>` : ''}</div>` : ''}
+      ${(starOn || teacherFormalAppraisalRows.length) ? `<div class="sidebar-item ${teacherPortalTab==='starteacher'?'active':''}" data-rail="${desktopSidebarRailIcon('starteacher')}" title="Star Teacher" aria-label="Star Teacher" onclick="setTeacherPortalTab('starteacher')" style="font-weight:700;margin-bottom:10px">🏆 Star Teacher${starEarn ? ` <span class="star-pill" title="Points you can earn right now">+${starEarn}</span>` : ''}</div>` : ''}
       ${teacherTabGroups.map(g => {
         const isCollapsed = !!sidebarCollapsedGroups[g.label];
         return `
@@ -25515,7 +25603,7 @@ function renderTeacherPortal() {
         <div class="mobile-tab-overlay" onclick="toggleTeacherMobileTabMenu()"></div>
         <div class="mobile-tab-dropdown${teacherMenuFromTop ? ' from-top' : ''}">
           ${moreItem('dashboard', 'Dashboard')}
-          ${starOn ? moreItem('starteacher', '🏆 Star Teacher' + (starEarn ? ` (+${starEarn})` : '')) : ''}
+          ${(starOn || teacherFormalAppraisalRows.length) ? moreItem('starteacher', '🏆 Star Teacher' + (starEarn ? ` (+${starEarn})` : '')) : ''}
           ${teacherTabGroups.map(g => `<div class="mobile-group-label">${esc(g.label)}</div>` + g.tabs.map(([key,label]) => moreItem(key, label + (key==='homework' && hwToReview ? ` (${hwToReview})` : ''))).join('')).join('')}
           ${moreItem('profile', 'My Profile')}
           <div class="mobile-group-label">Logged in as ${esc(currentUsername)}</div>
@@ -25612,8 +25700,10 @@ function teacherPortalBodyHtml(teacher) {
   if (teacherPortalTab === 'profile' || teacherPortalTab === 'setup') {
     return renderTeacherProfile(teacher) + renderTeacherSetup();
   }
-  if (teacherPortalTab === 'starteacher' && starOn) {
-    return starSafe(() => renderStarTeacher(teacher), 'page');
+  if (teacherPortalTab === 'starteacher' && (starOn || teacherFormalAppraisalRows.length)) {
+    return starOn
+      ? starSafe(() => renderStarTeacher(teacher), 'page')
+      : renderTeacherFormalAppraisal(teacher);
   }
   const monthSessions = data.sessions.filter(s=>s.teacherId===teacher.id && s.date.startsWith(teacherViewMonth));
   const reportFilters = teacherAttendanceReportFilters;
