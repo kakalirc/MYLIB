@@ -112,7 +112,6 @@ begin
          or not exists (
            select 1 from information_schema.columns c
            where c.table_schema='public' and c.table_name=v_name and c.column_name=k.key
-             and c.is_generated='NEVER'
          )
     ) then
       raise exception 'Backup for % contains an unknown, generated or sensitive column.', v_name;
