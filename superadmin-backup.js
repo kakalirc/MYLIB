@@ -289,7 +289,7 @@
           metadata: object.user_metadata || undefined
         });
         if (error) throw new Error('Could not stage Storage object ' + object.bucket + '/' + object.path + ': ' + error.message);
-        staged.push({ bucket: object.bucket, originalPath: object.path, stagingPath, contentType: object.content_type, cacheControl: object.cache_control, userMetadata: object.user_metadata });
+        staged.push({ bucket: object.bucket, originalPath: object.path, stagingPath, contentType: object.content_type, cacheControl: object.cache_control, userMetadata: object.user_metadata, ownerId: object.owner_id });
       }
 
       setStatus('Running full database preflight and transactional restore…');
@@ -301,6 +301,7 @@
       databaseCommitted = true;
 
       const storageFailures = [];
+      const finalizedStorageObjects = [];
       for (let i = 0; i < staged.length; i++) {
         const item = staged[i];
         setStatus('Finalizing Storage file ' + (i + 1) + '/' + staged.length + ': ' + item.bucket + '/' + item.originalPath);
@@ -331,7 +332,17 @@
           continue;
         }
         await sb.storage.from(item.bucket).remove([item.stagingPath]);
+        finalizedStorageObjects.push({ bucket: item.bucket, path: item.originalPath, owner_id: item.ownerId || null });
       }
+
+      let ownershipResult = { ownership_updated: 0, ownership_skipped: 0 };
+      const ownedObjects = finalizedStorageObjects.filter(o => o.owner_id);
+      if (ownedObjects.length) {
+        const { data: ownerData, error: ownerError } = await sb.rpc('superadmin_restore_storage_ownership', { p_objects: ownedObjects });
+        if (ownerError) storageFailures.push('Storage ownership metadata: ' + ownerError.message);
+        else ownershipResult = ownerData || ownershipResult;
+      }
+      if (ownershipResult.ownership_skipped > 0) storageFailures.push(ownershipResult.ownership_skipped + ' Storage object owner(s) could not be reassigned because the original Auth user is unavailable.');
 
       if (storageFailures.length) {
         setStatus('DATABASE RESTORED, BUT STORAGE FINALIZATION IS INCOMPLETE. ' + storageFailures.length +
@@ -342,7 +353,7 @@
           ' rows restored/upserted; ' + staged.length + ' Storage files finalized. ' +
           'Preserved tables: ' + ((restoreResult.preserved_tables || []).join(', ') || 'none') +
           '. Secret-bearing settings merged with live secret values: ' + ((restoreResult.secret_configuration_tables_merged || []).join(', ') || 'none') +
-          '. Supabase Auth users and Superadmin accounts were not created or deleted.');
+          '. Storage ownership restored for ' + Number(ownershipResult.ownership_updated || 0) + ' file(s). Supabase Auth users and Superadmin accounts were not created or deleted.');
       }
       if (confirmInput) confirmInput.value = '';
     } catch (error) {
