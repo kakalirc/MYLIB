@@ -1,7 +1,7 @@
 /* Student Engagement Intelligence — Admin-only, read-only analytics. */
 (function(){
 'use strict';
-const URL='https://kqkojscbaycolaioyarh.supabase.co',KEY='sb_publishable_q0TO3XyUaWHqrKSwpcm4Pw_q_sj-Hmq',root=document.getElementById('sei-app');
+const URL=window.LIB_SUPABASE_CONFIG.url,KEY=window.LIB_SUPABASE_CONFIG.publishableKey,root=document.getElementById('sei-app');
 let db,students=[],grades=[],subjects=[],profiles=[],logins=[],schedules=[],sessions=[],enrolments=[],plans=[],homework=[],attempts=[],frequencyRows=[],frequencyLoadError='';
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
 let month=localMonth(),view='attention',studentView='flagged',category='all',grade='all',subject='all',search='',sort='flags',drawerId=null;
@@ -185,6 +185,6 @@ async function load(){
  catch(e){frequencyRows=[];frequencyLoadError=e&&e.message?e.message:'Class frequency could not be loaded.';}
  render();
 }
-async function init(){if(!window.supabase){msg('Supabase client did not load.',true);return;}db=window.supabase.createClient(URL,KEY);try{await load();}catch(e){msg(e.message,true);}}
+async function init(){if(!window.supabase){msg('Supabase client did not load.',true);return;}db=window.LIB_SUPABASE_CONFIG.createClient();try{await load();}catch(e){msg(e.message,true);}}
 init();
 })();
