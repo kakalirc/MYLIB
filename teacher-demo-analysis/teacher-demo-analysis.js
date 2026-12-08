@@ -1,8 +1,8 @@
 /* Teacher Demo Analysis — authenticated, read-only and scoped to the signed-in teacher. */
 (function(){
 'use strict';
-const URL='https://kqkojscbaycolaioyarh.supabase.co';
-const KEY='sb_publishable_q0TO3XyUaWHqrKSwpcm4Pw_q_sj-Hmq';
+const URL=window.LIB_SUPABASE_CONFIG.url;
+const KEY=window.LIB_SUPABASE_CONFIG.publishableKey;
 const root=document.getElementById('teacher-demo-app');
 let client, rows=[], range='all';
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -55,6 +55,6 @@ async function load(){
  if(b.error)throw new Error('Assigned bookings: '+b.error.message);if(d.error)throw new Error('Teacher demo logs: '+d.error.message);if(s.error)throw new Error('Subjects: '+s.error.message);
  const sm=new Map((s.data||[]).map(x=>[x.id,x.name]));rows=buildRows(b.data||[],d.data||[],sm);render();
 }
-async function init(){if(!window.supabase){message('Supabase browser library did not load. Refresh and try again.',true);return;}client=window.supabase.createClient(URL,KEY);try{await load();}catch(e){message(e.message,true);}}
+async function init(){if(!window.supabase){message('Supabase browser library did not load. Refresh and try again.',true);return;}client=window.LIB_SUPABASE_CONFIG.createClient();try{await load();}catch(e){message(e.message,true);}}
 init();
 })();
