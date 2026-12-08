@@ -1,8 +1,8 @@
 /* Teacher Performance Intelligence — read-only analytics. No class or attendance mutations. */
 (function () {
 'use strict';
-const SUPABASE_URL='https://kqkojscbaycolaioyarh.supabase.co';
-const SUPABASE_KEY='sb_publishable_q0TO3XyUaWHqrKSwpcm4Pw_q_sj-Hmq';
+const SUPABASE_URL=window.LIB_SUPABASE_CONFIG.url;
+const SUPABASE_KEY=window.LIB_SUPABASE_CONFIG.publishableKey;
 const root=document.getElementById('tpi-app');
 let client,role='',teacherId='',teachers=[],students=[],subjects=[],schedules=[],sessions=[];
 let period='month',startDate='',endDate='',filterTeacher='all',filterStudent='all',filterSubject='all',filterType='all',sortKey='delivery',sortDir='desc';
@@ -165,7 +165,7 @@ async function load(){
 }
 async function init(){
  if(!window.supabase){showMessage('Supabase browser library did not load. Refresh and try again.',true);return;}
- client=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+ client=window.LIB_SUPABASE_CONFIG.createClient();
  try{await load();}catch(e){showMessage(e.message,true);}
 }
 init();
