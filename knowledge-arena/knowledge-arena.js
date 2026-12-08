@@ -1,9 +1,9 @@
 (() => {
   "use strict";
 
-  const SUPABASE_URL = "https://kqkojscbaycolaioyarh.supabase.co";
-  const SUPABASE_ANON_KEY = "sb_publishable_q0TO3XyUaWHqrKSwpcm4Pw_q_sj-Hmq";
-  const API_URL = SUPABASE_URL + "/functions/v1/knowledge-arena";
+  const SUPABASE_URL = window.LIB_SUPABASE_CONFIG.url;
+  const SUPABASE_ANON_KEY = window.LIB_SUPABASE_CONFIG.publishableKey;
+  const API_URL = window.LIB_SUPABASE_CONFIG.functionsUrl("knowledge-arena");
   const XP_PER_LEVEL = 100;
   const $ = (id) => document.getElementById(id);
   const GAME_NAMES = {
@@ -134,7 +134,7 @@
       showGate("auth", "The secure login library could not be loaded. Please reload My LIB.");
       return;
     }
-    client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    client = window.LIB_SUPABASE_CONFIG.createClient();
     let tabWasLoggedOut = false;
     try { tabWasLoggedOut = sessionStorage.getItem("lib_tab_logged_out") === "1"; } catch (e) {}
     if (tabWasLoggedOut) {

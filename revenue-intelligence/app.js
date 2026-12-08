@@ -1,8 +1,8 @@
 /* Revenue Intelligence — Admin-only, read-only reporting over attendance and maintained rates. */
 (function () {
   'use strict';
-  const SUPABASE_URL = 'https://kqkojscbaycolaioyarh.supabase.co';
-  const SUPABASE_KEY = 'sb_publishable_q0TO3XyUaWHqrKSwpcm4Pw_q_sj-Hmq';
+  const SUPABASE_URL = window.LIB_SUPABASE_CONFIG.url;
+  const SUPABASE_KEY = window.LIB_SUPABASE_CONFIG.publishableKey;
   const root = document.getElementById('ri');
   const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
   function savedAttendanceWeeks(){
@@ -557,7 +557,7 @@
   }
   async function init(){
     if(!window.supabase||!window.supabase.createClient){fail('Supabase client did not load. Refresh and try again.');return;}
-    db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+    db=window.LIB_SUPABASE_CONFIG.createClient();
     try{
       const auth=await db.auth.getSession();
       if(auth.error||!auth.data||!auth.data.session){fail('Sign in to My LIB first, then open Revenue Intelligence.');return;}

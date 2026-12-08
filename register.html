@@ -154,10 +154,11 @@ if (location.hostname !== 'app.libeducation.com') {
   <p><a href="https://www.libeducation.com/">Go to the LIB Education website</a></p>
 </div>
 </main>
+<script src="supabase-config.js?v=1"></script>
 <script>
 // Public form: no login. The data goes only through submit_registration (SQL 67); this page can't read anything back.
-var SUPABASE_URL = 'https://kqkojscbaycolaioyarh.supabase.co';
-var SUPABASE_ANON_KEY = 'sb_publishable_q0TO3XyUaWHqrKSwpcm4Pw_q_sj-Hmq';
+var SUPABASE_URL = window.LIB_SUPABASE_CONFIG.url;
+var SUPABASE_ANON_KEY = window.LIB_SUPABASE_CONFIG.publishableKey;
 var openedAt = Date.now();
 function rpc(name, body) {
   return fetch(SUPABASE_URL + '/rest/v1/rpc/' + name, {
