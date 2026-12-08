@@ -1,8 +1,8 @@
 /* Class Delivery Intelligence — read-only analytics over existing schedule and attendance records. */
 (function(){
 'use strict';
-const SUPABASE_URL='https://kqkojscbaycolaioyarh.supabase.co';
-const SUPABASE_KEY='sb_publishable_q0TO3XyUaWHqrKSwpcm4Pw_q_sj-Hmq';
+const SUPABASE_URL=window.LIB_SUPABASE_CONFIG.url;
+const SUPABASE_KEY=window.LIB_SUPABASE_CONFIG.publishableKey;
 const root=document.getElementById('cdi-app');
 let client,role='',teacherId='',teachers=[],students=[],subjects=[],schedules=[],sessions=[],period='month',filterTeacher='all',filterStudent='all',filterSubject='all',filterType='all';
 const esc=v=>String(v==null?'':v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -126,7 +126,7 @@ async function load(){
 }
 async function init(){
  if(!window.supabase){message('Supabase browser library did not load. Refresh and try again.',true);return;}
- client=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+ client=window.LIB_SUPABASE_CONFIG.createClient();
  try{await load();}catch(e){message(e.message,true);}
 }
 init();
