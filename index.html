@@ -1052,7 +1052,7 @@ const APP_VERSION = '2026.11.1';
 const APP_LINK_LINES = ['Stable Release: https://app.libeducation.com', 'Latest Release: https://app.kakali.workers.dev/', 'LIB Education Website: https://www.libeducation.com/'];
 // Demo messages go to families who have no app login yet, so they carry only the website link.
 const WEBSITE_LINK_LINE = APP_LINK_LINES.find(l => /Website/.test(l)) || 'LIB Education Website: https://www.libeducation.com/';
-const BUILD_TIMESTAMP = '2026-12-03 11:45 IST'; // Mark paid boxes open under the family header / own row
+const BUILD_TIMESTAMP = '2026-12-08 16:30 IST'; // Teacher login step 1: Student 360 opens on Overview, Weekly Setup grid fix, My Students -> Student 360
 const SUPABASE_URL = window.LIB_SUPABASE_CONFIG.url;
 const SUPABASE_ANON_KEY = window.LIB_SUPABASE_CONFIG.publishableKey;
 const EMAIL_DOMAIN = 'lib-education.local';
@@ -2775,7 +2775,7 @@ function setTeacherStudentsSubTab(tab) {
 }
 let teacherWorkspaceStudentId = '';
 let teacherWorkspaceSubjectId = '';
-let teacherWorkspaceActiveTab = 'methodology';
+let teacherWorkspaceActiveTab = 'overview';
 function teacherWorkspaceSetTab(tab) {
   const allowed = ['methodology','overview','lifecycle','studyplan','lessonprep','schedule','attendance','homework','progress','notes','subscription'];
   if (!allowed.includes(tab)) return;
@@ -20998,6 +20998,15 @@ function teacherStudentPhoneLinks(number) {
     ${waButtonHtml(digits, 'WhatsApp', '', { style: 'background:#25D366;color:#fff;border-color:#25D366;font-size:11px;padding:2px 8px', title: 'Open chat' })}
   </span>`;
 }
+// My Students card button: open this student in Student 360°, on Overview.
+function teacherOpenStudent360(studentId) {
+  teacherWorkspaceStudentId = studentId || '';
+  teacherWorkspaceSubjectId = '';
+  teacherWorkspaceActiveTab = 'overview';
+  trackUse('student360.open.from_mystudents', false, { studentId: teacherWorkspaceStudentId });
+  setTeacherPortalTab('studentworkspace');
+  window.scrollTo(0, 0);
+}
 function teacherStudentCardHtml(s, teacher) {
   const gradeName = s.gradeId ? ((grades.find(g=>g.id===s.gradeId)||{}).name||'') : '';
   const boardName = s.boardId ? ((boards.find(b=>b.id===s.boardId)||{}).name||'') : '';
@@ -21022,7 +21031,10 @@ function teacherStudentCardHtml(s, teacher) {
 
   return `
     <div class="card teacher-student-card" data-search="${escAttr(search)}" style="margin-bottom:12px${hidden ? ';display:none' : ''}">
-      <h3 style="margin:0 0 2px">${esc(studentLabel(s))}</h3>
+      <div style="display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap">
+        <h3 style="margin:0 0 2px;flex:1;min-width:160px">${esc(studentLabel(s))}</h3>
+        <button type="button" class="btn-small btn-primary" onclick="teacherOpenStudent360('${escAttr(s.id)}')">Open Student 360°</button>
+      </div>
       ${classLine ? `<div class="hint" style="margin:0 0 8px">${esc(classLine)}</div>` : ''}
       <div style="font-size:14px;line-height:1.8">
         <div><b>Parent:</b> ${s.parentName ? esc(s.parentName) : '<span class="hint">—</span>'}</div>
@@ -21157,10 +21169,11 @@ function renderTeacherStudentWorkspace(teacher) {
   const allSessions = data.sessions.filter(s => s.teacherId === teacher.id && s.studentId === student.id && (!subject || s.subjectId === subject.id)).sort((a,b) => b.date.localeCompare(a.date));
   const sessions = allSessions.slice(0,5);
   const lessonPrepEnabled = !!(teacherResearchAccess && aiMasterEnabled);
-  const activeTab = teacherWorkspaceActiveTab || 'methodology';
-  const workspaceTabs = [['methodology','LIB Methodology'],['overview','Overview'],['lifecycle','Student Lifecycle'],['studyplan','Study Plan'],['lessonprep','Lesson Prep'],['schedule','Schedule'],['attendance','Attendance'],['homework','Homework'],['progress','Progress'],['notes','Notes'],['subscription','Subscription']];
-  const primaryWorkspaceTabs = workspaceTabs.filter(([key]) => ['methodology','overview','lifecycle','studyplan','lessonprep'].includes(key));
-  const moreWorkspaceTabs = workspaceTabs.filter(([key]) => !['methodology','overview','lifecycle','studyplan','lessonprep'].includes(key));
+  const activeTab = teacherWorkspaceActiveTab || 'overview';
+  const workspaceTabs = [['overview','Overview'],['attendance','Attendance'],['schedule','Classes'],['studyplan','Study Plan'],['homework','Homework'],['lifecycle','Student Lifecycle'],['lessonprep','Lesson Prep'],['progress','Progress'],['notes','Notes'],['subscription','Subscription'],['methodology','LIB Methodology']];
+  const WORKSPACE_PRIMARY_TABS = ['overview','attendance','schedule','studyplan','homework'];
+  const primaryWorkspaceTabs = workspaceTabs.filter(([key]) => WORKSPACE_PRIMARY_TABS.includes(key));
+  const moreWorkspaceTabs = workspaceTabs.filter(([key]) => !WORKSPACE_PRIMARY_TABS.includes(key));
   const activeMoreTab = moreWorkspaceTabs.find(([key]) => key === activeTab);
   const tabButton = ([key,label]) => '<button type="button" class="btn-small '+(activeTab===key?'btn-primary':'')+'" aria-pressed="'+(activeTab===key?'true':'false')+'" onclick="teacherWorkspaceSetTab(\''+key+'\')" style="white-space:nowrap;flex:0 0 auto">'+label+'</button>';
   const tabNavHtml = '<nav aria-label="Student 360 sections" style="position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;width:100%;box-sizing:border-box;padding:8px 0 10px;margin:0 0 10px;background:var(--card);border-bottom:1px solid var(--line);overflow:visible">' +
@@ -21318,7 +21331,7 @@ function teacherWorkspaceGo(tab, action) {
   teacherWorkspaceReturnContext = {
     studentId: student.id,
     subjectId: subject ? subject.id : '',
-    activeTab: 'lifecycle',
+    activeTab: teacherWorkspaceActiveTab || 'overview',
     scrollY: window.scrollY || 0
   };
   const destination = tab === 'notes' ? 'dashboard' : tab;
@@ -21345,7 +21358,10 @@ function teacherWorkspaceGo(tab, action) {
   } else if (tab === 'schedule') {
     teacherScheduleTab = 'weekly';
     weeklyPatternTeacherId = currentLinkedId;
-    weeklyPatternDraft = { ...weeklyPatternDraft, studentId:student.id, subjectId:subject ? subject.id : 'all', classType:'all' };
+    // Same filling as picking the student by hand: sets the subject/class type when there is only one choice
+    // and loads the saved weekly frequency, so the days-and-times grid shows straight away.
+    weeklyPatternSet('studentId', student.id);
+    if (subject && weeklyPatternDraft.subjectId !== subject.id) weeklyPatternSet('subjectId', subject.id);
   } else if (tab === 'students') {
     teacherStudentSearch = student.name || studentLabel(student);
   } else if (tab === 'notes') {
@@ -21363,7 +21379,7 @@ function teacherWorkspaceReturn() {
   if (!context) return;
   teacherWorkspaceStudentId = context.studentId;
   teacherWorkspaceSubjectId = context.subjectId || '';
-  teacherWorkspaceActiveTab = 'lifecycle';
+  teacherWorkspaceActiveTab = context.activeTab || 'overview';
   teacherWorkspaceReturnContext = null;
   setTeacherPortalTab('studentworkspace');
   requestAnimationFrame(() => window.scrollTo(0, context.scrollY || 0));
@@ -22765,7 +22781,7 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
       <div class="hint">For one student, configure frequency and class timings together. Choose the weekly number of classes for each weekday, enter a time for every occurrence, preview the timetable and confirm. Bulk generation continues to use each student's saved pattern. Each class is 60 minutes.</div>
       ${weeklyPatternDraft.studentId!=='all' && weeklyPatternDraft.subjectId!=='all' && weeklyPatternDraft.classType!=='all' ? `
         <h3 style="margin:12px 0 6px">1. Weekly frequency</h3>
-        <div class="table-scroll"><table><tr><th>Weekday</th><th>Classes per week</th></tr>${FREQUENCY_DAYS.map(([key,label])=>`<tr><td>${label}</td><td><input type="number" min="0" step="1" value="${Number((weeklyPatternDraft.frequencyCounts||{})[key])||0}" style="width:100px" onchange="weeklyPatternSetFrequency('${key}',this.value)"></td></tr>`).join('')}</table></div>
+        <div class="table-scroll"><table class="no-stack"><tr><th>Weekday</th><th>Classes</th></tr>${FREQUENCY_DAYS.map(([key,label])=>`<tr><td>${label}</td><td><input type="number" min="0" step="1" value="${Number((weeklyPatternDraft.frequencyCounts||{})[key])||0}" style="width:72px;max-width:100%" onchange="weeklyPatternSetFrequency('${key}',this.value)"></td></tr>`).join('')}</table></div>
         <h3 style="margin:14px 0 6px">2. Class timings</h3>
         ${weeklyPatternDraft.days.length ? weeklyPatternDraft.days.map((d,i)=>`<div class="row-form"><label>${WEEKDAY_LABELS[Number(d.weekday)]} · occurrence ${d.occurrence}<input type="time" value="${d.time}" required onchange="weeklyPatternTimeSet(${i},this.value)"></label></div>`).join('') : '<div class="hint" style="color:var(--brick)">Set at least one weekday count above to add class time fields.</div>'}
       ` : '<div class="hint">Select one student, subject and class type to edit the weekly frequency and timings together. Bulk setup continues to use saved patterns.</div>'}
@@ -25635,7 +25651,7 @@ function renderTeacherPortal() {
       <div class="sidebar-content">${(() => {
         const body = teacherPortalBodyHtml(teacher);
         const returnBar = teacherWorkspaceReturnContext && teacherPortalTab !== 'studentworkspace'
-          ? '<div class="card" style="margin:0 0 10px;padding:10px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:4px solid var(--forest)"><button type="button" class="btn-small btn-primary" onclick="teacherWorkspaceReturn()">← Back to Student 360°</button><span class="hint">Returning to '+esc(studentLabel(data.students.find(st=>st.id===teacherWorkspaceReturnContext.studentId)||{}))+' · Student Lifecycle</span></div>'
+          ? '<div class="card" style="margin:0 0 10px;padding:10px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:4px solid var(--forest)"><button type="button" class="btn-small btn-primary" onclick="teacherWorkspaceReturn()">← Back to Student 360°</button><span class="hint">Returning to '+esc(studentLabel(data.students.find(st=>st.id===teacherWorkspaceReturnContext.studentId)||{}))+'</span></div>'
           : '';
         const withReturn = returnBar + body;
         return withReturn.includes('<!--TEACHER-MENU-BAR-->') ? withReturn.replace('<!--TEACHER-MENU-BAR-->', teacherMenuBarHtml) : teacherMenuBarHtml + withReturn;
