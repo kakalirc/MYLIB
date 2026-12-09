@@ -321,6 +321,9 @@ if (location.hostname !== 'app.libeducation.com') {
   table th { text-align: left; color: var(--muted); font-weight: 600; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.3px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
   table td { padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
   table td .tag, table td button, table td .btn-small, table td .date-day { white-space: nowrap; }
+  /* Teacher pages: .tw-desk-only shows on laptops, .tw-phone-only on phones (700px and below). */
+  .tw-phone-only{display:none}
+  @media (max-width:700px){ .tw-desk-only{display:none} .tw-phone-only{display:block} }
   /* Phones: a table too wide for the screen shows each row as a small card (label left, value right). stackWideTables() adds .stack; .no-stack keeps a grid scrolling. */
   @media (max-width: 600px) {
     table.stack, table.stack tbody, table.stack tr, table.stack td, table.stack tbody th { display: block; width: 100%; }
@@ -1052,7 +1055,7 @@ const APP_VERSION = '2026.11.1';
 const APP_LINK_LINES = ['Stable Release: https://app.libeducation.com', 'Latest Release: https://app.kakali.workers.dev/', 'LIB Education Website: https://www.libeducation.com/'];
 // Demo messages go to families who have no app login yet, so they carry only the website link.
 const WEBSITE_LINK_LINE = APP_LINK_LINES.find(l => /Website/.test(l)) || 'LIB Education Website: https://www.libeducation.com/';
-const BUILD_TIMESTAMP = '2026-12-08 16:30 IST'; // Teacher login step 1: Student 360 opens on Overview, Weekly Setup grid fix, My Students -> Student 360
+const BUILD_TIMESTAMP = '2026-12-09 10:30 IST'; // Teacher login steps 2+3: Student 360 student page (all subjects, contacts, expiry, weekly times, change time, notes, topic status), remembered student
 const SUPABASE_URL = window.LIB_SUPABASE_CONFIG.url;
 const SUPABASE_ANON_KEY = window.LIB_SUPABASE_CONFIG.publishableKey;
 const EMAIL_DOMAIN = 'lib-education.local';
@@ -2776,25 +2779,92 @@ function setTeacherStudentsSubTab(tab) {
 let teacherWorkspaceStudentId = '';
 let teacherWorkspaceSubjectId = '';
 let teacherWorkspaceActiveTab = 'overview';
+// Student 360° 'All subjects' choice. Never sent to the database as a subject id.
+const WORKSPACE_ALL_SUBJECTS = '__all';
+function teacherWorkspaceTrackSubjectId() { return teacherWorkspaceSubjectId === WORKSPACE_ALL_SUBJECTS ? '' : teacherWorkspaceSubjectId; }
 function teacherWorkspaceSetTab(tab) {
   const allowed = ['methodology','overview','lifecycle','studyplan','lessonprep','schedule','attendance','homework','progress','notes','subscription'];
   if (!allowed.includes(tab)) return;
   teacherWorkspaceActiveTab = tab;
   // Attribute each Student 360° tab visit to the selected student and subject.
-  trackUse('student360.tab.' + tab, true, { studentId: teacherWorkspaceStudentId, subjectId: teacherWorkspaceSubjectId });
+  trackUse('student360.tab.' + tab, true, { studentId: teacherWorkspaceStudentId, subjectId: teacherWorkspaceTrackSubjectId() });
   render();
 }
 function teacherWorkspaceSelectStudent(id) {
   teacherWorkspaceStudentId = id || '';
   teacherWorkspaceSubjectId = '';
-  const student = data.students.find(x => x.id === teacherWorkspaceStudentId);
+  teacherSetFocusStudent(teacherWorkspaceStudentId);
   trackUse('student360.student.select', false, { studentId: teacherWorkspaceStudentId });
   render();
 }
 function teacherWorkspaceSelectSubject(id) {
   teacherWorkspaceSubjectId = id || '';
-  trackUse('student360.subject.select', false, { studentId: teacherWorkspaceStudentId, subjectId: teacherWorkspaceSubjectId });
+  teacherWorkspacePlanMsg = '';
+  trackUse('student360.subject.select', false, { studentId: teacherWorkspaceStudentId, subjectId: teacherWorkspaceTrackSubjectId() });
   render();
+}
+// ---- Remembered student (teacher login) ----
+// The student a teacher last picked on Student 360°, My Students, Give Attendance, Weekly Setup, Study Plans,
+// Homework or Research. Opening any of those pages starts on this student, so it is picked only once.
+// The chip above those pages ('Student: … ✕') clears it. Kept only for this login.
+let teacherFocusStudentId = '';
+let teacherFocusApplied = {};   // page key -> student id last applied there, so a later pick on that page is kept
+const TEACHER_FOCUS_TABS = ['attendance','schedule','studyplans','homework','research','studentworkspace'];
+function teacherSetFocusStudent(id) {
+  if (currentRole !== 'Teacher' || !id || id === 'all') return;
+  if (teacherFocusStudentId !== id) teacherFocusApplied = {};
+  teacherFocusStudentId = id;
+}
+function teacherFocusStudent() {
+  if (currentRole !== 'Teacher' || !teacherFocusStudentId) return null;
+  const st = data.students.find(s => s.id === teacherFocusStudentId && !s.archived);
+  return st && subjectsForStudentAndTeacher(st.id, currentLinkedId).length ? st : null;
+}
+// Fill the page's own student box from the remembered student. Never saves anything.
+function teacherApplyFocus(tab) {
+  const st = teacherFocusStudent();
+  if (!st || teacherFocusApplied[tab] === st.id) return;
+  teacherFocusApplied[tab] = st.id;
+  const subs = subjectsForStudentAndTeacher(st.id, currentLinkedId);
+  const oneSubjectId = subs.length === 1 ? subs[0].id : '';
+  if (tab === 'attendance') {
+    if (logDraft.studentId !== st.id) { logDraft.teacherId = currentLinkedId; logSetQuiet('studentId', st.id); }
+  } else if (tab === 'schedule') {
+    if (weeklyPatternDraft.studentId !== st.id) {
+      weeklyPatternTeacherId = currentLinkedId;
+      weeklyPatternSetQuiet('studentId', st.id);
+    }
+  } else if (tab === 'studyplans') {
+    studyPlanFilterStudent = st.name || studentLabel(st);
+    studyPlanTeacherStudentId = st.id;
+    studyPlanTeacherSubjectId = oneSubjectId;
+  } else if (tab === 'homework') {
+    hwFilterStudentId = st.id;
+    hwTeacherStudentId = st.id; hwTeacherSubjectId = oneSubjectId;
+    // Open on handed-in work when this student has some, otherwise on all of this student's homework.
+    hwFilterStatus = homeworkData.some(h => h.teacherId === currentLinkedId && h.studentId === st.id && h.status === 'submitted') ? 'submitted' : '';
+  } else if (tab === 'research') {
+    if (researchDraft.studentId !== st.id) {
+      researchDraft.studentId = st.id; researchDraft.subjectId = oneSubjectId || researchDraft.subjectId;
+      researchDraft.gradeId = st.gradeId || ''; researchDraft.boardId = st.boardId || '';
+    }
+  } else if (tab === 'studentworkspace') {
+    if (teacherWorkspaceStudentId !== st.id) { teacherWorkspaceStudentId = st.id; teacherWorkspaceSubjectId = ''; }
+  }
+}
+function teacherClearFocus() {
+  teacherFocusStudentId = ''; teacherFocusApplied = {};
+  hwFilterStudentId = ''; studyPlanFilterStudent = ''; studyPlanFilterSubjectId = '';
+  render();
+}
+function teacherFocusChipHtml() {
+  const st = teacherFocusStudent();
+  if (!st || !TEACHER_FOCUS_TABS.includes(teacherPortalTab)) return '';
+  const open360 = teacherPortalTab === 'studentworkspace' ? '' : `<button type="button" class="btn-small" onclick="teacherOpenStudent360('${escAttr(st.id)}')">Student 360°</button>`;
+  return `<div class="teacher-focus-chip" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px;padding:7px 12px;border:1px solid var(--line);border-left:4px solid var(--forest);border-radius:9px;background:var(--card);font-size:13px">
+    <span>Student: <b>${esc(studentLabel(st))}</b></span>${open360}
+    <button type="button" class="btn-small" title="Stop starting pages on this student" onclick="teacherClearFocus()">✕ Show all students</button>
+  </div>`;
 }
 let studyPlanTeacherStudentId = '';
 let studyPlanTeacherSubjectId = '';
@@ -3109,6 +3179,7 @@ function setResearchField(field, value) {
   }
   if (field === 'gradeId' && researchDraft.studentId && !researchStudentsFor(researchDraft.subjectId, value).some(st => st.id === researchDraft.studentId)) researchDraft.studentId = '';
   if (field === 'studentId' && value) {
+    teacherSetFocusStudent(value);
     // Prefill grade and board from the student's record when they're set.
     const st = data.students.find(x => x.id === value);
     const subj = data.subjects.find(s => s.id === researchDraft.subjectId);
@@ -3316,21 +3387,24 @@ function setTeacherPortalTab(t) {
   trackUse('tab:' + t, true);
   teacherMobileTabMenuOpen = false;
   if (t === 'students') teacherStudentSearch = '';
-  if (t === 'attendance') { logDraft.teacherId = currentLinkedId; logDraft.date = todayStr; logMsg = ''; }
+  if (t === 'attendance') { logDraft.teacherId = currentLinkedId; logDraft.date = todayStr; logMsg = ''; teacherApplyFocus('attendance'); }
   if (t === 'report') { loadTeacherPayrollRecords().then(() => render()); return; }
-  if (t === 'studyplans') { studyPlanTeacherStudentId = ''; studyPlanTeacherSubjectId = ''; studyPlanDraftItems = []; studyPlanMsg = ''; studyPlanViewMode = 'report'; studyPlanFilterStatus = 'all'; studyPlanFilterSubjectId = ''; studyPlanFilterStudent = ''; studyPlanPendingSubjectId = ''; loadStudyPlans().then(() => render()); return; }
+  if (t === 'studyplans') { studyPlanTeacherStudentId = ''; studyPlanTeacherSubjectId = ''; studyPlanDraftItems = []; studyPlanMsg = ''; studyPlanViewMode = 'report'; studyPlanFilterStatus = 'all'; studyPlanFilterSubjectId = ''; studyPlanFilterStudent = ''; studyPlanPendingSubjectId = ''; delete teacherFocusApplied.studyplans; teacherApplyFocus('studyplans'); loadStudyPlans().then(() => render()); return; }
   if (t === 'homework') {
     // Open on handed-in work when there is any to review, otherwise on Assigned (as before).
     const hasToReview = () => homeworkData.some(h => h.teacherId === currentLinkedId && h.status === 'submitted');
     hwShowForm = false; hwMsg = ''; hwFilterStudentId = ''; hwFilterStatus = hasToReview() ? 'submitted' : 'assigned';
+    delete teacherFocusApplied.homework; teacherApplyFocus('homework');
     loadHomework().then(() => { if (teacherPortalTab === 'homework' && hwFilterStatus === 'assigned' && hasToReview()) hwFilterStatus = 'submitted'; render(); });
     return;
   }
+  if (t === 'schedule') teacherApplyFocus('schedule');
+  if (t === 'studentworkspace') teacherApplyFocus('studentworkspace');
   if (t === 'studentworkspace') { Promise.all([loadStudyPlans(), loadHomework(), loadScheduledClasses(), loadClassFrequencyRows()]).then(() => { if (teacherPortalTab === 'studentworkspace') render(); }); }
   if (t === 'questionbank' && !teacherQbAccess) { teacherPortalTab = 'dashboard'; render(); return; }
   if (t === 'research' && !teacherResearchAccess) { teacherPortalTab = 'dashboard'; render(); return; }
   if (t === 'starteacher') { if (!starOn) { teacherPortalTab = 'dashboard'; render(); return; } loadTeacherPendingExtras(true); loadStarExtras(); }
-  if (t === 'research') { researchNotesMsg = ''; researchOpenNoteId = ''; insightsStudentId = ''; if (teacherQbAccess) loadInsights(); loadResources().then(render); loadStudyPlans().then(render); loadResearchData(); return; }
+  if (t === 'research') { teacherApplyFocus('research'); researchNotesMsg = ''; researchOpenNoteId = ''; insightsStudentId = ''; if (teacherQbAccess) loadInsights(); loadResources().then(render); loadStudyPlans().then(render); loadResearchData(); return; }
   if (t === 'questionbank') { qbSubTab = currentRole === 'Teacher' ? 'past' : 'review'; qbFilterType=''; qbFilterDifficulty=''; qbFilterChapter=''; qbFilterSearch='';qbFilterDup=false;qbFilterZero=false;qbFilterOld=false;qbFilterTopic=''; qbFilterBoard=''; qbFilterSubject=''; qbFilterGrade=''; qbEditId=null; loadQBQuestions(); loadQbPapers(); return; }
   render();
 }
@@ -7509,6 +7583,7 @@ async function saveStudyPlan() {
 }
 function setStudyPlanStudent(val) {
   studyPlanTeacherStudentId = val;
+  teacherSetFocusStudent(val);
   studyPlanTeacherSubjectId = '';
   studyPlanDraftItems = [];
   studyPlanMsg = '';
@@ -9667,6 +9742,7 @@ async function logout(options = {}) {
   resetResearchState();
   resetTeacherPendingExtra();
   resetStarState();
+  teacherFocusStudentId = ''; teacherFocusApplied = {};
   teacherPortalTab = 'dashboard'; // the next login starts on the Dashboard, so a tab's data is loaded when it is opened
   teacherDailyTip = null; teacherDailyTipPending = null; teacherDailyTipCheckStarted = false; teacherDailyTipClaiming = false;
   teacherOnboardingLoaded = false; teacherOnboardingCompleted = false; teacherOnboardingDeferredThisSession = false; teacherOnboardingReplayActive = false; teacherOnboardingSaving = false; teacherOnboardingStep = 0;
@@ -15493,7 +15569,13 @@ async function removeEnrollment(id) {
 
 // ---------- class log ----------
 function logSet(field, val) {
+  logSetQuiet(field, val);
+  render();
+}
+// logSet without the redraw (used when a page opens on the remembered student).
+function logSetQuiet(field, val) {
   logDraft[field] = val;
+  if (field === 'studentId') teacherSetFocusStudent(val);
   if (field === 'teacherId') { logDraft.studentId = ''; logDraft.subjectId = ''; }
   if (field === 'studentId') {
     const avail = val ? subjectsForStudentAndTeacher(val, logDraft.teacherId) : [];
@@ -15511,7 +15593,6 @@ function logSet(field, val) {
     }
   }
   if (field === 'status' && logDraft.count === 0) logDraft.count = 1;
-  render();
 }
 function sessionDuplicateExists(studentId, teacherId, subjectId, date, excludeId) {
   return data.sessions.some(s => s.studentId===studentId && s.teacherId===teacherId && s.subjectId===subjectId && s.date===date && s.id !== excludeId);
@@ -21002,6 +21083,8 @@ function teacherStudentPhoneLinks(number) {
 function teacherOpenStudent360(studentId) {
   teacherWorkspaceStudentId = studentId || '';
   teacherWorkspaceSubjectId = '';
+  teacherSetFocusStudent(teacherWorkspaceStudentId);
+  teacherFocusApplied.studentworkspace = teacherWorkspaceStudentId;
   teacherWorkspaceActiveTab = 'overview';
   trackUse('student360.open.from_mystudents', false, { studentId: teacherWorkspaceStudentId });
   setTeacherPortalTab('studentworkspace');
@@ -21130,7 +21213,7 @@ function teacherWorkspaceSetHistoryDates(from, to) {
   render();
 }
 function teacherWorkspaceExportAttendance() {
-  const teacherId = currentLinkedId, studentId = teacherWorkspaceStudentId, subjectId = teacherWorkspaceSubjectId;
+  const teacherId = currentLinkedId, studentId = teacherWorkspaceStudentId, subjectId = teacherWorkspaceTrackSubjectId();
   const student = (data.students || []).find(x => x.id === studentId);
   const subject = (data.subjects || []).find(x => x.id === subjectId);
   if (typeof XLSX === 'undefined' || !XLSX.utils) { alert('Excel export is not available right now. Please refresh and try again.'); return; }
@@ -21138,10 +21221,138 @@ function teacherWorkspaceExportAttendance() {
   const rows = window.libTeacherWorkspaceUtils.filterAttendanceSessions(
     scopedSessions, teacherWorkspaceHistoryRange, teacherWorkspaceHistoryFrom, teacherWorkspaceHistoryTo
   ).sort((a,b) => a.date.localeCompare(b.date))
-    .map(x => ({Date:x.date, Student:student ? studentLabel(student) : '', Subject:subject ? subject.name : '', Status:x.status||'', Class:x.classType||'', Mode:x.mode||'', Count:x.count??'', Remarks:x.remarks||''}));
+    .map(x => ({Date:x.date, Student:student ? studentLabel(student) : '', Subject:subjectName(x.subjectId) || (subject ? subject.name : ''), Status:x.status||'', Class:x.classType||'', Mode:x.mode||'', Count:x.count??'', Remarks:x.remarks||''}));
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Attendance');
   XLSX.writeFile(wb,'Student-Attendance-History.xlsx');
+}
+// ---- Student 360° helpers (teacher login) ----
+// Subject name, plus its category when another of this student's subjects with this teacher has the same name.
+function teacherWorkspaceSubjectLabel(subjectId) {
+  const subj = data.subjects.find(x => x.id === subjectId);
+  if (!subj) return subjectName(subjectId);
+  const same = subjectsForStudentAndTeacher(teacherWorkspaceStudentId, currentLinkedId).filter(x => x.name === subj.name);
+  return same.length > 1 && subj.category ? subj.name + ' (' + catLabel(subj.category) + ')' : subj.name;
+}
+// Parent / student numbers with Call (tel:) and WhatsApp buttons, the same links My Students shows.
+function teacherWorkspaceContactHtml(student) {
+  const parentNums = phoneNumbersFor(student.id, 'parent').map(p => p.number).filter(Boolean);
+  const studentNums = phoneNumbersFor(student.id, 'student').map(p => p.number).filter(Boolean);
+  if (student.mobileNumber && !studentNums.includes(student.mobileNumber) && !parentNums.includes(student.mobileNumber)) studentNums.unshift(student.mobileNumber);
+  const parts = [];
+  if (student.parentName) parts.push('<span><b>Parent:</b> ' + esc(student.parentName) + '</span>');
+  if (parentNums.length) parts.push('<span><b>Parent mobile:</b> ' + parentNums.map(teacherStudentPhoneLinks).join('') + '</span>');
+  if (studentNums.length) parts.push('<span><b>Student mobile:</b> ' + studentNums.map(teacherStudentPhoneLinks).join('') + '</span>');
+  return parts.join('');
+}
+// Earliest expiry date of classes still unused (not yet expired) for this student's subjects with this teacher.
+function teacherWorkspaceExpiryHtml(studentId, subjectIds) {
+  if (typeof expirySettings !== 'undefined' && !expirySettings.enabled) return '';
+  let next = null;
+  expiryIndex().forEach(grp => {
+    if (grp.studentId !== studentId || !subjectIds.includes(grp.subjectId)) return;
+    expirySimulate(grp).forEach(x => {
+      const b = x.batch;
+      if (b.kind !== 'Payment' || !b.expiresOn || b.expiresOn < todayStr || x.unused <= 0) return;
+      if (!next || b.expiresOn < next.date) next = { date: b.expiresOn, type: grp.type, subjectId: grp.subjectId, unused: x.unused };
+    });
+  });
+  if (!next) return '';
+  const left = daysUntil(next.date);
+  const soon = left <= EXPIRY_WARN_DAYS;
+  return '<span style="' + (soon ? 'color:var(--brick);font-weight:600' : '') + '"><b>Next expiry:</b> ' + esc(dayDate(next.date)) +
+    ' · ' + fmtN(next.unused) + ' ' + esc(next.type) + ' class' + (next.unused === 1 ? '' : 'es') + (subjectIds.length > 1 ? ' (' + esc(teacherWorkspaceSubjectLabel(next.subjectId)) + ')' : '') +
+    (soon ? ' · ' + (left === 0 ? 'today' : 'in ' + left + ' day' + (left === 1 ? '' : 's')) : '') + '</span>';
+}
+// Saved weekly pattern (Weekly Setup) per subject and class type: days, and times where saved. Read-only here.
+function teacherWorkspaceWeeklyHtml(studentId, subjectIds, showSubject) {
+  const short = d => String(d || '').slice(0, 3);
+  const rows = subjectIds.map(subjectId => {
+    const fr = frequencyRowFor(studentId, subjectId);
+    const label = showSubject ? '<b>' + esc(teacherWorkspaceSubjectLabel(subjectId)) + '</b> · ' : '';
+    if (!fr || !frequencyCountTotal(fr)) return '<div style="padding:7px 0;border-top:1px solid var(--line);font-size:13px">' + label + '<span style="color:var(--brick)">Weekly days not set up yet</span></div>';
+    const timesByType = fr.weekly_times && typeof fr.weekly_times === 'object' ? fr.weekly_times : {};
+    const typeLines = Object.keys(timesByType).filter(ty => Array.isArray(timesByType[ty]) && timesByType[ty].length).map(ty => {
+      const items = timesByType[ty].slice().sort((a, b) => ((Number(a.weekday) + 6) % 7) - ((Number(b.weekday) + 6) % 7) || String(a.time || '').localeCompare(String(b.time || '')));
+      return esc(ty) + ': ' + items.map(it => short(WEEKDAY_LABELS[Number(it.weekday)]) + ' ' + (it.time ? esc(String(it.time).slice(0, 5)) : '<span class="hint">time not set</span>')).join(', ');
+    });
+    const dayLine = FREQUENCY_DAYS.filter(([key]) => Number(fr[key]) > 0).map(([key, name]) => short(name) + (Number(fr[key]) > 1 ? ' ×' + Number(fr[key]) : '')).join(', ');
+    return '<div style="padding:7px 0;border-top:1px solid var(--line);font-size:13px">' + label + frequencyCountTotal(fr) + ' class' + (frequencyCountTotal(fr) === 1 ? '' : 'es') + ' a week · ' +
+      (typeLines.length ? typeLines.join(' · ') : dayLine + ' <span class="hint">(times not saved yet)</span>') + '</div>';
+  });
+  return rows.join('') || '<div class="hint">No subject selected.</div>';
+}
+// One scheduled class with Change time and Give attendance (opens the Give Attendance form; never writes attendance here).
+function teacherWorkspaceClassRowHtml(sc, showSubject) {
+  const when = sc.date === todayStr ? 'Today' : dayDate(sc.date);
+  const canGive = sc.status === 'Pending' && sc.date <= todayStr && sc.date.slice(0, 7) === todayStr.slice(0, 7);
+  const editing = editingScheduleId === sc.id;
+  const info = (showSubject ? esc(teacherWorkspaceSubjectLabel(sc.subjectId)) + ' · ' : '') + esc(sc.classType || '') + (sc.status ? ' · ' + esc(sc.status) : '');
+  const editHtml = editing
+    ? '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px"><input type="date" min="' + todayStr + '" value="' + escAttr(editScheduleDraft.date || '') + '" onchange="editScheduleDraft.date=this.value">' +
+      '<input type="time" value="' + escAttr(String(editScheduleDraft.time || '').slice(0, 5)) + '" onchange="editScheduleDraft.time=this.value">' +
+      '<button class="btn-small btn-primary" onclick="saveEditSchedule(\'' + sc.id + '\')">Save</button><button class="btn-small" onclick="cancelEditSchedule()">Cancel</button></div>'
+    : '';
+  return '<div style="padding:8px 0;border-top:1px solid var(--line);font-size:13px">' +
+    '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>' + esc(when) + '</b> ' + esc(String(sc.time || '').slice(0, 5) || 'Time not set') +
+    '<span class="hint">' + info + '</span><span style="flex:1"></span>' +
+    (canGive ? '<button class="btn-small btn-primary" onclick="teacherTodayGiveAttendance(\'' + sc.id + '\')">✓ Give attendance</button>' : '') +
+    (!editing && sc.date >= todayStr ? '<button class="btn-small" onclick="startEditSchedule(\'' + sc.id + '\')">Change time</button>' : '') +
+    '</div>' + editHtml + '</div>';
+}
+// Study Plan topics with a status box each; a change saves straight to this plan.
+function teacherWorkspacePlanTopicsHtml(plan) {
+  const items = plan && Array.isArray(plan.items) ? plan.items : [];
+  if (!items.length) return '<div class="hint">No Study Plan topics yet for this subject. Use Open / Update Study Plan to add them.</div>';
+  const opts = [['not_started', 'Not started'], ['in_progress', 'In progress'], ['done', 'Done']];
+  return (teacherWorkspacePlanMsg ? '<div class="hint" style="color:' + (/^Could not/.test(teacherWorkspacePlanMsg) ? 'var(--brick)' : 'var(--forest)') + '">' + esc(teacherWorkspacePlanMsg) + '</div>' : '') +
+    '<div style="margin-top:6px">' + items.map(it => '<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line);font-size:13px">' +
+      '<span style="flex:1;min-width:0">' + esc(it.topic || 'Untitled topic') + '</span>' +
+      '<select aria-label="Topic status" style="width:auto;margin:0" onchange="teacherWorkspacePlanSetStatus(\'' + plan.id + '\',\'' + escAttr(String(it.id)) + '\',this.value)">' +
+      opts.map(([v, l]) => '<option value="' + v + '"' + ((it.status || 'not_started') === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>').join('') + '</div>';
+}
+let teacherWorkspacePlanMsg = '';
+async function teacherWorkspacePlanSetStatus(planId, itemId, status) {
+  const plan = (data.studyPlans || []).find(p => p.id === planId);
+  if (!plan || plan.teacherId !== currentLinkedId) return;
+  const items = JSON.parse(JSON.stringify(plan.items || []));
+  const item = items.find(i => String(i.id) === String(itemId));
+  if (!item) return;
+  item.status = status;
+  const now = new Date().toISOString();
+  teacherWorkspacePlanMsg = 'Saving…'; render();
+  const { error } = await sb.from('study_plans').update({ items, updated_at: now }).eq('id', planId);
+  if (error) { teacherWorkspacePlanMsg = 'Could not save: ' + error.message; render(); return; }
+  plan.items = items; plan.updatedAt = now;
+  teacherWorkspacePlanMsg = 'Saved ✓';
+  trackUse('studyplan.save', false, { studentId: plan.studentId, subjectId: plan.subjectId });
+  render();
+}
+// All subjects: one progress line per subject.
+function teacherWorkspaceAllPlansHtml(student, subjects) {
+  return subjects.map(subj => {
+    const plan = (data.studyPlans || []).find(p => p.studentId === student.id && p.subjectId === subj.id);
+    const items = plan && Array.isArray(plan.items) ? plan.items : [];
+    const done = items.filter(i => i.status === 'done').length;
+    const pct = items.length ? Math.round(done / items.length * 100) : 0;
+    return '<div style="padding:8px 0;border-top:1px solid var(--line);font-size:13px"><div style="display:flex;gap:8px;align-items:center"><b style="flex:1">' + esc(teacherWorkspaceSubjectLabel(subj.id)) + '</b>' +
+      (items.length ? '<span>' + done + ' of ' + items.length + ' topics · <b>' + pct + '%</b></span>' : '<span style="color:var(--brick)">No Study Plan yet</span>') +
+      '<button class="btn-small" onclick="teacherWorkspaceSelectSubject(\'' + subj.id + '\')">Open</button></div>' +
+      (items.length ? '<div style="height:6px;background:var(--line);border-radius:6px;overflow:hidden;margin-top:5px"><div style="width:' + pct + '%;height:100%;background:var(--forest)"></div></div>' : '') + '</div>';
+  }).join('');
+}
+// The two existing notes for this student, edited here: the note the student can read, and the private note.
+function teacherWorkspaceNotesHtml(teacher, student) {
+  const shared = getTeacherNote(teacher.id, student.id);
+  const priv = getTeacherPrivateNote(teacher.id, student.id);
+  return '<section class="card"><h3 style="margin-top:0">📝 Notes for ' + esc(student.name || studentLabel(student)) + '</h3>' +
+    '<div style="font-size:13px;font-weight:600;margin:6px 0 4px">Note for the student</div>' +
+    '<textarea rows="3" style="width:100%;box-sizing:border-box" placeholder="Visible to the student in their portal…" onblur="saveTeacherNote(\'' + teacher.id + '\',\'' + student.id + '\',this.value)">' + esc(shared) + '</textarea>' +
+    '<div class="hint" style="margin-top:3px">Saved when you leave the box. The student can read this note.</div>' +
+    '<div style="font-size:13px;font-weight:600;margin:14px 0 4px">🔒 Private note</div>' +
+    '<textarea rows="4" style="width:100%;box-sizing:border-box;background:rgba(255,248,240,0.6)" placeholder="Private observations, parent follow-ups…" onblur="saveTeacherPrivateNote(\'' + teacher.id + '\',\'' + student.id + '\',this.value)">' + esc(priv) + '</textarea>' +
+    '<div class="hint" style="margin-top:3px;color:var(--brick)">Private: only you and the admin see it.</div>' +
+    '<button class="btn-small" style="margin-top:10px" onclick="teacherDashboardActiveTab=\'notes\';setTeacherPortalTab(\'dashboard\')">All student notes</button></section>';
 }
 function renderTeacherStudentWorkspace(teacher) {
   const myStudents = byName(studentsForTeacher(teacher.id).filter(s => !s.archived));
@@ -21149,24 +21360,36 @@ function renderTeacherStudentWorkspace(teacher) {
   const student = myStudents.find(s => s.id === teacherWorkspaceStudentId) || myStudents[0];
   if (teacherWorkspaceStudentId !== student.id) teacherWorkspaceStudentId = student.id;
   const mySubjects = byName(subjectsForStudentAndTeacher(student.id, teacher.id));
-  const subject = mySubjects.find(s => s.id === teacherWorkspaceSubjectId) || mySubjects[0] || null;
-  if (subject && teacherWorkspaceSubjectId !== subject.id) teacherWorkspaceSubjectId = subject.id;
+  // A student with two or more subjects with this teacher opens on 'All subjects'.
+  if (!teacherWorkspaceSubjectId && mySubjects.length > 1) teacherWorkspaceSubjectId = WORKSPACE_ALL_SUBJECTS;
+  const allSubjectsMode = teacherWorkspaceSubjectId === WORKSPACE_ALL_SUBJECTS && mySubjects.length > 1;
+  const subject = allSubjectsMode ? null : (mySubjects.find(s => s.id === teacherWorkspaceSubjectId) || mySubjects[0] || null);
+  if (!allSubjectsMode && subject && teacherWorkspaceSubjectId !== subject.id) teacherWorkspaceSubjectId = subject.id;
+  const scopeSubjectIds = allSubjectsMode ? mySubjects.map(s => s.id) : (subject ? [subject.id] : []);
+  const inScope = id => scopeSubjectIds.includes(id);
   // Count entry into the workspace's current student/subject context, including its default tab.
   trackUse('student360.tab.' + teacherWorkspaceActiveTab, true, { studentId: student.id, subjectId: subject ? subject.id : '' });
   const gradeName = student.gradeId ? (grades.find(g => g.id === student.gradeId) || {}).name || '' : '';
   const boardName = student.boardId ? (boards.find(b => b.id === student.boardId) || {}).name || '' : '';
   const plan = subject ? (data.studyPlans || []).find(p => p.studentId === student.id && p.subjectId === subject.id) : null;
   const frequencyRow = subject ? frequencyRowFor(student.id, subject.id) : null;
+  const frequencyRows = scopeSubjectIds.map(id => frequencyRowFor(student.id, id)).filter(Boolean);
+  const frequencyAllSet = scopeSubjectIds.length > 0 && frequencyRows.length === scopeSubjectIds.length;
   const frequencyHtml = frequencyRow ? FREQUENCY_DAYS.filter(([key]) => Number(frequencyRow[key]) > 0).map(([key,label]) => label + ': ' + Number(frequencyRow[key])).join(' · ') : '';
-  const planItems = plan && Array.isArray(plan.items) ? plan.items : [];
+  // All subjects: the plan numbers add up the topics of every subject's plan.
+  const planItems = allSubjectsMode
+    ? (data.studyPlans || []).filter(p => p.studentId === student.id && inScope(p.subjectId)).flatMap(p => Array.isArray(p.items) ? p.items : [])
+    : (plan && Array.isArray(plan.items) ? plan.items : []);
   const planDone = planItems.filter(i => i.status === 'done').length;
   const planProgress = planItems.length ? Math.round(planDone / planItems.length * 100) : 0;
-  const myHw = homeworkData.filter(h => h.teacherId === teacher.id && h.studentId === student.id && (!subject || h.subjectId === subject.id));
+  const myHw = homeworkData.filter(h => h.teacherId === teacher.id && h.studentId === student.id && inScope(h.subjectId));
   const awaitingReview = myHw.filter(h => h.status === 'submitted').length;
   const overdueHw = myHw.filter(h => hwIsLate(h)).length;
-  const upcoming = (scheduledClasses || []).filter(sc => sc.teacherId === teacher.id && sc.studentId === student.id && (!subject || sc.subjectId === subject.id) && sc.date >= todayStr && sc.status !== 'Cancelled').sort((a,b) => (a.date + (a.time||'')).localeCompare(b.date + (b.time||''))).slice(0,5);
+  const upcomingAll = (scheduledClasses || []).filter(sc => sc.teacherId === teacher.id && sc.studentId === student.id && inScope(sc.subjectId) && sc.status !== 'Cancelled' && sc.status !== 'Done' && (sc.date >= todayStr || (sc.status === 'Pending' && sc.date.slice(0,7) === todayStr.slice(0,7)))).sort((a,b) => (a.date + (a.time||'')).localeCompare(b.date + (b.time||'')));
+  const upcoming = upcomingAll.filter(sc => sc.date >= todayStr).slice(0,5);
+  const notMarkedThisMonth = upcomingAll.filter(sc => sc.date < todayStr && sc.status === 'Pending');
   const nextClass = upcoming[0] || null;
-  const allSessions = data.sessions.filter(s => s.teacherId === teacher.id && s.studentId === student.id && (!subject || s.subjectId === subject.id)).sort((a,b) => b.date.localeCompare(a.date));
+  const allSessions = data.sessions.filter(s => s.teacherId === teacher.id && s.studentId === student.id && inScope(s.subjectId)).sort((a,b) => b.date.localeCompare(a.date));
   const sessions = allSessions.slice(0,5);
   const lessonPrepEnabled = !!(teacherResearchAccess && aiMasterEnabled);
   const activeTab = teacherWorkspaceActiveTab || 'overview';
@@ -21194,14 +21417,14 @@ function renderTeacherStudentWorkspace(teacher) {
     '<div style="padding:12px;border:1px solid var(--line);border-radius:10px"><b>6. Evaluate and improve</b><div class="hint" style="margin-top:5px">Review outcomes, identify gaps, update the Study Plan and record important observations.</div></div></div>' +
     '<div style="margin-top:14px;padding:12px;background:var(--soft);border-radius:9px"><b>Every class should have a learning outcome.</b><div class="hint" style="margin-top:4px">Teachers are expected to prepare, engage the student, record attendance accurately, review practice work and communicate important concerns.</div></div>' +
     '<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:12px"><button class="btn-small btn-primary" onclick="teacherWorkspaceSetTab(\'studyplan\')">Review Study Plan</button><button class="btn-small" onclick="teacherWorkspaceSetTab(\'lessonprep\')">Prepare Lesson</button><button class="btn-small" onclick="teacherWorkspaceSetTab(\'attendance\')">Attendance</button></div></section>';
-  const remainingHtml = subject ? TYPES.map(ty => {
+  const remainingHtml = scopeSubjectIds.length ? TYPES.map(ty => {
     const paid = studentPoolSubscribed(student.id, teacher.id, ty);
     const used = studentPoolUsed(student.id, teacher.id, ty);
     return `<span style="display:inline-block;padding:4px 8px;border:1px solid var(--line);border-radius:7px;margin:2px;font-size:12px">Shared ${ty}: <b style="color:${paid-used<=1?'var(--brick)':'var(--ink)'}">${paid-used}</b> left</span>`;
   }).join('') : '';
   let extraTabHtml = '';
   if (activeTab === 'progress') extraTabHtml = '<section class="card"><h3 style="margin-top:0">Progress & Reviews</h3><div class="hint">Use the existing Research and Student Insights tools to review assessment performance, identify weak chapters and plan targeted practice. No duplicate progress records are created here.</div><button class="btn-small btn-primary" style="margin-top:10px" onclick="teacherWorkspaceGo(\'research\')">Open Research & Student Insights</button></section>';
-  if (activeTab === 'notes') extraTabHtml = '<section class="card"><h3 style="margin-top:0">Student Notes & Follow-ups</h3><div class="hint">Open the existing Student Notes workspace to record observations and follow-ups. Notes remain in the existing teacher notes system.</div><button class="btn-small btn-primary" style="margin-top:10px" onclick="teacherDashboardActiveTab=\'notes\';setTeacherPortalTab(\'dashboard\')">Open Student Notes</button></section>';
+  if (activeTab === 'notes') extraTabHtml = teacherWorkspaceNotesHtml(teacher, student);
   if (activeTab === 'subscription') extraTabHtml = '<section class="card"><h3 style="margin-top:0">Subscription & Class Balance</h3><div class="hint">Review subscribed, used and remaining classes in the existing My Students area. Student 360° does not change subscription or deduction rules.</div>'+(remainingHtml ? '<div style="margin-top:10px"><b>Current class balance</b><div>'+remainingHtml+'</div></div>' : '<div class="hint" style="margin-top:10px">No class-balance summary is available for this selection.</div>')+'<button class="btn-small btn-primary" style="margin-top:10px" onclick="setTeacherPortalTab(\'students\')">Open My Students</button></section>';
   // Student Lifecycle reads recentBriefs, so calculate it before constructing lifecycleRows.
   const savedBriefs = Array.isArray(researchNotes) && subject ? researchNotes.filter(n => !n.hidden && n.student_id === student.id && String(n.subject_name||'').toLowerCase() === String(subject.name||'').toLowerCase()) : [];
@@ -21210,13 +21433,13 @@ function renderTeacherStudentWorkspace(teacher) {
   const lifecycleRows = [
     ['Student Assigned', 'done', 'Student is assigned to this teacher', "teacherWorkspaceGo('students')"],
     ['Student 360° – Review', 'review', 'Review profile, subjects, subscription, balance and history', "teacherWorkspaceSetTab('overview')"],
-    ['Class Planning & Scheduling', frequencyRow ? 'done' : 'pending', frequencyRow ? frequencyCountTotal(frequencyRow) + ' classes/week configured' : 'Weekly frequency not configured', "teacherWorkspaceGo('schedule')"],
+    ['Class Planning & Scheduling', frequencyAllSet ? 'done' : 'pending', frequencyAllSet ? frequencyRows.reduce((t,r)=>t+frequencyCountTotal(r),0) + ' classes/week configured' : 'Weekly frequency not configured', "teacherWorkspaceGo('schedule')"],
     ['Study Plan', planItems.length ? 'done' : 'pending', !planItems.length ? 'Study Plan required' : planProgress + '% topics complete', "teacherWorkspaceGo('studyplans')"],
     ['Lesson Planning & Teaching', !lessonPrepEnabled ? 'na' : recentBriefs.length ? 'done' : nextClass ? 'pending' : 'na', !lessonPrepEnabled ? 'AI Lesson Prep unavailable' : recentBriefs.length ? recentBriefs.length + ' recent preparation brief(s)' : nextClass ? 'Prepare for the next class' : 'No upcoming class', "teacherWorkspaceGo('research')"],
     ['Attendance & Class Records', allSessions.length ? 'done' : 'pending', allSessions.length ? allSessions.length + ' recorded class entries' : 'No attendance records yet', "teacherWorkspaceGo('attendance')"],
     ['Homework & Assessments', awaitingReview || overdueHw ? 'pending' : myHw.length ? 'done' : 'na', myHw.length ? myHw.length + ' assigned · ' + awaitingReview + ' awaiting review · ' + overdueHw + ' overdue' : 'No homework assigned yet', "teacherWorkspaceGo('homework', 'review')"],
     ['Progress Review', 'review', 'Review learning progress and identify gaps', "teacherWorkspaceSetTab('progress')"],
-    ['Notes & Follow-ups', 'review', 'Record observations and parent follow-ups in the existing notes workflow', "teacherWorkspaceGo('notes')"],
+    ['Notes & Follow-ups', 'review', 'Record observations and parent follow-ups in the existing notes workflow', "teacherWorkspaceSetTab('notes')"],
     ['Ongoing Student Management', 'review', 'Review class balance, renewals and student history', "teacherWorkspaceSetTab('subscription')"]
   ];
   const lifecycleHtml = `<section class="card"><h3 style="margin:0 0 8px">Student Lifecycle – Teacher Workflow</h3><div class="hint" style="margin-bottom:12px">Follow the agreed ten-stage workflow. Statuses are derived from available records; stages marked Review are teacher checkpoints, not automatically completed actions.</div>${lifecycleRows.map(([label,state,status,action],i)=>`<div style="display:flex;align-items:center;gap:9px;padding:10px 0;border-top:1px solid var(--line)"><span style="width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:var(--soft);font-size:12px;font-weight:700">${i+1}</span><div style="flex:1;min-width:0"><b style="font-size:13px">${label}</b><div class="hint" style="font-size:12px;margin-top:2px">${status}</div></div><span class="tag">${state==='done'?'Completed':state==='pending'?'Action required':state==='na'?'Not applicable':'Review'}</span><button class="btn-small" onclick="${action}">Open</button></div>`).join('')}</section>`;
@@ -21227,7 +21450,7 @@ function renderTeacherStudentWorkspace(teacher) {
   const { recordedClassCount, presentCount, absentCount, attendancePct: historyAttendancePct } = historySummary;
   const nextTopics = planItems.filter(i => i.status !== 'done').slice(0,4);
   const needsLessonPrep = lessonPrepEnabled && !!nextClass && recentBriefs.length === 0;
-  const subjOptions = mySubjects.map(s => `<option value="${escAttr(s.id)}" ${subject && s.id===subject.id?'selected':''}>${esc(s.name)}</option>`).join('');
+  const subjOptions = mySubjects.map(s => `<option value="${escAttr(s.id)}" ${subject && s.id===subject.id?'selected':''}>${esc(teacherWorkspaceSubjectLabel(s.id))}</option>`).join('');
   const studentOptions = myStudents.map(s => `<option value="${escAttr(s.id)}" ${s.id===student.id?'selected':''}>${esc(studentLabel(s))}</option>`).join('');
   const progress = planItems.length ? `<div style="margin:8px 0"><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px"><span>${planDone} of ${planItems.length} topics complete</span><b>${planProgress}%</b></div><div style="height:7px;background:var(--line);border-radius:8px;overflow:hidden"><div style="width:${planProgress}%;height:100%;background:var(--forest);border-radius:8px"></div></div></div>` : '<div class="hint">No study plan created for this subject yet.</div>';
   const topicHtml = nextTopics.length ? `<ul style="margin:6px 0 0 18px;padding:0">${nextTopics.map(i=>`<li style="margin:4px 0">${esc(i.topic)} <span class="hint">· ${i.status==='in_progress'?'In progress':'Not started'}</span></li>`).join('')}</ul>` : (planItems.length ? '<div class="hint">All study-plan topics are marked complete 🎉</div>' : '');
@@ -21248,7 +21471,7 @@ function renderTeacherStudentWorkspace(teacher) {
           <select aria-label="Select student" onchange="teacherWorkspaceSelectStudent(this.value)" style="flex:1;min-width:0;margin:0">${studentOptions}</select>
         </label>
         <label style="display:flex;flex:1 1 180px;min-width:160px;align-items:center;gap:8px;font-size:13px">Subject
-          <select aria-label="Select subject" onchange="teacherWorkspaceSelectSubject(this.value)" ${!mySubjects.length?'disabled':''} style="flex:1;min-width:0;margin:0"><option value="">Select subject…</option>${subjOptions}</select>
+          <select aria-label="Select subject" onchange="teacherWorkspaceSelectSubject(this.value)" ${!mySubjects.length?'disabled':''} style="flex:1;min-width:0;margin:0">${mySubjects.length > 1 ? `<option value="${WORKSPACE_ALL_SUBJECTS}" ${allSubjectsMode?'selected':''}>All subjects (${mySubjects.length})</option>` : ''}${subjOptions}</select>
         </label>
         <div style="display:flex;align-items:center;gap:7px;flex:0 1 auto;min-height:38px">
           <span class="hint" style="white-space:nowrap">${[gradeName,boardName].filter(Boolean).map(esc).join(' · ') || 'Student details'}</span>
@@ -21256,8 +21479,8 @@ function renderTeacherStudentWorkspace(teacher) {
         </div>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:5px;font-size:12px;color:var(--muted)">
-        ${student.parentName?'<span><b>Parent:</b> '+esc(student.parentName)+'</span>':''}
-        ${student.mobileNumber?'<span><b>Contact:</b> '+esc(student.mobileNumber)+'</span>':''}
+        ${teacherWorkspaceContactHtml(student)}
+        ${teacherWorkspaceExpiryHtml(student.id, scopeSubjectIds)}
         ${remainingHtml ? '<details style="position:relative"><summary style="cursor:pointer">Balance details</summary><div style="padding:6px 0">'+remainingHtml+'</div></details>' : ''}
       </div>
       <!-- Weekly frequency and timing setup are managed exclusively in Class Schedule. -->
@@ -21265,7 +21488,7 @@ function renderTeacherStudentWorkspace(teacher) {
     ${tabNavHtml}
     ${methodologyHtml}
     ${extraTabHtml}
-    ${subject ? `
+    ${scopeSubjectIds.length ? `
     ${activeTab === 'overview' ? actionCard : ''}
     <div style="display:${activeTab==="overview"?"grid":"none"};grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:12px">
       <div class="card" style="margin:0"><div class="hint">Study Plan</div><div style="font-size:24px;font-weight:700">${planItems.length?planProgress+'%':'—'}</div><div class="hint">${planDone}/${planItems.length} topics complete</div></div>
@@ -21274,19 +21497,24 @@ function renderTeacherStudentWorkspace(teacher) {
       <div class="card" style="margin:0"><div class="hint">Recent classes</div><div style="font-size:24px;font-weight:700">${sessions.length}</div><div class="hint">Latest records</div></div>
     </div>
     <div class="card" style="display:${activeTab==="studyplan"?"block":"none"}">
-      <h3 style="margin:0 0 6px">📚 Study Plan</h3>${progress}${topicHtml}
+      <h3 style="margin:0 0 6px">📚 Study Plan</h3>${allSubjectsMode ? teacherWorkspaceAllPlansHtml(student, mySubjects) : progress + teacherWorkspacePlanTopicsHtml(plan)}
       <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn-small btn-primary" onclick="teacherWorkspaceGo('studyplans')">Open / Update Study Plan</button><button class="btn-small" onclick="teacherWorkspaceGo('research')">✨ AI Lesson Prep</button></div>
     </div>
     ${activeTab === 'lifecycle' ? lifecycleHtml : ''}
     <div class="card" style="display:${activeTab==="homework"?"block":"none"}">
       <h3 style="margin:0 0 6px">✍️ Homework</h3>${hwSummary}
-      ${myHw.length ? `<div style="margin-top:8px;font-size:13px">${prioritizedHw.slice(0,4).map(h=>`<div style="padding:7px 0;border-top:1px solid var(--line)"><b>${esc(h.title||'Homework')}</b> · <span style="color:${h.status==='submitted'?'var(--gold)':hwIsLate(h)?'var(--brick)':'var(--muted)'}">${esc(h.status||'')}</span> ${h.dueDate?'· Due '+esc(dayDate(h.dueDate)):''} ${h.status==='submitted'?'<span class="tag">Review</span>':hwIsLate(h)?'<span class="tag">Overdue</span>':''}</div>`).join('')}</div>` : '<div class="hint" style="margin-top:8px">No homework for this student in this subject yet.</div>'}
+      ${myHw.length ? `<div style="margin-top:8px;font-size:13px">${prioritizedHw.slice(0,20).map(h=>`<div style="padding:7px 0;border-top:1px solid var(--line)"><b>${esc(h.title||'Homework')}</b> · <span style="color:${h.status==='submitted'?'var(--gold)':hwIsLate(h)?'var(--brick)':'var(--muted)'}">${esc(h.status||'')}</span> ${h.dueDate?'· Due '+esc(dayDate(h.dueDate)):''} ${h.status==='submitted'?'<span class="tag">Review</span>':hwIsLate(h)?'<span class="tag">Overdue</span>':''}</div>`).join('')}</div>` : '<div class="hint" style="margin-top:8px">No homework for this student in this subject yet.</div>'}
       <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px"><button class="btn-small btn-primary" onclick="teacherWorkspaceGo('homework','assign')">Assign Homework</button><button class="btn-small" onclick="teacherWorkspaceGo('homework','review')">Review Homework</button></div>
     </div>
     <div class="card" style="display:${activeTab==="schedule"?"block":"none"}">
-      <h3 style="margin:0 0 6px">🗓️ Upcoming Classes</h3>
-      ${nextClass ? `<div style="padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--soft);margin-bottom:8px"><b>${nextClass.date===todayStr?'Today':esc(dayDate(nextClass.date))}</b> ${esc(nextClass.time||'Time not set')}<div class="hint">${esc(nextClass.status||'Scheduled')} ${nextClass.classType?'· '+esc(nextClass.classType):''}</div></div>` : '<div class="hint">No upcoming classes found for this student and subject.</div>'}${upcoming.length>1 ? `<div>${upcoming.slice(1).map(sc=>`<div style="padding:7px 0;border-top:1px solid var(--line);font-size:13px"><b>${esc(dayDate(sc.date))}</b> ${esc(sc.time||'')} · ${esc(sc.status||'Scheduled')} ${sc.classType?'· '+esc(sc.classType):''}</div>`).join('')}</div>` : ''}
+      <h3 style="margin:0 0 6px">🗓️ Weekly days and times</h3>
+      ${teacherWorkspaceWeeklyHtml(student.id, scopeSubjectIds, allSubjectsMode)}
+      <div class="hint" style="margin:4px 0 0">To change the weekly days or times, open Weekly Setup (the one place they are saved).</div>
       <button class="btn-small" style="margin-top:8px" onclick="teacherWorkspaceGo('schedule')">Open Class Schedule</button>
+      ${notMarkedThisMonth.length ? `<h3 style="margin:16px 0 6px;color:var(--brick)">Attendance not given yet (${notMarkedThisMonth.length})</h3>${notMarkedThisMonth.map(sc => teacherWorkspaceClassRowHtml(sc, allSubjectsMode)).join('')}` : ''}
+      <h3 style="margin:16px 0 6px">Next classes</h3>
+      ${upcoming.length ? upcoming.map(sc => teacherWorkspaceClassRowHtml(sc, allSubjectsMode)).join('') : `<div class="hint">No upcoming classes found for this student${allSubjectsMode ? '' : ' and subject'}.</div>`}
+      ${scheduleMsg ? `<div class="hint" style="color:var(--brick);margin-top:6px">${esc(scheduleMsg)}</div>` : ''}
     </div>
     <div class="card" style="display:${activeTab==="attendance"?"block":"none"}">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -21314,7 +21542,7 @@ function renderTeacherStudentWorkspace(teacher) {
         <div class="j-stat"><div class="v">${absentCount}</div><div class="l">Absent classes</div></div>
         <div class="j-stat"><div class="v">${historyAttendancePct===null?'—':historyAttendancePct+'%'}</div><div class="l">Attendance rate</div></div>
       </div>
-      ${historySessions.length ? `<div class="table-scroll"><table><tr><th>Date</th><th>Status</th><th>Class</th><th>Mode</th><th>Count</th><th>Remarks</th></tr>${historySessions.map(s=>`<tr><td>${esc(dayDate(s.date))}</td><td>${esc(s.status||'Not recorded')}</td><td>${esc(s.classType||'')}</td><td>${esc(s.mode||'')}</td><td>${esc(String(s.count ?? ''))}</td><td>${esc(s.remarks||'')}</td></tr>`).join('')}</table></div>` : '<div class="hint" style="margin-top:10px">No attendance records found for this period.</div>'}
+      ${historySessions.length ? `<div class="tw-phone-only">${historySessions.map(s=>`<div style="padding:7px 0;border-top:1px solid var(--line);font-size:13px"><b>${esc(dayDate(s.date))}</b> · <span style="color:${s.status==='Absent'?'var(--brick)':'var(--forest)'}">${esc(s.status||'Not recorded')}</span>${Number(s.count)!==1?' ×'+esc(String(s.count ?? '')):''}<div class="hint">${[allSubjectsMode?teacherWorkspaceSubjectLabel(s.subjectId):'', s.classType||'', s.mode||''].filter(Boolean).map(esc).join(' · ')}${s.remarks?' · '+esc(s.remarks):''}</div></div>`).join('')}</div><div class="table-scroll tw-desk-only"><table><tr><th>Date</th>${allSubjectsMode?'<th>Subject</th>':''}<th>Status</th><th>Class</th><th>Mode</th><th>Count</th><th>Remarks</th></tr>${historySessions.map(s=>`<tr><td>${esc(dayDate(s.date))}</td>${allSubjectsMode?`<td>${esc(teacherWorkspaceSubjectLabel(s.subjectId))}</td>`:''}<td>${esc(s.status||'Not recorded')}</td><td>${esc(s.classType||'')}</td><td>${esc(s.mode||'')}</td><td>${esc(String(s.count ?? ''))}</td><td>${esc(s.remarks||'')}</td></tr>`).join('')}</table></div>` : '<div class="hint" style="margin-top:10px">No attendance records found for this period.</div>'}
       <button class="btn-small" style="margin-top:8px" onclick="teacherWorkspaceGo('attendance')">Open Attendance</button>
     </div>
     <div class="card" style="display:${activeTab==="lessonprep"?"block":"none"}">
@@ -21360,8 +21588,9 @@ function teacherWorkspaceGo(tab, action) {
     weeklyPatternTeacherId = currentLinkedId;
     // Same filling as picking the student by hand: sets the subject/class type when there is only one choice
     // and loads the saved weekly frequency, so the days-and-times grid shows straight away.
-    weeklyPatternSet('studentId', student.id);
-    if (subject && weeklyPatternDraft.subjectId !== subject.id) weeklyPatternSet('subjectId', subject.id);
+    weeklyPatternSetQuiet('studentId', student.id);
+    if (subject && weeklyPatternDraft.subjectId !== subject.id) weeklyPatternSetQuiet('subjectId', subject.id);
+    teacherFocusApplied.schedule = student.id;
   } else if (tab === 'students') {
     teacherStudentSearch = student.name || studentLabel(student);
   } else if (tab === 'notes') {
@@ -22555,8 +22784,14 @@ async function saveWeeklyPatternPreferences() {
 }
 
 function weeklyPatternSet(field, val) {
+  weeklyPatternSetQuiet(field, val);
+  render();
+}
+// weeklyPatternSet without the redraw.
+function weeklyPatternSetQuiet(field, val) {
   const previousStudent=weeklyPatternDraft.studentId, previousSubject=weeklyPatternDraft.subjectId;
   weeklyPatternDraft[field] = val;
+  if (field === 'studentId') teacherSetFocusStudent(val);
   weeklyPatternPreview = null; weeklyGeneratedView = null; weeklyPatternMsg = '';
   if (field === 'studentId') {
     const subjects = val === 'all' ? [] : uniqueSubjectsForStudentAndTeacher(val, weeklyPatternTeacherId || currentLinkedId);
@@ -22573,7 +22808,6 @@ function weeklyPatternSet(field, val) {
     weeklyPatternDraft.frequencyCounts=fr?Object.fromEntries(FREQUENCY_DAYS.map(([key])=>[key,Math.max(0,Number(fr[key])||0)])):Object.fromEntries(FREQUENCY_DAYS.map(([key])=>[key,0]));
   }
   weeklyPatternLoadDaysFromFrequency();
-  render();
 }
 function weeklyPatternSetFrequency(key,value) {
   const count=Number(value);
@@ -24971,7 +25205,8 @@ function renderTeacherDashboard(teacher) {
     if (!myScheduledToday.length) return '';
     var h='<div class="card" style="border-left:4px solid var(--primary)">';
     h+='<h2>🗓️ Today\'s Classes</h2>';
-    h+='<div class="table-scroll"><table>';
+    var phoneCards='';
+    h+='<div class="table-scroll tw-desk-only"><table class="no-stack">';
     if (scheduleMsg) h+='<div class="hint" style="color:var(--brick)">'+esc(scheduleMsg)+'</div>';
     h+='<tr><th>Time</th><th>Student</th><th>Subject</th><th>Type</th><th>Status</th><th>Attendance</th></tr>';
     myScheduledToday.forEach(function(sc){
@@ -24999,8 +25234,13 @@ function renderTeacherDashboard(teacher) {
         : (sc.status === 'Pending' && sc.date <= todayStr && sc.date.slice(0,7) === todayStr.slice(0,7)) ? '<button class="btn-small btn-primary" onclick="teacherTodayGiveAttendance(\''+sc.id+'\')">✓ Give attendance</button>'
         : '<span class="hint">—</span>';
       h+='<tr><td>'+timeCell+'</td><td>'+stName+'</td><td>'+subName+'</td><td>'+(sc.classType||'—')+'</td><td style="color:'+statusColor+'">'+esc(sc.status)+'</td><td>'+attCell+'</td></tr>';
+      // Phones: one small card per class instead of a wide table; the name opens the student in Student 360°.
+      phoneCards+='<div style="padding:10px 0;border-top:1px solid var(--line)">'
+        +'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+timeCell+'<span style="color:'+statusColor+';font-size:12px">'+esc(sc.status)+'</span></div>'
+        +'<div style="margin:4px 0"><a href="#" onclick="teacherOpenStudent360(\''+sc.studentId+'\');return false" style="font-weight:600">'+stName+'</a> <span class="hint">· '+subName+' · '+esc(sc.classType||'—')+'</span></div>'
+        +'<div>'+attCell+'</div></div>';
     });
-    h+='</table></div></div>';
+    h+='</table></div><div class="tw-phone-only">'+phoneCards+'</div></div>';
     return h;
   })();
 
@@ -25653,7 +25893,7 @@ function renderTeacherPortal() {
         const returnBar = teacherWorkspaceReturnContext && teacherPortalTab !== 'studentworkspace'
           ? '<div class="card" style="margin:0 0 10px;padding:10px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:4px solid var(--forest)"><button type="button" class="btn-small btn-primary" onclick="teacherWorkspaceReturn()">← Back to Student 360°</button><span class="hint">Returning to '+esc(studentLabel(data.students.find(st=>st.id===teacherWorkspaceReturnContext.studentId)||{}))+'</span></div>'
           : '';
-        const withReturn = returnBar + body;
+        const withReturn = (returnBar || teacherFocusChipHtml()) + body;
         return withReturn.includes('<!--TEACHER-MENU-BAR-->') ? withReturn.replace('<!--TEACHER-MENU-BAR-->', teacherMenuBarHtml) : teacherMenuBarHtml + withReturn;
       })()}</div>
     </div>
@@ -25923,7 +26163,7 @@ const HELP = {
   'qb-papers': { t:'Practice Papers', b:'<ul><li><b>New paper</b>: pick a blueprint (e.g. CBSE 80 marks), then tick the sections you want. The paper total updates as you tick.</li><li><b>Lessons to include</b>: tick lessons for a lesson-only paper (none ticked = all). Ticking a lesson unticks Grammar, Writing, Unseen Passage and Translation; tick them back to add them, and they use all chapters.</li><li>Create and auto-fill picks approved questions spread across chapters. Use Swap or Remove on any question, or Re-run auto-fill. Your section and lesson choice is kept.</li><li>Mark ready, then Assign to students with a due date. You can change the due date or Remove a student later.</li><li><b>Marking</b>: under Needs marking, open a student, give marks for each written question and overall feedback, then Mark as reviewed. MCQs are marked automatically when the student submits, and you can change those marks too.</li><li>Download the question paper PDF, with answer key, or Word with answers.</li></ul>' },
   'qb-past': { t:'Past Papers', b:'<ul><li>The board papers and sample papers the questions were imported from.</li><li>Open a PDF to see the original paper.</li></ul>' },
   'my-students': { t:'My Students', b:'<ul><li>Every active student enrolled in one of your subjects.</li><li>Shows contact details, subjects, and classes subscribed, used and left, with the next expiry date.</li><li>New subscriptions at the top: students who bought classes in your subjects in the last 7 days, marked New student or Renewal. The dashboard box shows how many you have not seen yet.</li><li>Search by student name, parent, phone or email.</li><li>Fees and payments are not shown here; ask the Admin about those.</li></ul>' },
-  'studentworkspace': { t:'Student Workspace · Student 360°', b:'<ul><li>Choose a student and subject to review the learning and class context available to you.</li><li>Check shared class balance, upcoming classes, recent class records, study-plan progress, homework and lesson preparation.</li><li>Student Attendance History shows recorded Present and Absent entries for a selected period. Use the period filter or a custom date range; Export Excel downloads the history.</li><li>This is a teacher workspace, not Admin Student Maintenance. It only shows students mapped to your teaching assignments.</li><li>Attendance history is read-only. Existing month locks, attendance permissions and subscription-pool rules remain in force.</li><li>A scheduled class is not an attendance record. Only saved attendance entries contribute to Present/Absent totals and attendance rate.</li></ul>' },
+  'studentworkspace': { t:'Student Workspace · Student 360°', b:'<ul><li>Choose a student and subject to review the learning and class context available to you. A student with two or more of your subjects opens on <b>All subjects</b>.</li><li>The top shows the parent and student numbers with Call and WhatsApp buttons, the class balance and the next date unused classes expire.</li><li><b>Classes</b>: the saved weekly days and times, the next classes, <b>Change time</b> for one class and <b>Give attendance</b> (opens the Give Attendance form). Weekly days and times are changed only in Class Schedule → Weekly Setup.</li><li><b>Study Plan</b>: change a topic to Not started, In progress or Done here; it saves straight away. <b>Notes</b> (under More): the note the student can read and your private note.</li><li>The student you pick is remembered: Give Attendance, Weekly Setup, Study Plans, Homework and Research open on that student. Tap <b>✕ Show all students</b> to stop.</li><li>Check shared class balance, upcoming classes, recent class records, study-plan progress, homework and lesson preparation.</li><li>Student Attendance History shows recorded Present and Absent entries for a selected period. Use the period filter or a custom date range; Export Excel downloads the history.</li><li>This is a teacher workspace, not Admin Student Maintenance. It only shows students mapped to your teaching assignments.</li><li>Attendance history is read-only. Existing month locks, attendance permissions and subscription-pool rules remain in force.</li><li>A scheduled class is not an attendance record. Only saved attendance entries contribute to Present/Absent totals and attendance rate.</li></ul>' },
   'study-plans': { t:'Study Plans', b:'<ul><li>A topic list per student and subject. + New plan, pick the student and subject, then + Add topic.</li><li>Set each topic to Not started, In progress or Done; the progress bar updates.</li><li>Tick several topics to change or delete them together.</li><li>Students and parents see the plan on their page. Export PDF to share it.</li><li>Topics also appear in the Homework form, so homework can be linked to a topic.</li><li><b>Add topics from textbook</b>: upload a book (PDF, TXT or a ZIP of several) or link one from the shared library, then Extract Topics. New books go into the library for every teacher of that subject, tagged with grade and board. <b>Unlink</b> takes a book off this student only; the book stays in the library.</li></ul>' },
   'hw-teacher': { t:'Homework', b:'<ul><li>+ Assign homework: pick the student and subject, add a title, due date and description, and optionally a study plan topic or an attached file.</li><li>The student uploads a photo (or marks it submitted). It then shows under Awaiting review.</li><li>Open it, give marks and feedback, then Mark reviewed. The student and parent see the feedback.</li><li>Late means the due date has passed and it is not submitted yet.</li></ul>' },
   'hw-admin': { t:'Homework (all teachers)', b:'<ul><li>Every homework set by every teacher.</li><li>Filter by teacher, student or status to follow up.</li><li>Teachers set and review homework from their own Homework tab.</li></ul>' },
@@ -26520,7 +26760,7 @@ function renderTeacherHomework(teacher) {
     <h3 style="font-family:'Zilla Slab',serif;margin:0 0 14px">${hwEditId ? 'Edit Homework' : '+ Assign Homework'}</h3>
     <div class="row-form">
       <label>Student *</label>
-      <select onchange="hwTeacherStudentId=this.value;hwTeacherSubjectId='';hwDraft.study_plan_topic='';render()">
+      <select onchange="hwTeacherStudentId=this.value;teacherSetFocusStudent(this.value);hwTeacherSubjectId='';hwDraft.study_plan_topic='';render()">
         <option value="">Select student…</option>
         ${myStudents.map(s=>`<option value="${s.id}" ${s.id===hwTeacherStudentId?'selected':''}>${esc(s.name)}</option>`).join('')}
       </select>
@@ -26592,7 +26832,7 @@ function renderTeacherHomework(teacher) {
 
   const filtersHtml = `
   <div class="row-form" style="margin-bottom:14px;flex-wrap:wrap;gap:8px">
-    <select onchange="hwFilterStudentId=this.value;render()" style="min-width:160px">
+    <select onchange="hwFilterStudentId=this.value;teacherSetFocusStudent(this.value);render()" style="min-width:160px">
       <option value="">All students</option>
       ${myStudents.map(s=>`<option value="${s.id}" ${s.id===hwFilterStudentId?'selected':''}>${esc(s.name)}</option>`).join('')}
     </select>
@@ -26649,7 +26889,7 @@ function renderTeacherHomework(teacher) {
           ${h.marks !== '' && h.marks != null ? `<div style="font-size:13px;color:var(--forest);margin-top:3px">⭐ Score: <b>${h.marks}${h.totalMarks !== '' && h.totalMarks != null ? ` / ${h.totalMarks}` : ''}</b></div>` : (h.totalMarks !== '' && h.totalMarks != null ? `<div style="font-size:12px;color:var(--muted);margin-top:3px">Out of ${h.totalMarks}</div>` : '')}
         ${h.teacherFileUrl?`<div style="margin-top:4px"><a href="${escAttr(hwFileUrl(h.teacherFileUrl))}" target="_blank" style="font-size:12.5px;color:var(--ink)">📎 Attached file</a></div>`:''}
         </div>
-        <div style="flex-shrink:0;text-align:right">
+        <div style="flex:0 1 auto;max-width:100%;min-width:0;text-align:right">
           <span style="font-size:12px;font-weight:600;color:${statusColor}">${hwStatusLabel(h)}</span>
           <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;justify-content:flex-end">
             ${h.status==='submitted' && !review ? `<button class="btn-small" onclick="hwOpenReview('${h.id}',homeworkData.find(x=>x.id==='${h.id}'))">Mark reviewed</button>` : ''}
