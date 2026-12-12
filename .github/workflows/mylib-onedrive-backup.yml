@@ -2,8 +2,8 @@ name: MY LIB encrypted OneDrive backup
 
 on:
   schedule:
-    # 02:17 IST every day, including Sunday full Storage verification.
-    - cron: '47 20 * * *'
+    # 11:00 IST every day, including Sunday full Storage verification.
+    - cron: '30 5 * * *'
   workflow_dispatch:
 
 permissions:
