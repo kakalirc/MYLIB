@@ -15,7 +15,7 @@ async function main(){
   const key=keyFromEnvironment(e.MYLIB_BACKUP_KEY);
   const tokenKey=keyFromEnvironment(e.MYLIB_ONEDRIVE_TOKEN_KEY);
   if(key.equals(tokenKey))throw new Error('Use separate encryption keys for backup data and OAuth state');
-  const tokenStore=new EncryptedTokenStore({accountId:e.MYLIB_CF_ACCOUNT_ID,namespaceId:e.MYLIB_CF_TOKEN_NAMESPACE,apiToken:e.MYLIB_CF_KV_TOKEN,key:tokenKey});
+  const tokenStore=new EncryptedTokenStore({url:e.MYLIB_CF_STATE_URL,token:e.MYLIB_CF_STATE_TOKEN,key:tokenKey});
   const auth=new OneDriveAuth({clientId:e.MYLIB_ONEDRIVE_CLIENT_ID,tokenStore});
   if(command==='connect'){
     await auth.connectInteractive(({url,code})=>console.log('Authorize only the dedicated MY LIB app at '+url+' with this short-lived device code: '+code));
