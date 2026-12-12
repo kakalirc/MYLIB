@@ -33,6 +33,11 @@ set search_path = pg_catalog, pg_temp
 as $$
 declare v_kind text := jsonb_typeof(p_value);
 begin
+  if v_kind not in ('object','array') then return p_value; end if;
+  -- Fast path for large ordinary application rows without credential keys.
+  if p_value::text !~* '"[^"]*(password|passwd|secret|credential|api_key|token|jwt|private_key|client_secret|service_role_key|signing_key|encryption_key)[^"]*"[[:space:]]*:' then
+    return p_value;
+  end if;
   if v_kind = 'object' then
     return coalesce((select jsonb_object_agg(key, backup_private.redact_json(value))
       from jsonb_each(p_value)
