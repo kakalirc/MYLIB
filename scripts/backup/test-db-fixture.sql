@@ -2,12 +2,14 @@
 create role anon noinherit;
 create role authenticated noinherit;
 create role service_role noinherit;
+create role authenticator login noinherit password 'local_fixture_only';
+grant anon, authenticated, service_role to authenticator;
 create schema auth;
 create schema storage;
 create schema cron;
 create table auth.users(id uuid primary key);
 create function auth.uid() returns uuid language sql stable as $$
-  select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid;
+  select coalesce(nullif(current_setting('request.jwt.claim.sub',true),''), nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid;
 $$;
 grant usage on schema auth,storage to authenticated,anon;
 grant execute on function auth.uid() to authenticated,anon;
@@ -40,3 +42,19 @@ grant select,insert,update,delete on storage.buckets,storage.objects to authenti
 create policy fixture_upload on storage.objects for insert to authenticated with check (true);
 create policy fixture_update on storage.objects for update to authenticated using (true) with check (true);
 create policy fixture_delete on storage.objects for delete to authenticated using (true);
+
+-- Deliberately broad authenticated table and SECURITY DEFINER RPC permissions.
+-- They represent legacy app capabilities and must stay available to ordinary users.
+alter table public.profiles enable row level security;
+alter table public.fixture_rows enable row level security;
+grant select,insert,update,delete on public.fixture_rows to authenticated;
+create policy fixture_allow_all on public.fixture_rows for all to authenticated using (true) with check (true);
+create function public.fixture_mutation(p_id integer) returns boolean
+language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
+begin
+  update public.fixture_rows set label='changed' where id=p_id;
+  return found;
+end;
+$$;
+revoke all on function public.fixture_mutation(integer) from public;
+grant execute on function public.fixture_mutation(integer) to authenticated;
