@@ -215,7 +215,216 @@
     return await file.text();
   }
 
+
+  // Excel is an analysis export, not a restore package. Keep the server-side
+  // snapshot and credential-redaction rules identical to the full backup.
+  const EXCEL_MAX_ROWS = 1048576;
+  const EXCEL_MAX_CELL = 32000;
+  let snapshotOperation = null;
+
+  function setExcelStatus(message, isError) {
+    const el = document.getElementById('completeExcelExportStatus');
+    if (el) {
+      el.textContent = message;
+      el.style.color = isError ? 'var(--brick)' : 'var(--forest)';
+    }
+  }
+
+  function allocateExcelSheetName(preferred, used) {
+    const base = String(preferred).replace(/[:\\/?*\[\]]/g, '_').replace(/^'+|'+$/g, '') || 'Table';
+    let name = base.slice(0, 31), n = 2;
+    while (used.has(name.toLowerCase())) {
+      const suffix = '~' + n++;
+      name = base.slice(0, 31 - suffix.length) + suffix;
+    }
+    used.add(name.toLowerCase());
+    return name;
+  }
+
+  function excelCell(value, context, appendLongValue) {
+    if (value === null) return null;
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value))) {
+        throw new Error('Numeric value exceeds safe browser precision at ' + context.table + '.' + context.column + '. Export stopped rather than rounding it.');
+      }
+      // Excel numbers retain at most 15 significant digits.
+      const significant = String(value).split(/[eE]/)[0].replace(/[^0-9]/g, '').replace(/^0+|0+$/g, '');
+      return significant.length > 15 ? String(value) : value;
+    }
+    if (typeof value === 'boolean') return value;
+    const str = typeof value === 'string' ? value : JSON.stringify(value);
+    if (typeof str !== 'string') throw new Error('Invalid value in ' + context.table + '.' + context.column);
+    // SheetJS writes strings as literal cells, never as executable formulas.
+    if (str.length <= EXCEL_MAX_CELL) return str;
+    return appendLongValue(context, str);
+  }
+
+  window.createCompleteExcelExport = async function () {
+    if (snapshotOperation) {
+      setExcelStatus('A database export is already running in this tab. Please wait.', true);
+      return;
+    }
+    snapshotOperation = 'excel';
+    let jobId = null;
+    const initialButton = document.getElementById('completeExcelExportButton');
+    if (initialButton) initialButton.disabled = true;
+    try {
+      assertSuperadmin();
+      if (typeof XLSX === 'undefined' || !XLSX.utils) throw new Error('The Excel library is not ready. Refresh the application and try again.');
+      setExcelStatus('Creating a consistent database snapshot…');
+      const { data: snapshot, error: startError } = await sb.rpc('superadmin_backup_start');
+      if (startError) throw new Error('Could not start complete Excel export: ' + startError.message);
+      jobId = snapshot && snapshot.job_id;
+      const manifest = snapshot && snapshot.manifest;
+      if (!jobId || !manifest || manifest.format !== 'MYLIB_FULL_BACKUP' || manifest.schema !== 'public' ||
+          !Array.isArray(manifest.tables) || !manifest.tables.length) {
+        throw new Error('The database returned an invalid export manifest.');
+      }
+      const wb = XLSX.utils.book_new();
+      const indexName = '__MYLIB_Export_Index';
+      const readmeName = '__MYLIB_Readme';
+      const longBase = '__MYLIB_Long_Values';
+      const used = new Set([indexName.toLowerCase(), readmeName.toLowerCase(), longBase.toLowerCase(), 'history']);
+      const names = new Set();
+      const indexRows = [['Database table', 'Worksheet', 'Part', 'First snapshot row', 'Rows exported', 'Table total rows', 'Included columns', 'Excluded columns', 'Primary key']];
+      // Reserve natural names before allocating overflow sheets, keeping shorter
+      // table names intact even if another table has a long matching prefix.
+      const sortedTables = manifest.tables.slice().sort((a, b) => a.table.length - b.table.length);
+      const tableNames = new Map();
+      for (const t of sortedTables) {
+        if (!t || typeof t.table !== 'string' || !t.table || names.has(t.table) ||
+            !Array.isArray(t.columns) || !t.columns.length || t.columns.length > 16384 ||
+            new Set(t.columns).size !== t.columns.length ||
+            t.columns.some(c => typeof c !== 'string' || !c) ||
+            !Number.isSafeInteger(Number(t.row_count)) || Number(t.row_count) < 0) {
+          throw new Error('Invalid table metadata returned by the database.');
+        }
+        names.add(t.table);
+        tableNames.set(t.table, allocateExcelSheetName(t.table, used));
+      }
+      let longSheet = null, longRows = 0, longPart = 0, longValues = 0, longChunks = 0;
+      const longHeader = ['Value ID', 'Database table', 'Snapshot row', 'Column', 'Chunk number', 'Text chunk'];
+      function appendLongValue(context, str) {
+        const valueId = 'LV-' + (++longValues);
+        let position = 0, chunkNo = 0;
+        while (position < str.length) {
+          let end = Math.min(position + EXCEL_MAX_CELL, str.length);
+          // Never break a Unicode surrogate pair across Excel cells.
+          if (end < str.length && /[\uD800-\uDBFF]/.test(str[end - 1])) end--;
+          if (!longSheet || longRows >= EXCEL_MAX_ROWS - 1) {
+            const name = ++longPart === 1 ? longBase : allocateExcelSheetName(longBase + '_' + longPart, used);
+            longSheet = XLSX.utils.aoa_to_sheet([longHeader]);
+            XLSX.utils.book_append_sheet(wb, longSheet, name);
+            longRows = 0;
+          }
+          XLSX.utils.sheet_add_aoa(longSheet, [[valueId, context.table, context.row, context.column, ++chunkNo, str.slice(position, end)]], { origin: -1 });
+          longRows++;
+          longChunks++;
+          position = end;
+        }
+        return '[Long value: ' + valueId + ']';
+      }
+
+      let totalRows = 0;
+      for (let i = 0; i < manifest.tables.length; i++) {
+        const table = manifest.tables[i];
+        const expected = Number(table.row_count);
+        let received = 0, part = 0, partRows = 0, partName = '', sheet = null;
+        function finishPart() {
+          if (!sheet) return;
+          // Include rows consisting only of SQL NULLs in the worksheet range.
+          sheet['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: partRows, c: table.columns.length - 1 } });
+          indexRows.push([table.table, partName, part, received - partRows + 1, partRows, expected,
+            table.columns.join(', '), (table.excluded_columns || []).join(', '), (table.primary_key || []).join(', ')]);
+        }
+        function beginPart() {
+          finishPart();
+          part++;
+          partRows = 0;
+          partName = part === 1 ? tableNames.get(table.table) : allocateExcelSheetName(table.table + '_part' + part, used);
+          sheet = XLSX.utils.aoa_to_sheet([table.columns]);
+          XLSX.utils.book_append_sheet(wb, sheet, partName);
+        }
+        // Even empty tables have a worksheet with all permissible headers.
+        beginPart();
+        for (let offset = 0; offset < expected; offset += MAX_PAGE) {
+          setExcelStatus('Exporting table ' + (i + 1) + '/' + manifest.tables.length + ': ' + table.table + ' (' + received + '/' + expected + ' rows)…');
+          const { data: page, error } = await sb.rpc('superadmin_backup_snapshot_page', {
+            p_job_id: jobId, p_table: table.table, p_limit: MAX_PAGE, p_offset: offset
+          });
+          if (error) throw new Error('Excel export failed for ' + table.table + ': ' + error.message);
+          if (!page || page.table !== table.table || Number(page.offset) !== offset ||
+              !Array.isArray(page.rows) || Number(page.total) !== expected ||
+              page.rows.length !== Math.min(MAX_PAGE, expected - offset)) {
+            throw new Error('Incomplete or mismatched snapshot page for ' + table.table + '. No partial Excel export was downloaded.');
+          }
+          for (const row of page.rows) {
+            if (partRows >= EXCEL_MAX_ROWS - 1) beginPart();
+            if (!row || typeof row !== 'object' || Array.isArray(row) ||
+                table.columns.some(c => !Object.prototype.hasOwnProperty.call(row, c))) {
+              throw new Error('Snapshot row is missing required columns in ' + table.table + '.');
+            }
+            const cells = table.columns.map(column => excelCell(row[column],
+              { table: table.table, row: received + 1, column }, appendLongValue));
+            XLSX.utils.sheet_add_aoa(sheet, [cells], { origin: { r: partRows + 1, c: 0 } });
+            partRows++;
+            received++;
+          }
+        }
+        finishPart();
+        if (received !== expected) throw new Error('Incomplete export for ' + table.table + '.');
+        totalRows += received;
+        setExcelStatus('Exported table ' + (i + 1) + '/' + manifest.tables.length + ': ' + table.table + ' (' + received + ' rows).');
+      }
+      setExcelStatus('Database export verified. Releasing the temporary snapshot…');
+      const { data: finished, error: finishError } = await sb.rpc('superadmin_backup_finish', { p_job_id: jobId });
+      if (finishError || finished !== true) throw new Error('Could not confirm temporary snapshot cleanup. Please retry.');
+      jobId = null;
+      const readme = [
+        ['Item', 'Details'],
+        ['Export', 'MY LIB complete public database Excel export'],
+        ['Snapshot timestamp (UTC)', manifest.generated_at || 'Not supplied'],
+        ['Public tables', manifest.tables.length],
+        ['Database rows', totalRows],
+        ['Consistency', snapshot.consistency || 'Single database snapshot'],
+        ['Worksheet names', 'Use the Export Index to match worksheet names to exact database table names. Excel limits names to 31 characters.'],
+        ['Sensitive fields', 'Credential, secret and token fields (including nested JSON keys) are redacted by the database. See Excluded columns in the Export Index.'],
+        ['Storage and Auth', 'Actual Storage files and Supabase Auth passwords are not included. Use Full Database & Storage Backup for file backup; Excel is for analysis and Access, not restore.'],
+        ['Data representation', 'Database UUIDs, dates and timestamps are text; JSON and arrays are serialized JSON text; SQL NULL is blank; other numbers and booleans are native Excel values where safe.'],
+        ['Access import', 'Import a data worksheet using its header row. Specify suitable field types (Long Text for JSON/large text, Text for UUIDs/identifiers) and use the Export Index to identify source tables.'],
+        ['Long values', 'Values longer than 32,000 characters are represented by a Long value ID and preserved in ordered chunks on the Long Values worksheet(s). Concatenate chunks by Value ID and Chunk number to reconstruct the original text.'],
+        ['Long values count', longValues],
+        ['Long value chunks', longChunks],
+        ['Confidentiality', 'Contains private student, teacher and business data. Store securely and restrict access.']
+      ];
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(indexRows), indexName);
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(readme), readmeName);
+      wb.SheetNames = [readmeName, indexName, ...wb.SheetNames.filter(n => n !== readmeName && n !== indexName)];
+      setExcelStatus('Preparing Excel workbook: ' + manifest.tables.length + ' tables and ' + totalRows.toLocaleString() + ' rows…');
+      const filename = 'MYLIB-complete-database-export-' + new Date().toISOString().replace(/[:.]/g, '-') + '.xlsx';
+      XLSX.writeFile(wb, filename, { compression: true });
+      setExcelStatus('Excel export verified: ' + manifest.tables.length + ' tables, ' + totalRows.toLocaleString() +
+        ' rows. Download requested: ' + filename + '. Check browser Downloads (Ctrl+J).');
+    } catch (error) {
+      console.error('MY LIB complete Excel export failed:', error);
+      setExcelStatus(error.message || String(error), true);
+    } finally {
+      if (jobId) {
+        try { await sb.rpc('superadmin_backup_finish', { p_job_id: jobId }); }
+        catch (error) { console.warn('Could not release Excel export snapshot; it will expire automatically:', error); }
+      }
+      snapshotOperation = null;
+      const button = document.getElementById('completeExcelExportButton');
+      if (button) button.disabled = false;
+    }
+  };
+
   window.createFullBackup = async function () {
+    if (snapshotOperation) {
+      setStatus('A database export is already running in this tab. Please wait.', true);
+      return;
+    }
+    snapshotOperation = 'backup';
     let backupJobId = null;
     try {
       assertSuperadmin();
@@ -300,6 +509,7 @@
         try { await sb.rpc('superadmin_backup_finish', { p_job_id: backupJobId }); }
         catch (cleanupError) { console.warn('Could not release backup snapshot; it will expire automatically:', cleanupError); }
       }
+      snapshotOperation = null;
     }
   };
 
