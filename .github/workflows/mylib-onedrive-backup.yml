@@ -1,0 +1,46 @@
+name: MY LIB encrypted OneDrive backup
+
+on:
+  schedule:
+    # 02:17 IST every day, including Sunday full Storage verification.
+    - cron: '47 20 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mylib-onedrive-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: github.event.repository.private == true && github.ref == 'refs/heads/main' && vars.MYLIB_ONEDRIVE_BACKUP_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: mylib-backup
+    env:
+      MYLIB_ONEDRIVE_BACKUP_ENABLED: ${{ vars.MYLIB_ONEDRIVE_BACKUP_ENABLED }}
+      MYLIB_ONEDRIVE_BACKUP_RETENTION_ENABLED: ${{ vars.MYLIB_ONEDRIVE_BACKUP_RETENTION_ENABLED }}
+      MYLIB_SUPABASE_URL: ${{ vars.MYLIB_SUPABASE_URL }}
+      MYLIB_SUPABASE_ANON_KEY: ${{ secrets.MYLIB_SUPABASE_ANON_KEY }}
+      MYLIB_BACKUP_SOURCE_EMAIL: ${{ secrets.MYLIB_BACKUP_SOURCE_EMAIL }}
+      MYLIB_BACKUP_SOURCE_PASSWORD: ${{ secrets.MYLIB_BACKUP_SOURCE_PASSWORD }}
+      MYLIB_BACKUP_KEY: ${{ secrets.MYLIB_BACKUP_KEY }}
+      MYLIB_ONEDRIVE_TOKEN_KEY: ${{ secrets.MYLIB_ONEDRIVE_TOKEN_KEY }}
+      MYLIB_ONEDRIVE_APP_ROOT_ID: ${{ vars.MYLIB_ONEDRIVE_APP_ROOT_ID }}
+      MYLIB_ONEDRIVE_CLIENT_ID: ${{ vars.MYLIB_ONEDRIVE_CLIENT_ID }}
+      MYLIB_CF_ACCOUNT_ID: ${{ vars.MYLIB_CF_ACCOUNT_ID }}
+      MYLIB_CF_TOKEN_NAMESPACE: ${{ vars.MYLIB_CF_TOKEN_NAMESPACE }}
+      MYLIB_CF_KV_TOKEN: ${{ secrets.MYLIB_CF_KV_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check backup and retention logic
+        run: node scripts/backup/check.mjs
+      - name: Create verified encrypted daily recovery point
+        run: node scripts/backup/cli.mjs backup
