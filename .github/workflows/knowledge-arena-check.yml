@@ -60,6 +60,11 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - name: Create disposable Supabase-compatible fixture
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f knowledge-arena/tests/schema-fixture.sql
+      - name: Test Cron execution history retention in a disposable database
+        run: |
+          createdb --maintenance-db="$DATABASE_URL" cron_retention_ci
+          CRON_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/cron_retention_ci
+          psql "$CRON_DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/cron-execution-history-retention-smoke.sql
       - name: Test idle Knowledge Arena worker dispatch without network access
         run: |
           createdb --maintenance-db="$DATABASE_URL" ka_worker_ci
