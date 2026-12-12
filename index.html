@@ -16287,89 +16287,6 @@ async function confirmImport() {
   render();
 }
 
-function exportExcel() {
-  const wb = XLSX.utils.book_new();
-
-  const studentsSheet = byName(data.students).map(s => {
-    const row = { StudentID: s.id, Code: s.code||'', Name: s.name, Archived: s.archived ? 'Yes' : 'No', ParentName: s.parentName||'', MobileNumber: s.mobileNumber||'', Email: s.email||'', Address: s.address||'', Grade: (grades.find(g=>g.id===s.gradeId)||{}).name||'', Board: (boards.find(b=>b.id===s.boardId)||{}).name||'', AcademicYear: s.academicYear||'', ModePreference: s.modePreference||'', ClassTypePreference: s.classTypePreference||'' };
-    TYPES.forEach(ty => {
-      row[ty+'_Subscribed'] = studentSubscribedAny(s.id,ty);
-      row[ty+'_Used'] = studentUsedAny(s.id,ty);
-      row[ty+'_Remaining'] = studentRemainingAny(s.id,ty);
-    });
-    return row;
-  });
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(studentsSheet), 'Students');
-
-  const teachersSheet = byName(data.teachers).map(t => {
-    const row = { TeacherID: t.id, Code: t.code||'', Name: t.name, Archived: t.archived ? 'Yes' : 'No', MobileNumber: t.mobileNumber||'', OnlineClassLink: t.onlineClassLink||'', Subjects: subjectsForTeacher(t.id).map(s=>s.name).join('; ') };
-    categories.forEach(c => { TYPES.forEach(ty => { RATE_MODES.forEach(md => { row['Rate_'+c.name+'_'+ty+'_'+md] = t.rates[rateKey(c.id,ty,md)] || 0; }); }); });
-    return row;
-  });
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(teachersSheet), 'Teachers');
-
-  const subjectsSheet = data.subjects.map(s => ({ SubjectID: s.id, Name: s.name, Category: catLabel(s.category), TeacherID: s.teacherId, TeacherName: teacherName(s.teacherId) }));
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(subjectsSheet), 'Subjects');
-
-  const enrollSheet = data.studentSubjects.map(m => ({ EnrollmentID: m.id, StudentID: m.studentId, StudentName: studentName(m.studentId), SubjectID: m.subjectId, SubjectName: subjectName(m.subjectId), TeacherName: teacherName(subject(m.subjectId)?subject(m.subjectId).teacherId:''), EnrollmentDate: m.enrolledAt||'' }));
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(enrollSheet), 'StudentSubjects');
-
-  const pendingRowsForExport = data.subscriptions.filter(s=>s.kind==='Request').map(s => ({
-    id: s.id, studentId: s.studentId, studentName: studentName(s.studentId),
-    subjectId: s.subjectId, subjectName: subjectName(s.subjectId), type: s.type,
-    classes: s.classes, amountPaid: s.amountPaid, date: s.date,
-    status: 'Requested', usedHere: 0, remainingHere: 0,
-    paymentReference: s.paymentReference||'', paymentRemarks: s.paymentRemarks||''
-  }));
-  // Transfers and expiry entries are not payments, but a restore needs them or balances come back wrong.
-  const otherRowsForExport = data.subscriptions.filter(s => ['TransferIn','TransferOut','Expiry'].includes(s.kind)).map(s => ({
-    id: s.id, studentId: s.studentId, studentName: studentName(s.studentId),
-    subjectId: s.subjectId, subjectName: subjectName(s.subjectId), type: s.type,
-    classes: s.classes, amountPaid: s.amountPaid, date: s.date,
-    status: s.kind, usedHere: 0, remainingHere: 0,
-    paymentReference: s.paymentReference||'', paymentRemarks: s.paymentRemarks||'',
-    transferGroupId: s.transferGroupId||'', expiredBatchId: s.expiredBatchId||''
-  }));
-  const subsSheet = [...allSubscriptionRows(), ...pendingRowsForExport, ...otherRowsForExport].map(r => ({
-    SubscriptionID: r.id, StudentID: r.studentId, StudentName: r.studentName,
-    SubjectID: r.subjectId, SubjectName: r.subjectName, Type: r.type,
-    Classes: r.classes, AmountPaid: r.amountPaid||0, PaymentDate: r.date, Status: r.status,
-    Used: r.usedHere, Remaining: r.remainingHere, PaymentReference: r.paymentReference||'', PaymentRemarks: r.paymentRemarks||'',
-    ExpiresOn: r.expiresOn||'', TransferGroupID: r.transferGroupId||'', ExpiredBatchID: r.expiredBatchId||''
-  }));
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(subsSheet), 'Subscriptions');
-
-  const logSheet = data.sessions.map(s => ({
-    SessionID: s.id, Date: s.date, StudentID: s.studentId, StudentName: studentName(s.studentId),
-    TeacherID: s.teacherId, TeacherName: teacherName(s.teacherId),
-    SubjectID: s.subjectId, SubjectName: subjectName(s.subjectId), Category: subject(s.subjectId)?catLabel(subject(s.subjectId).category):'',
-    ClassType: s.classType, Mode: s.mode, Status: s.status, ClassCount: s.count, Remarks: s.remarks||''
-  }));
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(logSheet), 'ClassLog');
-
-  const parentsSheet = byName(data.users.filter(u=>u.role==='Parent').map(u=>({name:u.username, _raw:u}))).map(pu => {
-    const u = pu._raw;
-    const children = data.parentStudents.filter(m=>m.parentUserId===u.id).map(m=>studentName(m.studentId));
-    return { ParentUsername: u.username, Children: children.join('; ') };
-  });
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(parentsSheet.length?parentsSheet:[{ParentUsername:'None',Children:''}]), 'Parents');
-
-  const feeRateRows = [];
-  categories.forEach(c => { TYPES.forEach(ty => { RATE_MODES.forEach(md => {
-    feeRateRows.push({ Category: c.name, Type: ty, Mode: md, RatePerClass: feeRates[rateKey(c.id,ty,md)] || 0 });
-  }); }); });
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(feeRateRows), 'Fee Rates');
-
-  const discountRows = discountTiers.map(t => ({ FromClasses: t.minClasses, DiscountPercent: t.percent }));
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(discountRows.length?discountRows:[{FromClasses:'',DiscountPercent:''}]), 'Discount Tiers');
-
-  const expenseSheet = expenseList.map(e => ({ ExpenseID: e.id, Date: e.date, Category: e.category, Amount: e.amount, Notes: e.notes }));
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(expenseSheet.length?expenseSheet:[{ExpenseID:'',Date:'',Category:'',Amount:'',Notes:''}]), 'Expenses');
-
-  XLSX.writeFile(wb, 'institute-attendance-export-' + fileTimestamp() + '.xlsx');
-}
-
-
 function exportSubscriptionHistory() {
   const wb = XLSX.utils.book_new();
   const source = allPaymentsStudentFilter === '' ? [] : (allPaymentsShowAll
@@ -20151,11 +20068,13 @@ function renderSuperadmin() {
       <div id="fullBackupStatus" class="hint" role="status" aria-live="polite"></div>
       `}
     </div>
-    <div class="card" style="border-color:var(--brick)">
-      <h2 style="color:var(--brick)">Legacy Excel export (limited — for Access)</h2>
+    <div class="card" style="border-color:var(--forest)">
+      <h2 style="color:var(--forest)">Complete Excel Export (for Access)</h2>
       ${!dangerZoneUnlocked ? dangerZoneLockHtml('export') : `
-      <div class="hint">Downloads an Excel file with one sheet per table. In Access: File → Get External Data → From Excel, and import each sheet as a table.</div>
-      <button class="btn-gold" onclick="exportExcel()">Export to Excel</button>
+      <div class="hint">Downloads a fresh, consistent snapshot of every public database table as one Excel workbook, with all permitted columns and records. Sensitive credentials are excluded. The workbook contains an Export Index mapping worksheet names to database table names, including empty tables. Actual Storage files are not included; use Full Database &amp; Storage Backup for disaster recovery.</div>
+      <div class="row-form"><button id="completeExcelExportButton" class="btn-gold" onclick="createCompleteExcelExport()">Download complete Excel export</button></div>
+      <div id="completeExcelExportStatus" class="hint" role="status" aria-live="polite"></div>
+      <div class="hint">In Microsoft Access: File → Get External Data → From Excel. Use the Export Index to identify the source table. Keep the workbook secure, and leave this page open until the download starts.</div>
       `}
     </div>
 
@@ -32362,6 +32281,6 @@ document.head.appendChild(adminV2Loader);
 <script src="past-paper-discovery.js?v=20261112-discovery1"></script>
 <script src="question-bank-host.js?v=20261113-release2"></script>
 <script src="help-search.js?v=20261119-teacher3"></script>
-<script src="superadmin-backup.js?v=20261206-fullbackup1"></script>
+<script src="superadmin-backup.js?v=20261212-completeexcel1"></script>
 </body>
 </html>
