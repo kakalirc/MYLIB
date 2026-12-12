@@ -77,6 +77,9 @@ jobs:
           console.log(`Syntax-checked ${checked} inline script(s) across ${htmlFiles.length} HTML file(s).`);
           NODE
 
+      - name: Test complete Superadmin Excel export
+        run: node scripts/check-superadmin-excel-export.mjs
+
       - name: Validate Cloudflare static-assets configuration without deploying
         run: npx --yes wrangler@4.161.0 deploy --dry-run
 
@@ -101,3 +104,4 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 7
+
