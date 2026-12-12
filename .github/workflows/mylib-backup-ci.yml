@@ -40,6 +40,8 @@ jobs:
         run: node scripts/backup/check.mjs
       - name: Test API adapter contracts
         run: node scripts/backup/check-adapters.mjs
+      - name: Test portable local OneDrive recovery and sync gated retention
+        run: node scripts/backup/check-local.mjs
       - name: Test actual SQL candidate against disposable PostgreSQL
         env:
           PGHOST: localhost
@@ -52,3 +54,35 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212160000_superadmin_backup_download_enablement.sql
           psql -v ON_ERROR_STOP=1 -f scripts/backup/automation-principal.sql
           psql -v ON_ERROR_STOP=1 -f scripts/backup/test-db-assertions.sql
+
+
+  windows-kit:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify PowerShell installer and recovery syntax
+        shell: powershell
+        run: |
+          Get-ChildItem scripts/backup/*.ps1 | ForEach-Object {
+            $tokens = $null; $errors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors.Count) { throw ($_.Name + ': ' + ($errors | Out-String)) }
+          }
+      - name: Compile read-only Windows Cloud Files status checker
+        shell: powershell
+        run: |
+          $script = Get-Content scripts/backup/Check-OneDriveSync.ps1 -Raw
+          $csharp = [regex]::Match($script, "(?s)Add-Type -TypeDefinition @'\r?\n(.*?)\r?\n'@").Groups[1].Value
+          if (-not $csharp) { throw 'Missing sync status checker source' }
+          Add-Type -TypeDefinition $csharp
+          $file = New-TemporaryFile
+          try {
+            if ([MyLibCloudFile]::InSync($file.FullName)) { throw 'Ordinary local file must not count as cloud synced' }
+          } finally { Remove-Item -LiteralPath $file.FullName -Force }
+      - name: Verify Windows local file recovery and retention tests
+        run: node scripts/backup/check-local.mjs

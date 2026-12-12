@@ -188,23 +188,31 @@ export async function runBackup({source,store,key,now=new Date(),retain=30,allow
   await store.putNew(snap,encrypted);
   if(!(await store.get(snap)).equals(encrypted))fail('Recovery point manifest verification failed');
   listed.set(snap,encrypted.length);
-  let removed=0;
-  if(allowRetention) {
-    // Re-enumerate and revalidate every snapshot/dependency immediately before
-    // retention. Only delete known backup names, never arbitrary OneDrive files.
-    const listing=await store.list(), all=await history(store,c,listing);
-    if(all[0]?.name!==snap)fail('Unexpected recovery point ordering; skipping retention');
-    const keep=all.slice(0,retain), obsolete=all.slice(retain);
-    const protectedNames=new Set(keep.flatMap(p=>[p.name,...dependencies(p.manifest).keys()]));
-    for(const point of obsolete) {await store.remove(point.name);removed++;}
-    // Remove unreferenced blobs only after removing old complete manifests; never
-    // delete a blob referenced by any remaining manifest.
-    const remaining=await store.list();
-    const verified=await history(store,c,remaining);
-    for(const p of verified) for(const name of dependencies(p.manifest).keys())protectedNames.add(name);
-    for(const name of remaining.keys()) if((BLOB.test(name)||DB.test(name))&&!protectedNames.has(name))await store.remove(name);
-  }
+  const removed=allowRetention?(await pruneRecoveryPoints({store,key,retain,expectedLatest:snap})).removed:0;
   return {day,kind:manifest.kind,tables:counts.tables,rows:counts.rows,files:objects.length,downloaded,reused,downloadedBytes,removed,retained:previous.length+1-removed};
+}
+// A local sync adapter supplies a provider-confirmation gate. The previous
+// recovery points stay intact if the newest 30 points are not fully synced.
+export async function pruneRecoveryPoints({store,key,retain=30,expectedLatest,confirmSynced}) {
+  if(retain!==30)fail('Retention must be 30 successful daily recovery points');
+  const c=cryptography(key), listing=await store.list(), all=await history(store,c,listing);
+  if(expectedLatest&&all[0]?.name!==expectedLatest)fail('Unexpected recovery point ordering; skipping retention');
+  if(all.length<retain)return {removed:0,retained:all.length,waitingForSync:false};
+  const keep=all.slice(0,retain), obsolete=all.slice(retain);
+  const protectedNames=new Set(keep.flatMap(p=>[p.name,...dependencies(p.manifest).keys()]));
+  // Never prune on the strength of local file existence alone.
+  if(confirmSynced&&!(await confirmSynced([...protectedNames])))return {removed:0,retained:all.length,waitingForSync:true};
+  let removed=0;
+  for(const point of obsolete){await store.remove(point.name);removed++;}
+  const remaining=await store.list(), verified=await history(store,c,remaining);
+  for(const p of verified)for(const name of dependencies(p.manifest).keys())protectedNames.add(name);
+  for(const name of remaining.keys())if((BLOB.test(name)||DB.test(name))&&!protectedNames.has(name))await store.remove(name);
+  return {removed,retained:all.length-removed,waitingForSync:false};
+}
+export async function latestRecoverySyncStatus({store,key,confirmSynced}) {
+  const c=cryptography(key), all=await history(store,c,await store.list()), newest=all[0];
+  if(!newest)return {day:null,synced:false};
+  return {day:newest.manifest.day,synced:!!(await confirmSynced([newest.name,...dependencies(newest.manifest).keys()]))};
 }
 export async function recoveryHistory({store,key}) {
   const c=cryptography(key), points=await history(store,c,await store.list());

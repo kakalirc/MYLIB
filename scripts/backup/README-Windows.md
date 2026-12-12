@@ -1,0 +1,46 @@
+# MY LIB Windows OneDrive Backup & Recovery Kit
+
+## Keep this independently of one laptop
+
+Download the reviewed code from the private repository:
+https://github.com/kakalirc/MYLIB-backup-private
+
+Use the files in `scripts/backup/`. The installation copies only trusted scripts and these instructions into `OneDrive/MYLIB-Recovery-Kit` and copies the runner to `%LOCALAPPDATA%\MYLIB-Backup`. The kit contains a key **identifier** (fingerprint), never the encryption key or credentials. Keep an offline copy of the trusted kit as well. Before executing a synced kit on a replacement laptop, compare it with the reviewed repository or your trusted offline copy.
+
+The encrypted recovery points are in `OneDrive/MYLIB-Encrypted-Backups`. In OneDrive, mark the encrypted backup folder "Always keep on this device" on the designated laptop and let it fully synchronise before using it. No Microsoft Entra registration is required; the existing OneDrive sync client is used.
+
+## The recovery key — important
+
+The first setup creates a random 256-bit key (64 hexadecimal characters) on your own laptop. It is displayed locally once and must be saved in **two independent secure locations**:
+- Your password manager (a secure note labelled MY LIB Backup Recovery Key).
+- An offline secure copy such as a sealed printed copy in a safe or an encrypted offline drive.
+
+The script requires you to re-enter the number FROM YOUR SEPARATE COPY and verifies it. Windows also stores a DPAPI-encrypted copy bound to your Windows account/computer in `%LOCALAPPDATA%\MYLIB-Backup\backup-key.dpapi` for unattended runs. That DPAPI file **cannot be used on a different laptop**. Never email, chat, commit, upload or otherwise share the unencrypted key. If all key copies are lost, AES-256 encrypted backups are unrecoverable.
+
+The separate Supabase backup account password is also protected by Windows DPAPI, not written to OneDrive or GitHub. The password is not needed to decrypt or reconstruct an already existing backup.
+
+## First-time setup
+
+1. Make sure personal OneDrive is installed and signed in. Install Node.js 22 LTS or newer from https://nodejs.org/en/download if not already installed.
+2. Obtain the reviewed code and execute `Setup-MYLIBBackup.ps1` from its `scripts/backup` directory. Inspect the source; do not bypass Windows security policy. If permitted by your organisation, unblock only the verified downloaded scripts if Windows marks them as downloaded from the internet.
+3. Confirm the correct OneDrive root. Save and verify both independent recovery key copies. Setup verifies a synthetic encrypted backup and local recovery package, copies the non-secret recovery kit to OneDrive and saves the protected local key. Preparation does not schedule or access production data.
+4. Wait for OneDrive to synchronise the synthetic test folder; run setup again to check confirmation. The dedicated Supabase read-only backup identity must first be separately provisioned and validated in an isolated environment. Do not use your normal admin account or a service-role key.
+5. Only when authorised and verified, run `Setup-MYLIBBackup.ps1 -Enable` and supply the dedicated account details securely on your laptop. This creates the Windows task. The first production backup and its cloud sync must be confirmed; reconstruct and test the backup in an isolated test environment before relying on it or enabling retention.
+6. After the isolated full recovery test, run `Setup-MYLIBBackup.ps1 -Enable -EnableRetention` to enable rolling retention. The separate confirmation ensures the owner has approved cleanup.
+
+The Windows task runs at 11 AM (IST on an India-time-zone laptop), retries at 2 PM, 5 PM and 8 PM and on logon. It runs in the installing user's interactive Windows session, so OneDrive can synchronise. Missed days are caught up as soon as the user next logs in and OneDrive and internet are available. Already-completed dates are never downloaded twice. If the laptop is switched off all day, that day cannot be backed up retroactively.
+
+The task result is saved locally at `%LOCALAPPDATA%\MYLIB-Backup\LastBackupStatus.json`. A locally verified point is **not** yet proof of cloud sync. The check uses Windows Cloud Files placeholder sync state. If OneDrive does not report all files in sync, the status is pending/unknown and retention is blocked rather than risk deleting older cloud copies. Check the OneDrive sync UI and web folder; restore tests are still required. If the sync-state API is unsupported, automatic recycling stays blocked and older files accumulate safely until reviewed.
+
+## Change laptops / emergency recovery
+
+1. On the old laptop, disable the 'MYLIB Daily Backup' task if possible and let OneDrive finish syncing. Only one laptop should be designated as the backup writer. Do not delete the OneDrive folder.
+2. On the new laptop, sign in to the **same** OneDrive account, allow the backup folder/kit to sync, and install Node.js 22 or newer.
+3. Obtain the reviewed recovery kit from GitHub or your verified offline copy (the non-secret kit is also in OneDrive). Run the following in PowerShell from its directory:
+   - `./Recover-MYLIBBackup.ps1 -List` to verify the existing recovery history.
+   - `./Recover-MYLIBBackup.ps1 -Date 2026-12-13 -Output C:\SecureRecovery\MYLIB-recovered.json.gz` (replace date and use an existing private, non-OneDrive destination). Enter your original recovery key when prompted. The tool refuses to overwrite an existing file and verifies database/file checksums.
+4. Recover to an isolated Supabase project first; never restore to production without explicit approval. The logical package retains public tables and Storage objects, but not Supabase Auth passwords, excluded secrets, or the complete database schema. Corresponding Auth users and repo migrations are separately needed.
+5. To continue backups on the replacement laptop, run setup, enter the original recovery key, re-enter it from the recovery copy, verify the existing manifest, and reconfigure the dedicated source identity. The same encrypted Storage blobs and prior recovery points are reused. No new encryption key is generated when old backups or key ID exist.
+6. If the previous laptop is stolen, revoke its dedicated database credentials; reconfigure a replacement identity/password. Key rotation is a separate planned operation and must not discard the key required for old recovery points.
+
+Do not rely only on a local OneDrive folder; periodically verify files in the OneDrive web interface and test a recovery with your independent key copy.
