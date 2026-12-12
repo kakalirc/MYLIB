@@ -54,6 +54,20 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212160000_superadmin_backup_download_enablement.sql
           psql -v ON_ERROR_STOP=1 -f scripts/backup/automation-principal.sql
           psql -v ON_ERROR_STOP=1 -f scripts/backup/test-db-assertions.sql
+          psql -v ON_ERROR_STOP=1 -c "update backup_private.automation_principals set enabled = user_id='00000000-0000-4000-8000-000000000003';"
+      - name: Verify actual REST gateway isolation in disposable PostgREST
+        run: |
+          docker run -d --name mylib-fixture-postgrest --network host \
+            -e PGRST_DB_URI=postgres://authenticator:local_fixture_only@127.0.0.1:5432/backup_fixture \
+            -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon \
+            -e PGRST_JWT_SECRET=mylib-test-only-postgrest-jwt-secret-1234567890 \
+            postgrest/postgrest:v12.2.12
+          trap 'docker logs mylib-fixture-postgrest; docker rm -f mylib-fixture-postgrest' EXIT
+          for i in {1..45}; do
+            if curl --silent --fail http://127.0.0.1:3000/ >/dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/backup/check-api-gateway.mjs
 
 
   windows-kit:
