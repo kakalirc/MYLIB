@@ -68,6 +68,18 @@ jobs:
             sleep 1
           done
           node scripts/backup/check-api-gateway.mjs
+      - name: Verify transactional restore under hosted-style restricted table owner
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: local_fixture_only
+          PGDATABASE: backup_fixture
+        run: |
+          psql -v ON_ERROR_STOP=1 -f scripts/backup/restore-full-candidate.sql
+          psql -v ON_ERROR_STOP=1 -f scripts/backup/restore-chunked-candidate.sql
+          psql -v ON_ERROR_STOP=1 -f scripts/backup/test-restore-fixture.sql
+          psql -v ON_ERROR_STOP=1 -f scripts/backup/test-restore-assertions.sql
 
 
   windows-kit:
