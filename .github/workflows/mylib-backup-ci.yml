@@ -112,3 +112,36 @@ jobs:
           } finally { Remove-Item -LiteralPath $file.FullName -Force }
       - name: Verify Windows local file recovery and retention tests
         run: node scripts/backup/check-local.mjs
+
+
+  local-supabase-stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.58.5
+      - name: Verify real Auth, Storage and REST on an isolated local Supabase stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$(mktemp -d)"
+          trap '(cd "$fixture" && supabase stop --no-backup) || true; rm -rf "$fixture"' EXIT
+          chmod 700 "$fixture"
+          (cd "$fixture" && supabase init && supabase start && supabase status -o env > "$fixture/stack.env")
+          set -a
+          source "$fixture/stack.env"
+          set +a
+          case "$DB_URL" in postgresql://*127.0.0.1:*|postgresql://*localhost:*) ;; *) echo "Not a local fixture database"; exit 1;; esac
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f scripts/backup/test-supabase-stack-fixture.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261212160000_superadmin_backup_download_enablement.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f scripts/backup/automation-principal.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f scripts/backup/restore-full-candidate.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f scripts/backup/restore-chunked-candidate.sql
+          node scripts/backup/check-supabase-stack.mjs
