@@ -17,8 +17,8 @@ jobs:
   backup:
     if: github.event.repository.private == true && github.ref == 'refs/heads/main' && vars.MYLIB_ONEDRIVE_BACKUP_ENABLED == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    environment: mylib-backup
+    # Keep within the typical free private-runner minute budget; interrupted runs never prune backups.
+    timeout-minutes: 45
     env:
       MYLIB_ONEDRIVE_BACKUP_ENABLED: ${{ vars.MYLIB_ONEDRIVE_BACKUP_ENABLED }}
       MYLIB_ONEDRIVE_BACKUP_RETENTION_ENABLED: ${{ vars.MYLIB_ONEDRIVE_BACKUP_RETENTION_ENABLED }}
