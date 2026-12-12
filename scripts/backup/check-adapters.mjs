@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {SupabaseSource} from './supabase-source.mjs';
 import {EncryptedTokenStore,OneDriveAuth,OneDriveStore} from './onedrive.mjs';
+import tokenWorker from './token-state-worker.mjs';
 const J=(x,status=200)=>new Response(JSON.stringify(x),{status,headers:{'Content-Type':'application/json'}});
 const sourceCalls=[];
 let authorized=true;
@@ -36,11 +37,17 @@ assert.equal(inv.objects.length,1);assert.equal(inv.objects[0].path,'folder/a.tx
 assert.deepEqual(await supabase.download(inv.objects[0]),file);
 assert.throws(()=>new SupabaseSource({url:'https://fixture.supabase.co',anonKey:'sb_secret_fixture',email:'a',password:'p'}));
 let kv;
-const kvstore=new EncryptedTokenStore({accountId:'a'.repeat(32),namespaceId:'b'.repeat(32),apiToken:'fixture-kv',key:randomBytes(32),fetcher:async(url,opts)=>{
-  assert.equal(opts.headers.Authorization,'Bearer fixture-kv');
-  if(opts.method==='PUT'){kv=Buffer.from(opts.body);return J({success:true})}
-  return new Response(kv);
-}});
+const stateToken='a'.repeat(64),stateURL='https://mylib-backup-token-state.fixture.workers.dev/v1/refresh';
+const workerEnv={MYLIB_STATE_TOKEN:stateToken,BACKUP_TOKEN_STATE:{
+  async get(name,type){assert.equal(name,'mylib-onedrive-refresh-v1');assert.equal(type,'arrayBuffer');return kv?kv.buffer.slice(kv.byteOffset,kv.byteOffset+kv.byteLength):null},
+  async put(name,value){assert.equal(name,'mylib-onedrive-refresh-v1');kv=Buffer.from(value)}
+}};
+const workerFetch=(url,opts)=>tokenWorker.fetch(new Request(url,{...opts}),workerEnv);
+const kvstore=new EncryptedTokenStore({url:stateURL,token:stateToken,key:randomBytes(32),fetcher:workerFetch});
+assert.equal((await tokenWorker.fetch(new Request(stateURL),workerEnv)).status,401);
+assert.equal((await tokenWorker.fetch(new Request(stateURL,{headers:{Authorization:'Bearer '+stateToken}}),{BACKUP_TOKEN_STATE:workerEnv.BACKUP_TOKEN_STATE})).status,401);
+assert.equal((await tokenWorker.fetch(new Request(stateURL,{method:'PUT',headers:{Authorization:'Bearer '+stateToken,'Content-Type':'application/octet-stream'},body:'plaintext'}),workerEnv)).status,400);
+assert.equal((await tokenWorker.fetch(new Request(stateURL,{method:'DELETE',headers:{Authorization:'Bearer '+stateToken}}),workerEnv)).status,405);
 await kvstore.put('fixture-old-token');
 assert(!kv.includes(Buffer.from('fixture-old-token')));
 const auth=new OneDriveAuth({clientId:'11111111-1111-4111-8111-111111111111',tokenStore:kvstore,fetcher:async(url,options)=>{
