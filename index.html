@@ -20160,19 +20160,6 @@ function renderSuperadmin() {
     </div>
 
     <div class="card" style="border-color:var(--brick)">
-      <h2 style="color:var(--brick)">Danger Zone — Export &amp; truncate old Audit &amp; Login entries</h2>
-      ${!dangerZoneUnlocked ? dangerZoneLockHtml('truncate') : `
-      <div class="hint">Exports every Audit Log and Login Activity entry before the date you choose to two separate Excel files, then permanently removes those entries from both live logs. Nothing after the cutoff date is touched. This cannot be undone once confirmed.</div>
-      ${truncateMsg ? `<div class="hint" style="color:${truncateMsg.startsWith('Exported and removed')?'var(--forest)':'var(--brick)'}">${esc(truncateMsg)}</div>` : ''}
-      <div class="row-form">
-        <label>Remove everything before <input type="date" value="${truncateBeforeDate}" onchange="truncateBeforeDate=this.value; render();"></label>
-        <input type="text" placeholder="Type TRUNCATE to confirm" value="${escAttr(truncateConfirmText)}" oninput="truncateConfirmText=this.value" style="width:180px">
-        <button class="btn-primary btn-danger" onclick="truncateAuditLogBeforeDate()">Export &amp; truncate</button>
-      </div>
-      `}
-    </div>
-
-    <div class="card" style="border-color:var(--brick)">
       <h2 style="color:var(--brick)">Danger zone — Audit Logging Controls</h2>
       ${!dangerZoneUnlocked ? dangerZoneLockHtml('auditToggle') : `
       <div class="hint">Turn a log off temporarily during heavy setup work (adding many categories, teachers, rates, etc. in one sitting) to avoid filling it with entries that won't be useful to review later. This does NOT stop the actual work from happening — only that one log stops recording while it's off. Remember to turn it back on afterward.</div>
