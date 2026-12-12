@@ -290,7 +290,7 @@ begin
   if v_table_data ? 'profiles' and jsonb_array_length(v_table_data->'profiles') > 0 then
     select string_agg(format('%I', c.column_name), ', ' order by c.ordinal_position),
            string_agg(format('(jsonb_populate_record(null::public.profiles, src.item)).%I', c.column_name), ', ' order by c.ordinal_position),
-           string_agg(format('%I = excluded.%I', c.column_name, c.column_name), ', ' order by c.ordinal_position)
+           string_agg(format('%I = excluded.%I', c.column_name, c.column_name), ', ' order by c.ordinal_position) filter (where c.column_name <> 'id')
       into v_columns, v_select_columns, v_update_columns
     from information_schema.columns c
     where c.table_schema='public' and c.table_name='profiles'
@@ -305,14 +305,7 @@ begin
          where coalesce((jsonb_populate_record(null::public.profiles, src.item)).role, '''') <> ''Admin''
          on conflict (id) do update set %s
          where public.profiles.role <> ''Admin''',
-        v_columns, v_select_columns,
-        (select string_agg(format('%I = excluded.%I', c.column_name, c.column_name), ', ' order by c.ordinal_position)
-         from information_schema.columns c
-         where c.table_schema='public' and c.table_name='profiles'
-           and c.column_name <> 'id' and c.is_generated='NEVER'
-           and c.column_name = any(array(select jsonb_array_elements_text(
-             (select entry->'columns' from jsonb_array_elements(v_manifest_tables) entry where entry->>'table'='profiles' limit 1)
-           )))
+        v_columns, v_select_columns, v_update_columns
       );
       execute v_sql using v_table_data->'profiles';
       select count(*) into v_profile_rows from jsonb_array_elements(v_table_data->'profiles') p(value) where coalesce(p.value->>'role','') <> 'Admin';
