@@ -20158,28 +20158,6 @@ function renderSuperadmin() {
       <button class="btn-gold" onclick="exportExcel()">Export to Excel</button>
       `}
     </div>
-    <div class="card" style="border-color:var(--brick)">
-      <h2 style="color:var(--brick)">Legacy Excel import (limited)</h2>
-      ${!dangerZoneUnlocked ? dangerZoneLockHtml('import') : `
-      <div class="hint">This legacy Excel importer restores only selected operational records and is not a full-system recovery tool. Use Full Database & Storage Backup / Recovery above for complete database and Storage recovery.</div>
-      <div class="row-form">
-        <input type="file" id="importFileInput" accept=".xlsx" onchange="handleImportFile(event)">
-      </div>
-      ${importMsg ? `<div class="hint" style="color:${pendingImport?'var(--brick)':'var(--forest)'}">${esc(importMsg)}</div>` : ''}
-      ${importSummary ? `
-        <div class="hint" style="color:var(--ink)">
-          Found in file: <b>${importSummary.students}</b> students, <b>${importSummary.teachers}</b> teachers, <b>${importSummary.subjects}</b> subjects,
-          <b>${importSummary.enrollments}</b> enrollments, <b>${importSummary.subscriptions}</b> subscription payments, <b>${importSummary.sessions}</b> attendance records, <b>${importSummary.expenses||0}</b> expenses (added back — existing expenses are never deleted).
-        </div>
-        <div class="hint" style="color:var(--brick)">Importing will permanently replace all current data with the above. This cannot be undone.</div>
-        <div class="row-form">
-          <input type="text" id="importConfirmInput" placeholder="Type IMPORT to confirm" style="max-width:220px">
-          <button class="btn-small" style="background:var(--brick);color:#fff" onclick="confirmImport()">Import and replace data</button>
-          <button class="btn-small" onclick="cancelImport()">Cancel</button>
-        </div>
-      ` : ''}
-      `}
-    </div>
 
     <div class="card" style="border-color:var(--brick)">
       <h2 style="color:var(--brick)">Danger Zone — Export &amp; truncate old Audit &amp; Login entries</h2>
@@ -20190,18 +20168,6 @@ function renderSuperadmin() {
         <label>Remove everything before <input type="date" value="${truncateBeforeDate}" onchange="truncateBeforeDate=this.value; render();"></label>
         <input type="text" placeholder="Type TRUNCATE to confirm" value="${escAttr(truncateConfirmText)}" oninput="truncateConfirmText=this.value" style="width:180px">
         <button class="btn-primary btn-danger" onclick="truncateAuditLogBeforeDate()">Export &amp; truncate</button>
-      </div>
-      `}
-    </div>
-
-    <div class="card" style="border-color:var(--brick)">
-      <h2 style="color:var(--brick)">Danger zone — clear all data</h2>
-      ${!dangerZoneUnlocked ? dangerZoneLockHtml('reset') : `
-      <div class="hint">Permanently deletes everything: every teacher, subject, student, subscription, and attendance record, Categories, Grades, Boards, Subject Names, fee setup, UPI settings, Expenses, Announcements, Notifications, Login Activity, and Audit Log. Student/Teacher code numbering resets to start fresh. Admin logins are kept but their profile details (name, email, address, photo, phone numbers) are cleared too. Teacher, Student, and Parent logins are removed along with the records they were linked to. This cannot be undone.</div>
-      ${resetDoneMsg ? `<div class="hint" style="color:var(--forest)">${esc(resetDoneMsg)}</div>` : ''}
-      <div class="row-form">
-        <input type="text" id="resetConfirmInput" placeholder="Type RESET to confirm" style="max-width:220px">
-        <button class="btn-small" style="background:var(--brick);color:#fff" onclick="resetAllData()">Clear all data</button>
       </div>
       `}
     </div>
