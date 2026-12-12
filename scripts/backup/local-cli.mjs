@@ -1,0 +1,75 @@
+import {mkdtemp,rm,readFile,realpath} from 'node:fs/promises';
+import {join,dirname,resolve,relative,isAbsolute,sep} from 'node:path';
+import {tmpdir} from 'node:os';
+import {gunzipSync} from 'node:zlib';
+import {runBackup,restorePackage,recoveryHistory,keyFromEnvironment,pruneRecoveryPoints,latestRecoverySyncStatus} from './engine.mjs';
+import {SupabaseSource} from './supabase-source.mjs';
+import {LocalOneDriveStore} from './local-onedrive.mjs';
+import {fixtureSource} from './fixtures.mjs';
+const e=process.env;
+function istDate(d=new Date()){return new Date(d.valueOf()+330*60000).toISOString().slice(0,10)}
+const output=v=>console.log(JSON.stringify(v));
+async function privateOutput(root,path) {
+  if(!path?.endsWith('.json.gz')||!isAbsolute(path))throw new Error('Specify a new absolute local .json.gz recovery file');
+  const dest=await realpath(dirname(resolve(path)));
+  // Refuse plaintext recovery into any known OneDrive sync root.
+  for(const candidate of [root,e.OneDrive,e.OneDriveConsumer,e.OneDriveCommercial].filter(Boolean)){
+    let base;try{base=await realpath(candidate)}catch{continue}
+    const r=relative(base,dest);
+    if(!r||(!(r==='..'||r.startsWith('..'+sep))&&!isAbsolute(r)))throw new Error('Recovery destination must be outside synced OneDrive folders');
+  }
+}
+async function main(){
+  const command=process.argv[2];
+  if(!['integration','backup','status','restore','validate-source'].includes(command))throw new Error('Unknown local backup command');
+  if(process.platform!=='win32')throw new Error('Use the Windows OneDrive sync client for this runner');
+  const root=e.MYLIB_LOCAL_ONEDRIVE_ROOT;
+  const key=keyFromEnvironment(e.MYLIB_BACKUP_KEY);
+  if(!root)throw new Error('OneDrive sync root is not configured');
+  const store=await LocalOneDriveStore.create(root,command==='integration'?'MYLIB-Backup-Integration-Test':'MYLIB-Encrypted-Backups');
+  if(command==='integration'){
+    const result=await runBackup({source:fixtureSource(),store,key});
+    const dir=await mkdtemp(join(tmpdir(),'mylib-local-test-'));
+    try {
+      const path=join(dir,'test.json.gz');
+      await restorePackage({store,key,day:result.day,output:path});
+      const pkg=JSON.parse(gunzipSync(await readFile(path)).toString());
+      if(pkg.storage.objects.length!==2||pkg.database.manifest.tables[0].table!=='fixture_table')throw new Error('Synthetic restore did not match');
+      output({test:'verified',day:result.day,onedrive:await latestRecoverySyncStatus({store,key,confirmSynced:n=>store.confirmSynced(n)})});
+    }finally{await rm(dir,{recursive:true,force:true})}
+    return;
+  }
+  if(command==='status'){
+    output({history:await recoveryHistory({store,key}),onedrive:await latestRecoverySyncStatus({store,key,confirmSynced:n=>store.confirmSynced(n)})});return;
+  }
+  if(command==='restore'){
+    await privateOutput(root,process.argv[4]);
+    output(await restorePackage({store,key,day:process.argv[3],output:process.argv[4]}));return;
+  }
+  const source=()=>new SupabaseSource({url:'https://kqkojscbaycolaioyarh.supabase.co',anonKey:e.MYLIB_SUPABASE_ANON_KEY,email:e.MYLIB_BACKUP_SOURCE_EMAIL,password:e.MYLIB_BACKUP_SOURCE_PASSWORD});
+  if(command==='validate-source'){await source().assertIdentity();output({identity:'verified'});return;}
+  if(e.MYLIB_LOCAL_BACKUP_ENABLED!=='true')throw new Error('Production local backup is not enabled');
+  const before=await recoveryHistory({store,key}),today=istDate(),yesterday=istDate(new Date(Date.now()-86400000));
+  const latest=before[0]?.day;
+  if(latest>today)throw new Error('Local clock precedes the most recent backup');
+  // Logon retry is allowed immediately when a previous day was missed; otherwise
+  // wait until 11 AM IST. Additional daytime triggers are idempotent.
+  const hour=new Date(Date.now()+330*60000).getUTCHours();
+  if(latest===yesterday&&hour<11){output({day:today,state:'waiting for 11 AM IST'});return;}
+  let result={day:today,alreadyComplete:true};
+  if(latest!==today){
+    const s=source(); await s.assertIdentity();
+    result=await runBackup({source:s,store,key,allowRetention:false});
+  }
+  const onedrive=await latestRecoverySyncStatus({store,key,confirmSynced:n=>store.confirmSynced(n)});
+  let retention={removed:0,waitingForSync:false};
+  if(e.MYLIB_LOCAL_RETENTION_ENABLED==='true'){
+    retention=await pruneRecoveryPoints({store,key,confirmSynced:n=>store.confirmSynced(n)});
+  }
+  output({state:onedrive.synced?'OneDrive sync confirmed':'Local backup verified; OneDrive sync pending or unknown',...result,onedrive,retention});
+}
+main().catch(error=>{
+  // Transport errors can contain paths or tokens; don't print raw network details.
+  console.error('MY LIB local backup operation failed. '+(error instanceof Error&&/^[A-Za-z0-9 .:;()'_-]{1,180}$/.test(error.message)?error.message:'Check OneDrive, internet, or secure local configuration.'));
+  process.exitCode=1;
+});
