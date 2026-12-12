@@ -24,7 +24,8 @@ create table public.backup_fixture(id integer primary key, name text, api_key te
 insert into public.backup_fixture values
  (1,'original','synthetic-top-level-secret','{"display":"keep","nested":{"api_key":"synthetic-nested-secret","visible":true},"array":[{"password_hash":"synthetic-hash","value":7}]}'),
  (2,'second',null,null);
-create table public.backup_empty(id int);
+create table auth.fixture_parent(id int primary key);
+create table public.backup_empty(id int references auth.fixture_parent(id));
 create table storage.buckets(id text primary key);
 create table storage.objects(id integer primary key,bucket_id text,name text);
 insert into storage.buckets values ('private');
@@ -62,6 +63,7 @@ begin
   manifest := started->'manifest';
   assert (select (e->>'row_count')::int from jsonb_array_elements(manifest->'tables') e where e->>'table'='backup_fixture')=2;
   assert (select (e->>'row_count')::int from jsonb_array_elements(manifest->'tables') e where e->>'table'='backup_empty')=0;
+  assert (select e->'foreign_keys'->0->>'references_schema' from jsonb_array_elements(manifest->'tables') e where e->>'table'='backup_empty')='auth';
   page := public.superadmin_backup_snapshot_page(job,'backup_fixture',1,0);
   assert (page->>'total')::int=2 and jsonb_array_length(page->'rows')=1;
   assert (page->'rows'->0->>'name')='original';
