@@ -56,12 +56,15 @@ Knowledge Arena secrets/configuration:
 
 Never put service-role keys, worker secrets or Anthropic credentials in browser code or chat.
 
-## Scheduling design (not configured)
+## Production scheduling — idle-safe five-minute heartbeat
 
-- A worker invocation with no action processes one queued generation job.
-- A daily scheduler can invoke the same worker with `{"action":"publish_daily_challenges"}` once per India-local day, using the service-role bearer token and `KA_WORKER_SECRET` stored securely in the scheduler.
-- The daily publish function creates one grade-specific challenge per active grade, each with exactly ten Quick Quiz questions. It prefers exact-grade questions and uses a complete General set when that grade has fewer than ten suitable questions. A grade is skipped only if neither set has ten suitable questions. The competition leaderboard remains common across grades.
-- No cron schedule, Vault secret, worker secret or recurring invocation has been configured.
+- The active `knowledge-arena-worker` Cron job calls `public.ka_invoke_worker()` every five minutes.
+- `public.ka_worker_due_action()` performs a read-only readiness check. When there is no actionable work, the invoker returns NULL without reading the worker secret or initiating an HTTP request.
+- Queued generation or expired running jobs wake the existing generation route if generation is enabled and no active worker lease holds the queue. Existing lease recovery, budget limits and validation are unchanged.
+- An unpublished India-local daily challenge wakes the publication-only route when at least ten suitable published Quick Quiz questions are available in one exact or General grade band. Existing suitability and disabled-subject/game rules apply. The existing publisher selects the questions and skips duplicates; no AI call is necessary.
+- Missing grades with insufficient content do not repeatedly wake the worker. Newly available content, newly enabled rules, or a new student grade are detected on the next heartbeat. On a publication error, readiness remains true so the next heartbeat retries.
+- The worker still attempts daily publication after generation, and the existing Vault secret and Cron job ID are unchanged.
+- Super Admin's Cron report obtains the plain-English function description from the database comment. Successful SQL heartbeats do not imply that HTTP requests were sent.
 
 ## Production rollout (not performed)
 
