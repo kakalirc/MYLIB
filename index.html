@@ -1055,7 +1055,7 @@ const APP_VERSION = '2026.11.1';
 const APP_LINK_LINES = ['Stable Release: https://app.libeducation.com', 'Latest Release: https://app.kakali.workers.dev/', 'LIB Education Website: https://www.libeducation.com/'];
 // Demo messages go to families who have no app login yet, so they carry only the website link.
 const WEBSITE_LINK_LINE = APP_LINK_LINES.find(l => /Website/.test(l)) || 'LIB Education Website: https://www.libeducation.com/';
-const BUILD_TIMESTAMP = '2026-12-09 10:30 IST'; // Teacher login steps 2+3: Student 360 student page (all subjects, contacts, expiry, weekly times, change time, notes, topic status), remembered student
+const BUILD_TIMESTAMP = '2026-12-09 08:00 IST'; // Version + build date in app footer and login footer
 const SUPABASE_URL = window.LIB_SUPABASE_CONFIG.url;
 const SUPABASE_ANON_KEY = window.LIB_SUPABASE_CONFIG.publishableKey;
 const EMAIL_DOMAIN = 'lib-education.local';
@@ -13828,8 +13828,31 @@ const PRIVACY_URL = 'https://www.libeducation.com/privacypolicy';
 function legalLinksHtml() {
   return `<a href="${TERMS_URL}" target="_blank" rel="noopener">Terms</a><span class="sep">·</span><a href="${PRIVACY_URL}" target="_blank" rel="noopener">Privacy</a>`;
 }
+// Build date for people to read. Netlify/Cloudflare builds replace BUILD_TIMESTAMP with an ISO time (UTC),
+// a hand upload keeps the 'YYYY-MM-DD HH:MM IST' text from the PR. Both are shown in IST.
+function appBuildLabel() {
+  const raw = String(typeof BUILD_TIMESTAMP === 'string' ? BUILD_TIMESTAMP : '');
+  if (/^\d{4}-\d{2}-\d{2}T/.test(raw)) {
+    const d = new Date(raw);
+    if (!isNaN(d)) {
+      try {
+        return d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\b(am|pm)\b/, m => m.toUpperCase()) + ' IST';
+      } catch (_) {}
+    }
+  }
+  const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{1,2}):(\d{2})/);
+  if (m) {
+    const mon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(m[2]) - 1] || m[2];
+    const h = Number(m[4]);
+    return `${Number(m[3])} ${mon} ${m[1]}, ${((h + 11) % 12) + 1}:${m[5]} ${h < 12 ? 'AM' : 'PM'} IST`;
+  }
+  return raw;
+}
+function appVersionLineHtml() {
+  return `<span class="app-build-line" title="Build ${esc(String(BUILD_TIMESTAMP))}">Version ${esc(APP_VERSION)} · Updated ${esc(appBuildLabel())}</span>`;
+}
 function appFooterHtml() {
-  return `<footer class="app-footer no-print">${legalLinksHtml()}<span class="sep">·</span>© LIB Education</footer>`;
+  return `<footer class="app-footer no-print">${legalLinksHtml()}<span class="sep">·</span>© LIB Education<br>${appVersionLineHtml()}</footer>`;
 }
 // The step-by-step PDF guide for each role (built from guides-src/), linked at the top of the Quick Guide.
 const HELP_GUIDE_PDF = { Admin: 'guide-admin.pdf', Teacher: 'guide-teacher.pdf', Student: 'guide-student.pdf', Parent: 'guide-parent.pdf' };
@@ -20284,7 +20307,7 @@ function renderLogin() {
               </div>
             </div>
             <div class="footer-note">
-              <span id="app-release-attribution">Released by Rishin on 18 Nov 2026 at 14:02:53 IST</span><br>
+              <span id="app-release-attribution">Version ${esc(APP_VERSION)} · Updated ${esc(appBuildLabel())}</span><br>
               © LIBXL-Education Private Limited. All rights reserved.<br>
               By logging in you accept our <a href="https://app.kakali.workers.dev/terms.html" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">Terms and Conditions</a> and <a href="https://www.libeducation.com/privacypolicy" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">Privacy Policy</a>.
             </div>
