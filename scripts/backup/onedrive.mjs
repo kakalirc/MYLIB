@@ -10,10 +10,13 @@ const esc=encodeURIComponent;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const requireString=(s,label)=>{if(typeof s!=='string'||!s)throw new Error('Missing '+label);return s};
 export class EncryptedTokenStore {
-  constructor({accountId,namespaceId,apiToken,key,fetcher=fetch}) {
-    for(const [val,n] of [[accountId,'Cloudflare account'],[namespaceId,'Cloudflare token namespace']])if(!/^[a-f0-9]{32}$/.test(val||''))throw new Error('Invalid '+n);
-    this.url='https://api.cloudflare.com/client/v4/accounts/'+accountId+'/storage/kv/namespaces/'+namespaceId+'/values/mylib-onedrive-refresh-v1';
-    this.headers={Authorization:'Bearer '+requireString(apiToken,'Cloudflare KV token')};
+  constructor({url,token,key,fetcher=fetch}) {
+    const u=new URL(requireString(url,'dedicated token state URL'));
+    if(u.protocol!=='https:'||!/^mylib-backup-token-state\.[a-z0-9-]+\.workers\.dev$/.test(u.hostname)||
+      u.pathname!=='/v1/refresh'||u.search||u.hash||u.username||u.password)throw new Error('Invalid dedicated token state URL');
+    if(!/^[a-f0-9]{64}$/i.test(token||''))throw new Error('Missing dedicated token state credential');
+    this.url=u.href;
+    this.headers={Authorization:'Bearer '+token};
     this.c=cryptography(key);this.fetcher=fetcher;this.name='mylib-onedrive-refresh-v1';
   }
   async get(){
@@ -24,7 +27,7 @@ export class EncryptedTokenStore {
   async put(token){
     const encrypted=this.c.seal(this.name,Buffer.from(requireString(token,'refresh token')));
     const r=await this.fetcher(this.url,{method:'PUT',headers:{...this.headers,'Content-Type':'application/octet-stream'},body:encrypted,redirect:'error',signal:AbortSignal.timeout(20000)});
-    if(!r.ok||!(await r.json()).success)throw new Error('Could not persist rotating OneDrive authorization');
+    if(r.status!==204)throw new Error('Could not persist rotating OneDrive authorization');
   }
 }
 export class OneDriveAuth {

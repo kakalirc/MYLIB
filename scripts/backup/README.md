@@ -15,14 +15,14 @@
 
 ## One-time installation — private runner only
 
-MYLIB is a public source repository. **Never put production credentials into public repository variables or commit them to any repository.** The workflow refuses production execution in a public repository even if the enable variable is set. Create a dedicated private backup repository or equivalent private trusted runner; copy this reviewed `scripts/backup/` bundle and `.github/workflows/mylib-onedrive-backup.yml` there from a pinned reviewed commit. Restrict write/admin access to the owner. Use a protected environment named `mylib-backup` for secrets and only trusted main-branch workflow execution. Confirm GitHub Actions usage limits; no paid runner is required for the intended workload but confirm actual minutes.
+MYLIB is a public source repository. **Never put production credentials into public repository variables or commit them to any repository.** The workflow refuses production execution in a public repository even if the enable variable is set. Create a dedicated private backup repository or equivalent private trusted runner; copy this reviewed `scripts/backup/` bundle and `.github/workflows/mylib-onedrive-backup.yml` there from a pinned reviewed commit. Restrict write/admin access to the owner. Use private-repository Actions secrets, no collaborators with workflow write access, and only trusted main-branch workflow execution. Private-repository deployment environments require paid GitHub plans, so this runner deliberately does not depend on them. Confirm GitHub Actions usage limits; no paid runner is required for the intended workload but confirm actual minutes.
 
 1. Verify the isolated PostgreSQL and JavaScript tests. Audit any existing Auth/RLS policies and RPCs accessible to a user without a profile. Apply `automation-principal.sql` only after that release review and an isolated Supabase-compatible permission test. It grants only backup start/page/finish and Storage SELECT to a separately allowlisted Auth identity; explicitly denies that reserved identity Storage mutations. It preserves the existing Superadmin path and never provisions an account. Do not use an existing Superadmin login or the service-role key.
 2. Securely create a dedicated Auth account with a strong generated password, no app profile, and allowlist its user UUID in `backup_private.automation_principals`. Confirm its identity helper, Storage reads, denied Storage mutations, snapshot ownership, and lack of application write permissions.
 3. In Microsoft Entra, register an application for personal Microsoft accounts only, allow public-client device authorization, and request only delegated `Files.ReadWrite.AppFolder` and `offline_access`. Authorize it using **your own** Microsoft account. Do not grant full-drive scopes. The app folder appears in OneDrive under Apps / the registered application name.
-4. Create a dedicated Cloudflare KV namespace for the encrypted rotating Microsoft refresh token. Use an API token with only Workers KV Storage permissions for the intended account; do not reuse broad Cloudflare admin credentials. Generate two independent 32-byte hex keys securely (e.g. `openssl rand -hex 32` twice). Never paste tokens or keys into chat or logs.
+4. Deploy the dedicated `token-state-worker.mjs` to a Cloudflare Worker named `mylib-backup-token-state`, bound to a separate KV namespace as `BACKUP_TOKEN_STATE`. Set a random 64-character hex secret `MYLIB_STATE_TOKEN` on the Worker through the secure secret UI. It exposes only one encrypted KV value at `/v1/refresh` and denies all access before the secret is set. The runner never receives an account-wide Cloudflare API credential. Generate two further independent 32-byte hex keys securely (e.g. `openssl rand -hex 32` three times total). Never paste tokens or keys into chat or logs.
 5. Provide the variables/secrets below through a private local environment for the one-time connection. Run `node scripts/backup/cli.mjs connect` locally and complete Microsoft device authorization. It stores the rotated refresh token encrypted and displays the app-root ID. Verify that the folder is in your intended personal OneDrive; set the app-root ID to bind future runs to that exact destination. Run `node scripts/backup/cli.mjs integration` with only non-production fixture data (isolated OneDrive test folder), and verify the package and app-folder permission. If consent or an AppFolder API call fails, do not broaden scope automatically.
-6. Configure the private runner's protected environment. Run one manually approved non-retention production backup after verifying the exact identity, project and destination. Inspect `node scripts/backup/cli.mjs status` locally with secrets loaded, test recovery to a new secure local file, and verify application restore on an isolated Supabase project. Only then set enable and retention flags. Retention is independently gated, so keep it false until recovery and retention are approved.
+6. Configure the private runner's repository Actions secrets and variables. Run one manually approved non-retention production backup after verifying the exact identity, project and destination. Inspect `node scripts/backup/cli.mjs status` locally with secrets loaded, test recovery to a new secure local file, and verify application restore on an isolated Supabase project. Only then set enable and retention flags. Retention is independently gated, so keep it false until recovery and retention are approved.
 7. Monitor successful backups, Microsoft authorization expiry/revocation, storage, GitHub runner minutes, and overall Supabase egress before changing the Supabase plan.
 
 ## Environment configuration
@@ -31,16 +31,16 @@ Non-secret private-runner variables:
 
 - `MYLIB_SUPABASE_URL`: the MY LIB project URL (exactly `https://kqkojscbaycolaioyarh.supabase.co` for production CLI).
 - `MYLIB_ONEDRIVE_CLIENT_ID`, `MYLIB_ONEDRIVE_APP_ROOT_ID`.
-- `MYLIB_CF_ACCOUNT_ID`, `MYLIB_CF_TOKEN_NAMESPACE`.
+- `MYLIB_CF_STATE_URL`: the dedicated Worker HTTPS endpoint ending in `/v1/refresh`.
 - `MYLIB_ONEDRIVE_BACKUP_ENABLED`: false until verification; switch to true for the first authorized production run.
 - `MYLIB_ONEDRIVE_BACKUP_RETENTION_ENABLED`: false until successful test and authorization; switch to true for rolling cleanup.
 
-Protected environment secrets (never commit or print):
+Private repository Actions secrets (never commit or print):
 
 - `MYLIB_SUPABASE_ANON_KEY` (publishable/anon only, not service-role).
 - `MYLIB_BACKUP_SOURCE_EMAIL`, `MYLIB_BACKUP_SOURCE_PASSWORD`: dedicated account only.
 - `MYLIB_BACKUP_KEY` and `MYLIB_ONEDRIVE_TOKEN_KEY`: independent random 32-byte hexadecimal keys.
-- `MYLIB_CF_KV_TOKEN`: least-privilege Cloudflare token, only for persisted encrypted refresh-token state.
+- `MYLIB_CF_STATE_TOKEN`: the same narrow Worker secret `MYLIB_STATE_TOKEN`; not a Cloudflare API token.
 
 Do not store a personal administrator password or OneDrive access/refresh token directly in the repository. OAuth rotates the refresh token and the encrypted KV state is saved on every exchange. Revocation/expiry stops the run rather than deleting any backups; the owner can reconnect locally.
 
