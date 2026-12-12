@@ -30,9 +30,8 @@ jobs:
       MYLIB_ONEDRIVE_TOKEN_KEY: ${{ secrets.MYLIB_ONEDRIVE_TOKEN_KEY }}
       MYLIB_ONEDRIVE_APP_ROOT_ID: ${{ vars.MYLIB_ONEDRIVE_APP_ROOT_ID }}
       MYLIB_ONEDRIVE_CLIENT_ID: ${{ vars.MYLIB_ONEDRIVE_CLIENT_ID }}
-      MYLIB_CF_ACCOUNT_ID: ${{ vars.MYLIB_CF_ACCOUNT_ID }}
-      MYLIB_CF_TOKEN_NAMESPACE: ${{ vars.MYLIB_CF_TOKEN_NAMESPACE }}
-      MYLIB_CF_KV_TOKEN: ${{ secrets.MYLIB_CF_KV_TOKEN }}
+      MYLIB_CF_STATE_URL: ${{ vars.MYLIB_CF_STATE_URL }}
+      MYLIB_CF_STATE_TOKEN: ${{ secrets.MYLIB_CF_STATE_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
