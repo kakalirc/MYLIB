@@ -366,3 +366,12 @@ begin
   end loop;
 end;
 $$;
+
+-- Revocation must also block broad existing authenticated SELECT policies,
+-- not merely remove the permissive backup SELECT policy.
+drop policy if exists mylib_backup_revoked_read_denied on storage.buckets;
+create policy mylib_backup_revoked_read_denied on storage.buckets as restrictive for select to authenticated
+using ((select not public.mylib_is_reserved_backup_identity() or public.mylib_is_backup_automation_identity()));
+drop policy if exists mylib_backup_revoked_read_denied on storage.objects;
+create policy mylib_backup_revoked_read_denied on storage.objects as restrictive for select to authenticated
+using ((select not public.mylib_is_reserved_backup_identity() or public.mylib_is_backup_automation_identity()));
