@@ -12,7 +12,7 @@ const context=vm.createContext({
   console, Date, Map, Set, Promise, Error, Object, Array,
   isLoggedIn:true, currentRole:'Admin', currentTab:'dashboard', currentUserId:'own', currentLinkedId:'own', teacherPortalTab:'dashboard',
   studentSection:'home', starOn:false, appRealtimeStatus:'live', document:{visibilityState:'visible',querySelector:()=>null},navigator:{onLine:true},
-  window:{scrollY:0,scrollTo(){}}, render(){}, hasUnsavedEditInProgress:()=>false, 
+  window:{scrollY:0,scrollTo(){}}, render(){}, hasUnsavedEditInProgress:()=>false,
   setTimeout:()=>1, clearTimeout(){},
 });
 const stubNames=[...new Set([...cut('async function refreshAllData(silent, plan)', '// Only auto-refresh').matchAll(/\b(load[A-Z]\w+)\b/g)].map(m=>m[1]))];
