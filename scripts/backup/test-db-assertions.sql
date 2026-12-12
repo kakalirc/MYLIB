@@ -7,6 +7,8 @@ select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002'
 do $$
 begin
   if public.mylib_is_backup_automation_identity() then raise exception 'Teacher was granted backup rights'; end if;
+  if (select count(*) from public.fixture_rows)<>2 then raise exception 'Ordinary app table access broke'; end if;
+  perform public.mylib_backup_api_gateway_guard();
   begin
     perform public.superadmin_backup_start();
     raise exception 'Teacher unexpectedly started backup';
@@ -21,6 +23,15 @@ begin
   if not public.mylib_is_backup_automation_identity() or public.my_role() is not null or public.am_i_superuser_admin() then
     raise exception 'Backup principal is not separate from app accounts';
   end if;
+  if (select count(*) from public.fixture_rows)<>0 then raise exception 'Backup identity can read direct public rows'; end if;
+  begin
+    insert into public.fixture_rows(id,label) values(99,'denied');
+    raise exception 'Backup identity can insert public rows';
+  exception when insufficient_privilege then null; end;
+  update public.fixture_rows set label='denied' where id=1;
+  if found then raise exception 'Backup identity can update public rows'; end if;
+  delete from public.fixture_rows where id=1;
+  if found then raise exception 'Backup identity can delete public rows'; end if;
   if (select count(*) from storage.buckets)<>1 or (select count(*) from storage.objects)<>1 then raise exception 'Storage read not allowed'; end if;
   begin
     insert into storage.objects values(2,'fixture');

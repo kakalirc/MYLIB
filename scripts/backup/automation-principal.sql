@@ -302,3 +302,67 @@ create policy backup_automation_no_delete on storage.objects as restrictive for 
 using (not public.mylib_is_reserved_backup_identity());
 
 comment on function public.mylib_is_backup_automation_identity() is 'True only for a separately allowlisted Auth identity with no application profile. Grants backup download access, not Admin status. No user is provisioned by this script.';
+
+-- An Auth user is not intrinsically a backup-only user: ordinary authenticated
+-- policies and SECURITY DEFINER RPCs may grant capabilities without a profile.
+-- The REST gateway must allow only these four exact POST RPC endpoints.
+-- This candidate must be tested with a real isolated PostgREST before rollout.
+create or replace function public.mylib_backup_api_gateway_guard()
+returns void language plpgsql stable security definer
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if not public.mylib_is_reserved_backup_identity() then
+    return;
+  end if;
+  if not public.mylib_is_backup_automation_identity()
+     or current_setting('request.method',true) is distinct from 'POST'
+     or coalesce(current_setting('request.path',true),'') not in (
+       '/rpc/mylib_is_backup_automation_identity',
+       '/rpc/superadmin_backup_start',
+       '/rpc/superadmin_backup_snapshot_page',
+       '/rpc/superadmin_backup_finish') then
+    raise insufficient_privilege using message='This identity is restricted to backup download APIs.';
+  end if;
+end;
+$$;
+revoke all on function public.mylib_backup_api_gateway_guard() from public;
+grant execute on function public.mylib_backup_api_gateway_guard() to anon, authenticated, service_role;
+
+-- Fail rather than silently override any pre-existing project gateway hook.
+do $$
+begin
+  if exists (
+    select 1 from pg_db_role_setting s cross join lateral unnest(s.setconfig) c
+    where s.setrole = 'authenticator'::regrole
+      and c like 'pgrst.db_pre_request=%'
+      and c <> 'pgrst.db_pre_request=public.mylib_backup_api_gateway_guard'
+  ) then
+    raise exception 'An existing PostgREST hook needs explicit composition; no override made.';
+  end if;
+end;
+$$;
+alter role authenticator set pgrst.db_pre_request = 'public.mylib_backup_api_gateway_guard';
+notify pgrst, 'reload config';
+notify pgrst, 'reload schema';
+
+-- REST pre-request hooks do not cover Realtime/GraphQL/Storage. Public base
+-- tables must reject reserved identities directly through restrictive RLS.
+-- Non-backup identities keep their original permissive policy behavior.
+-- A new table must receive the same policy before it is exposed to API users.
+do $$
+declare t record;
+begin
+  for t in
+    select c.relname, c.relrowsecurity
+    from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relkind in ('r','p')
+  loop
+    if not t.relrowsecurity then
+      raise exception 'Public table % lacks RLS; review before provisioning a backup identity.', t.relname;
+    end if;
+    execute format('drop policy if exists mylib_backup_identity_denied on public.%I',t.relname);
+    execute format('create policy mylib_backup_identity_denied on public.%I as restrictive for all to authenticated using ((select not public.mylib_is_reserved_backup_identity())) with check ((select not public.mylib_is_reserved_backup_identity()))',t.relname);
+  end loop;
+end;
+$$;
