@@ -100,30 +100,24 @@ begin
     join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.attnum
     where i.indrelid = format('public.%I', v_table.table_name)::regclass and i.indisprimary;
 
+    -- pg_constraint preserves composite-column ordering and cross-schema FKs.
     select coalesce(jsonb_agg(jsonb_build_object(
-      'constraint', tc.constraint_name,
-      'columns', (
-        select jsonb_agg(kcu.column_name order by kcu.ordinal_position)
-        from information_schema.key_column_usage kcu
-        where kcu.constraint_schema = tc.constraint_schema
-          and kcu.constraint_name = tc.constraint_name
-          and kcu.table_name = tc.table_name
-      ),
-      'references_table', ccu.table_name,
-      'references_columns', (
-        select jsonb_agg(ccu2.column_name order by ccu2.ordinal_position)
-        from information_schema.constraint_column_usage ccu2
-        where ccu2.constraint_schema = tc.constraint_schema
-          and ccu2.constraint_name = tc.constraint_name
-      )
-    )), '[]'::jsonb)
+      'constraint', con.conname,
+      'columns', (select jsonb_agg(a.attname order by k.ord)
+        from unnest(con.conkey) with ordinality k(attnum,ord)
+        join pg_attribute a on a.attrelid=con.conrelid and a.attnum=k.attnum),
+      'references_table', parent.relname,
+      'references_schema', parent_ns.nspname,
+      'references_columns', (select jsonb_agg(a.attname order by k.ord)
+        from unnest(con.confkey) with ordinality k(attnum,ord)
+        join pg_attribute a on a.attrelid=con.confrelid and a.attnum=k.attnum)
+    ) order by con.conname),'[]'::jsonb)
       into v_foreign_keys
-    from information_schema.table_constraints tc
-    join information_schema.constraint_column_usage ccu
-      on ccu.constraint_schema = tc.constraint_schema
-     and ccu.constraint_name = tc.constraint_name
-    where tc.table_schema = 'public' and tc.table_name = v_table.table_name
-      and tc.constraint_type = 'FOREIGN KEY';
+    from pg_constraint con
+    join pg_class parent on parent.oid=con.confrelid
+    join pg_namespace parent_ns on parent_ns.oid=parent.relnamespace
+    where con.contype='f'
+      and con.conrelid=format('public.%I',v_table.table_name)::regclass;
 
     v_tables := v_tables || jsonb_build_array(jsonb_build_object(
       'table', v_table.table_name,
