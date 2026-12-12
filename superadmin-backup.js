@@ -219,9 +219,9 @@
     let backupJobId = null;
     try {
       assertSuperadmin();
-      setStatus('Creating a consistent database snapshot. Writes may pause briefly while all tables are copied…');
+      setStatus('Creating a consistent database snapshot. Ordinary application writes can continue…');
       const { data: snapshot, error: manifestError } = await sb.rpc('superadmin_backup_start');
-      if (manifestError) throw new Error('Consistent database backup API is not available yet. The PR migrations must be applied in an isolated test environment before testing. ' + manifestError.message);
+      if (manifestError) throw new Error('Could not start the consistent database backup. ' + manifestError.message);
       backupJobId = snapshot && snapshot.job_id;
       const manifest = snapshot && snapshot.manifest;
       if (!backupJobId || !manifest || manifest.format !== 'MYLIB_FULL_BACKUP' || !Array.isArray(manifest.tables)) {
@@ -409,15 +409,15 @@
           Number(backup.integrity.storage_bytes) !== verifiedStorageBytes) throw new Error('Backup Storage totals do not match the file inventory.');
 
       const backupId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + Math.random().toString(36).slice(2));
-      await ensureBuckets(backup.storage.buckets || [], createdBuckets);
-
+      // Check the recovery backend before making any Storage change.
       setStatus('Creating restore staging job and uploading database rows in small batches…');
       const { data: restoreJob, error: restoreStartError } = await sb.rpc('superadmin_restore_start', {
         p_manifest: manifest
       });
-      if (restoreStartError) throw new Error('Could not start database restore staging: ' + restoreStartError.message);
+      if (restoreStartError) throw new Error(restoreStartError.code === 'PGRST202' ? 'Recovery is not enabled on this deployment. Database and Storage backups can still be downloaded.' : 'Could not start database restore staging: ' + restoreStartError.message);
       restoreJobId = restoreJob && restoreJob.job_id;
       if (!restoreJobId) throw new Error('Database restore staging did not return a job ID.');
+      await ensureBuckets(backup.storage.buckets || [], createdBuckets);
 
       for (let t = 0; t < manifest.tables.length; t++) {
         const table = manifest.tables[t];
