@@ -4837,14 +4837,31 @@ async function teacherUpdateOwnDetails() {
   }
   render();
 }
-async function loadSessions() {
-  const { data: sessionRows, error } = await selectAllPaged('sessions', ['date']);
+async function selectAppRowsById(table, ids) {
+  const all = [], keys = [...ids];
+  for (let i = 0; i < keys.length; i += 50) {
+    const { data: rows, error } = await sb.from(table).select('*').in('id', keys.slice(i, i + 50));
+    if (error || !Array.isArray(rows)) return { data: null, error: error || new Error('Invalid delta result') };
+    all.push(...rows);
+  }
+  return { data: all, error: null };
+}
+function mergeAppRowsById(previous, changed, ids) {
+  return previous.filter(r => !ids.has(r.id)).concat(changed).sort((a,b) =>
+    String(a.date || '').localeCompare(String(b.date || '')) ||
+    String(a.time || '').localeCompare(String(b.time || '')) ||
+    String(a.id).localeCompare(String(b.id)));
+}
+async function loadSessions(ids) {
+  const partial = ids instanceof Set && ids.size > 0;
+  const { data: sessionRows, error } = partial ? await selectAppRowsById('sessions', ids) : await selectAllPaged('sessions', ['date']);
   if (!error && sessionRows) {
-    data.sessions = sessionRows.map(r => ({
+    const mapped = sessionRows.map(r => ({
       id: r.id, date: r.date, studentId: r.student_id, teacherId: r.teacher_id, subjectId: r.subject_id,
       classType: r.class_type, mode: r.mode, status: r.status, count: Number(r.count), remarks: r.remarks || '',
       createdAt: r.created_at || ''
     }));
+    data.sessions = partial ? mergeAppRowsById(data.sessions, mapped, ids) : mapped;
   }
   return { ok: !error, error: error || null };
 }
@@ -4984,8 +5001,8 @@ function teardownPayrollRealtime() {
 }
 
 // App-wide shared-data realtime. These are operational tables already protected by
-// table RLS; callbacks deliberately ignore row payloads and re-fetch through the
-// current user's normal RLS-filtered loaders.
+// table RLS; callbacks use only row IDs as invalidation hints, never row contents.
+// Normal RLS-filtered reads remain the source of truth.
 const APP_REALTIME_TABLES = [
   'profiles', 'teachers', 'students', 'subjects', 'student_subjects',
   'subscriptions', 'sessions', 'scheduled_classes', 'teacher_availability',
@@ -5026,59 +5043,91 @@ function appRealtimeNoticeHtml() {
 function appSyncMenuHtml() {
   return `<details class="lib-sync-menu" style="position:relative;display:inline-block"><summary style="list-style:none;cursor:pointer;padding:6px 9px;border:1px solid var(--line);border-radius:8px;font-size:13px;white-space:nowrap">⋯ <span style="margin-left:4px">Sync</span></summary><div style="position:absolute;right:0;top:calc(100% + 6px);z-index:1200;min-width:190px;padding:10px;background:var(--paper);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0002"><div style="padding:4px 6px 9px">${appConnectionStatusHtml()}</div><button type="button" class="btn-small" style="width:100%;text-align:left" ${isRefreshing?'disabled':''} onclick="this.closest('details').open=false;refreshAllData()">↻ Sync now${isRefreshing?'…':''}</button><div style="padding:8px 6px 2px;font-size:11px;color:var(--muted)">${appRealtimeStatus==='live'?'Automatic updates active':'Automatic updates temporarily unavailable'}</div></div></details>`;
 }
-window.addEventListener('online', () => setAppRealtimeStatus('reconnecting'));
+window.addEventListener('online', () => { setAppRealtimeStatus('reconnecting'); requestAppDataResumeSync(); });
 window.addEventListener('offline', () => setAppRealtimeStatus('offline', 'Browser reports offline'));
 let appDataRealtimeRefreshTimer = null;
 let appDataRealtimeRefreshPending = false;
 let appDataRealtimeRefreshRunning = false;
+let appDataDirtyTables = new Map();
+let appDataNeedsFullRefresh = false;
+let appDataFullRefreshedAt = 0;
+let appDataPhotoRefreshedAt = 0;
+let appDataEpoch = 0;
+let appDataRetryAt = 0;
+const APP_SCOPE_TABLES = new Set(['profiles','teachers','students','subjects','student_subjects','parent_students']);
+const APP_DELTA_TABLES = new Set(['sessions','scheduled_classes']);
+const APP_RESUME_GAP_MS = 5 * 60 * 1000;
+const APP_PHOTO_GAP_MS = 60 * 60 * 1000;
+function markAppDataDirty(table, payload) {
+  if (!table || !APP_REALTIME_TABLES.includes(table)) appDataNeedsFullRefresh = true;
+  else {
+    if (APP_SCOPE_TABLES.has(table)) appDataNeedsFullRefresh = true;
+    // Use only primary keys, and only when the event supplies a valid UUID.
+    const id = payload && (payload.new && payload.new.id || payload.old && payload.old.id);
+    const trackIds = APP_DELTA_TABLES.has(table) || APP_SCOPE_TABLES.has(table);
+    if (trackIds && typeof id === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id) && appDataDirtyTables.get(table) !== null) {
+      const ids = appDataDirtyTables.get(table) || new Set();
+      ids.add(id);
+      appDataDirtyTables.set(table, ids.size > 100 ? null : ids);
+    } else appDataDirtyTables.set(table, null);
+  }
+  appDataRealtimeRefreshPending = true;
+}
+function requestAppDataResumeSync() {
+  if (!isLoggedIn || document.visibilityState !== 'visible') return;
+  if (!appDataRealtimeRefreshRunning && !isRefreshing &&
+      (appRealtimeStatus !== 'live' || Date.now() - appDataFullRefreshedAt >= APP_RESUME_GAP_MS)) markAppDataDirty();
+  scheduleAppDataRealtimeRefresh();
+}
+function canRunAppDataRefresh() {
+  return isLoggedIn && document.visibilityState === 'visible' && navigator.onLine !== false &&
+    !hasUnsavedEditInProgress() && !isRefreshing && !appDataRealtimeRefreshRunning &&
+    !(currentRole === 'Admin' && currentTab === 'appusage');
+}
 function scheduleAppDataRealtimeRefresh() {
-  if (!isLoggedIn || !appDataRealtimeRefreshPending || appDataRealtimeRefreshTimer) return;
-  if (document.visibilityState !== 'visible' || hasUnsavedEditInProgress() || isRefreshing || appDataRealtimeRefreshRunning) return;
+  if (!appDataRealtimeRefreshPending || appDataRealtimeRefreshTimer || !canRunAppDataRefresh()) return;
   appDataRealtimeRefreshTimer = setTimeout(async () => {
     appDataRealtimeRefreshTimer = null;
-    if (!isLoggedIn || document.visibilityState !== 'visible') return;
-    if (hasUnsavedEditInProgress() || isRefreshing || appDataRealtimeRefreshRunning) return;
+    if (!canRunAppDataRefresh()) return;
+    const epoch = appDataEpoch;
+    const plan = { full: appDataNeedsFullRefresh, dirty: appDataDirtyTables };
+    appDataDirtyTables = new Map();
+    appDataNeedsFullRefresh = false;
     appDataRealtimeRefreshPending = false;
     appDataRealtimeRefreshRunning = true;
     const scrollY = window.scrollY;
     try {
-      await refreshAllData(true);
-      // Rebuild the current portal/report from the newly loaded, RLS-filtered data.
-      // Do not rebuild the student game surface while a game is open.
-      if (isLoggedIn && !(currentRole === 'Student' && studentSection === 'fun')) {
-        render();
-        window.scrollTo(0, scrollY);
+      if (!(await refreshAllData(true, plan))) {
+        if (epoch === appDataEpoch) { markAppDataDirty(); appDataRetryAt = Date.now() + 60000; }
+      } else if (epoch === appDataEpoch) {
+        appDataRetryAt = 0;
+        if (!hasUnsavedEditInProgress() && !(currentRole === 'Student' && studentSection === 'fun')) {
+          render(); window.scrollTo(0, scrollY);
+        }
       }
     } catch (error) {
       console.warn('Shared-data live refresh failed:', error);
-      appDataRealtimeRefreshPending = true;
+      if (epoch === appDataEpoch) { markAppDataDirty(); appDataRetryAt = Date.now() + 60000; }
     } finally {
-      appDataRealtimeRefreshRunning = false;
-      if (appDataRealtimeRefreshPending && !hasUnsavedEditInProgress()) {
-        appDataRealtimeRefreshTimer = setTimeout(() => {
-          appDataRealtimeRefreshTimer = null;
-          scheduleAppDataRealtimeRefresh();
-        }, 500);
+      if (epoch === appDataEpoch) {
+        appDataRealtimeRefreshRunning = false;
+        scheduleAppDataRealtimeRefresh();
       }
     }
-  }, 300);
-}
-function handleAppDataRealtimeChange() {
-  appDataRealtimeRefreshPending = true;
-  scheduleAppDataRealtimeRefresh();
+  }, Math.max(300, appDataRetryAt - Date.now()));
 }
 function setupAppDataRealtime() {
   if (appDataRealtimeChannel || !sb || !isLoggedIn) return;
   let channel = sb.channel('app-shared-data-realtime');
   APP_REALTIME_TABLES.forEach(table => {
-    channel = channel.on('postgres_changes', { event: '*', schema: 'public', table }, handleAppDataRealtimeChange);
+    channel = channel.on('postgres_changes', { event: '*', schema: 'public', table }, payload => { markAppDataDirty(table, payload); scheduleAppDataRealtimeRefresh(); });
   });
   setAppRealtimeStatus(navigator.onLine === false ? 'offline' : 'reconnecting');
   appDataRealtimeChannel = channel.subscribe((status, err) => {
     if (status === 'SUBSCRIBED') {
       setAppRealtimeStatus('live');
       // Reconcile after initial connect and every reconnect to cover events missed offline.
-      appDataRealtimeRefreshPending = true;
+      markAppDataDirty();
       scheduleAppDataRealtimeRefresh();
     } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
       setAppRealtimeStatus(navigator.onLine === false ? 'offline' : 'reconnecting', 'Realtime status: ' + status);
@@ -5090,6 +5139,10 @@ function teardownAppDataRealtime() {
   if (appDataRealtimeRefreshTimer) { clearTimeout(appDataRealtimeRefreshTimer); appDataRealtimeRefreshTimer = null; }
   appDataRealtimeRefreshPending = false;
   appDataRealtimeRefreshRunning = false;
+  appDataEpoch++;
+  appDataDirtyTables = new Map();
+  appDataNeedsFullRefresh = false;
+  appDataFullRefreshedAt = appDataPhotoRefreshedAt = appDataRetryAt = 0;
   if (appDataRealtimeChannel && sb) sb.removeChannel(appDataRealtimeChannel);
   appDataRealtimeChannel = null;
   setAppRealtimeStatus('reconnecting');
@@ -6826,14 +6879,17 @@ function isProvisionalScheduleTime(sc) {
   if (sc.classType === 'Individual') return t === '01:00' || t === '02:00';
   return false;
 }
-async function loadScheduledClasses() {
-  const { data: rows, error } = await selectAllPaged('scheduled_classes', ['date', 'time']);
+async function loadScheduledClasses(ids) {
+  const partial = ids instanceof Set && ids.size > 0;
+  const { data: rows, error } = partial ? await selectAppRowsById('scheduled_classes', ids) : await selectAllPaged('scheduled_classes', ['date', 'time']);
   if (!error && rows) {
-    scheduledClasses = rows.map(r => ({
+    const mapped = rows.map(r => ({
       id: r.id, date: r.date, time: (r.time||'').slice(0,5), studentId: r.student_id, teacherId: r.teacher_id, subjectId: r.subject_id,
       classType: r.class_type, status: r.status, linkedSessionId: r.linked_session_id || '', createdByRole: r.created_by_role
     }));
+    scheduledClasses = partial ? mergeAppRowsById(scheduledClasses, mapped, ids) : mapped;
   }
+  return { ok: !error, error: error || null };
 }
 async function loadTeacherNotes() {
   // Teachers fetch all their own notes; students fetch the note(s) addressed to them.
@@ -6935,20 +6991,22 @@ async function loadTeacherLeave() {
   }
 }
 const STUDENT_COLUMNS = 'id,name,archived,student_code,parent_name,mobile_number,email,address,grade_id,board_id,academic_year,mode_preference,class_type_preference';
-async function loadStudentsAndSubscriptions() {
+async function loadStudentsAndSubscriptions(dirty) {
+  const wants = table => !dirty || typeof dirty.has !== 'function' || dirty.has(table);
+  const skip = () => Promise.resolve({ data: null, error: null });
   // Deliberately excludes photo (base64, can be large) — every login/refresh was downloading
   // every student's full photo even when nobody was viewing one. Loaded on demand instead,
   // via loadStudentPhotoOnDemand, only when a specific student's detail screen is opened.
   // The four reads don't depend on each other, so they run at the same time instead of one after another.
   let [stRes, phRes, enRes, subRes] = await Promise.all([
-    selectAllPaged('students', ['name'],
-      STUDENT_COLUMNS + ',bill_separately,no_bulk_discount,created_at,onboarding_source' + (currentRole === 'Admin' ? JOURNEY_COLUMNS : '')),
-    selectAllPaged('student_phone_numbers', ['created_at']),
-    selectAllPaged('student_subjects', []),
-    loadSubscriptionRows(),
+    wants('students') ? selectAllPaged('students', ['name'],
+      STUDENT_COLUMNS + ',bill_separately,no_bulk_discount,created_at,onboarding_source' + (currentRole === 'Admin' ? JOURNEY_COLUMNS : '')) : skip(),
+    wants('student_phone_numbers') ? selectAllPaged('student_phone_numbers', ['created_at']) : skip(),
+    wants('student_subjects') ? selectAllPaged('student_subjects', []) : skip(),
+    wants('subscriptions') ? loadSubscriptionRows() : skip(),
   ]);
   // lead_source / left_on etc. come with SQL 81 (Student Journey); until it is run, read the students without them.
-  journeyReady = currentRole === 'Admin' && !stRes.error;
+  if (wants('students')) journeyReady = currentRole === 'Admin' && !stRes.error;
   if (stRes.error && /lead_source|left_on|left_reason|left_note/.test(stRes.error.message || '')) stRes = await selectAllPaged('students', ['name'], STUDENT_COLUMNS + ',bill_separately,no_bulk_discount,created_at,onboarding_source');
   // bill_separately comes with SQL 60; until it is run, read the students without it.
   // no_bulk_discount comes with SQL 76.
@@ -9349,6 +9407,7 @@ async function loadAfterLogin() {
     currentRole === 'Teacher' ? loadClassFrequencyRows() : Promise.resolve(),
   ]);
   await loadMyPhoto();
+  appDataPhotoRefreshedAt = appDataFullRefreshedAt = Date.now();
   // One role-aware channel keeps the shared portal data in sync for Admin,
   // Teacher, Parent and Student sessions. RLS remains the authority for rows.
   setupAppDataRealtime();
@@ -9435,11 +9494,25 @@ let refreshMsg = '';
 let refreshMsgTimer = null;
 let refreshWatchdog = null;
 let refreshGeneration = 0;
-async function refreshAllData(silent) {
+async function refreshAllData(silent, plan) {
+  const full = !plan || plan.full;
+  const dirty = plan ? plan.dirty : new Map();
+  const should = (...tables) => full || tables.some(t => dirty.has(t));
+  const delta = t => full ? null : dirty.get(t);
+  const jobs = [];
+  const run = (when, fn, critical = false) => {
+    if (when) jobs.push(Promise.resolve().then(fn).then(r => {
+      // Only targeted loaders with explicit success contracts trigger retry.
+      if (!full && critical && r && r.ok === false) throw new Error('Targeted sync failed');
+    }));
+  };
+  // Attendance, schedule and subscription scoring uses the refreshed local arrays.
+  // Only the extra Question Bank / research datasets require the separate costly query.
+  const starRelevant = should('fee_settings','teacher_resources','teacher_research_notes','qb_student_assignments','qb_student_attempts');
   // App Usage is an on-demand report: do not poll it in the background.
   // Opening the page, changing filters/month, and the manual Refresh button still load fresh data.
-  if (silent && currentRole === 'Admin' && currentTab === 'appusage') return;
-  if (!isLoggedIn || isRefreshing) return;
+  if (silent && currentRole === 'Admin' && currentTab === 'appusage') return false;
+  if (!isLoggedIn || isRefreshing) return false;
   const thisRefresh = ++refreshGeneration;
   isRefreshing = true;
   if (refreshWatchdog) clearTimeout(refreshWatchdog);
@@ -9455,67 +9528,73 @@ async function refreshAllData(silent) {
   refreshMsg = '';
   if (refreshMsgTimer) { clearTimeout(refreshMsgTimer); refreshMsgTimer = null; }
   try {
-    // Batch 1: independent of each other. loadMyPhoto (batch 2) needs data.teachers/
-    // data.students, so it waits for this batch rather than joining it.
-    await Promise.all([
-      loadTeachersAndSubjects(),
-      loadStudentsAndSubscriptions(),
-      loadSessions(),
-      loadScheduledClasses(),
-      loadTeacherAvailability(),
-      loadTeacherLeave(),
-      loadCategories(),
-      loadBoards(),
-      loadGrades(),
-      loadCategoryGrades(),
-      loadSubjectNames(),
-      loadFeeRates(),
-      loadExpenses(),
-      (currentRole === 'Admin' || currentRole === 'Teacher') ? loadTeacherPayrollRecords() : Promise.resolve(),
-      loadChatConversations(),
-      loadExpiryConfig(),
-      loadHomework(),
-      loadStudyPlans(),
-      loadTeacherNotes(),
-      currentRole === 'Admin' || currentRole === 'Teacher' ? loadTeacherPrivateNotes() : Promise.resolve(),
-      currentRole === 'Teacher' ? loadClassFrequencyRows() : Promise.resolve(),
-      loadPracticeAssignments(),
-      // Picks up an admin switching this teacher's Question Bank on/off without a fresh login.
-      currentRole === 'Teacher' ? loadTeacherQbAccess() : Promise.resolve(),
-      currentRole === 'Teacher' ? loadTeacherResearchAccess() : Promise.resolve(),
-      ['Teacher', 'Student', 'Parent'].includes(currentRole) ? loadResources() : Promise.resolve(),
-      currentRole === 'Admin' || currentRole === 'Teacher' ? loadDemoLogs() : Promise.resolve(),
-      currentRole === 'Admin' && currentTab === 'registrations' ? loadRegistrations() : Promise.resolve(),
-      currentRole === 'Admin' && currentTab === 'wixbookings' ? loadWixBookings() : Promise.resolve(),
-      currentRole === 'Admin' ? loadUsersAndParents() : Promise.resolve(),
-      currentRole === 'Admin' || currentRole === 'Teacher' ? loadStarSettings() : Promise.resolve(),
-      loadMyAnnouncements(),
-      loadNotifications(),
-      loadSupportTickets(),
-      currentRole === 'Admin' ? loadFeeRequestRunState() : Promise.resolve(),
-      currentRole === 'Admin' && currentTab === 'onboarding' ? loadStudentOnboardingData() : Promise.resolve(),
-      currentRole === 'Teacher' && teacherPortalTab === 'research' ? loadResearchData() : Promise.resolve(),
-    ]);
-    if (currentRole === 'Admin' && currentTab === 'staradmin') { starAdminOpen = true; loadStarExtras(true); }
-    else if (starOn && currentRole === 'Teacher') loadStarExtras(true);
-    if (currentRole === 'Admin' && currentTab === 'researchmonitor') loadResearchMonitoring();
-    if (currentRole === 'Admin' && currentTab === 'appusage') { appUsageOpen = true; appUsageRole = ''; loadAppUsage(); }
-    if (currentRole === 'Admin' && currentTab === 'aiusage') { aiUsageOpen = true; aiUsageRole = 'Teacher'; loadAiUsage(); }
-    await Promise.all([
-      loadMyPhoto(),
-    ]);
-    if (currentRole === 'Admin' && currentTab === 'audit') { await Promise.all([loadAuditLog(), loadLoginLog()]); }
-    if (currentRole === 'Admin' && currentTab === 'onboarding') await loadStudentOnboardingData();
-    if (currentRole === 'Admin' && (currentTab === 'users' || currentTab === 'chat')) await loadAllAnnouncementsAdmin();
+    // Each event selects only the dependent loaders. Full manual/reconnect syncs
+    // continue to run the existing role-aware reconciliation.
+    run(should('teachers','subjects'), loadTeachersAndSubjects);
+    run(should('students','student_subjects','student_phone_numbers','subscriptions'), () => loadStudentsAndSubscriptions(full ? null : dirty), true);
+    run(should('sessions'), () => loadSessions(delta('sessions')), true);
+    run(should('scheduled_classes'), () => loadScheduledClasses(delta('scheduled_classes')), true);
+    run(should('teacher_availability'), loadTeacherAvailability);
+    run(should('teacher_leave'), loadTeacherLeave);
+    run(should('categories'), loadCategories);
+    run(should('boards'), loadBoards);
+    run(should('grades'), loadGrades);
+    run(should('category_grades'), loadCategoryGrades);
+    run(should('subject_names'), loadSubjectNames);
+    run(should('fee_settings','student_fee_rates'), loadFeeRates);
+    run(should('expenses'), loadExpenses);
+    run(full && ['Admin','Teacher'].includes(currentRole), loadTeacherPayrollRecords);
+    run(full, loadChatConversations);
+    run(should('subscription_expiry_rules','subscription_expiry_settings'), loadExpiryConfig);
+    run(should('homework'), loadHomework);
+    run(should('study_plans'), loadStudyPlans);
+    run(should('teacher_notes'), loadTeacherNotes);
+    run(should('teacher_private_notes') && ['Admin','Teacher'].includes(currentRole), loadTeacherPrivateNotes);
+    run(should('student_subject_frequency') && (currentRole === 'Teacher' || (currentRole === 'Admin' && currentTab === 'setup' && setupSubTab === 'frequency')), loadClassFrequencyRows);
+    run(should('qb_student_assignments','qb_student_attempts'), loadPracticeAssignments);
+    run(full && currentRole === 'Teacher', loadTeacherQbAccess);
+    run(full && currentRole === 'Teacher', loadTeacherResearchAccess);
+    run(should('teacher_resources') && ['Teacher','Student','Parent'].includes(currentRole), loadResources);
+    run(should('demo_logs') && ['Admin','Teacher'].includes(currentRole), loadDemoLogs);
+    run(should('registrations') && currentRole === 'Admin' && currentTab === 'registrations', loadRegistrations);
+    run(should('wix_demo_bookings','razorpay_payments','demo_logs') && currentRole === 'Admin' && currentTab === 'wixbookings', loadWixBookings);
+    run(!full && should('razorpay_payments') && currentRole === 'Admin' && currentTab === 'fees', loadRazorpayFeePayments);
+    run(full && currentRole === 'Admin', loadUsersAndParents);
+    run(full && currentRole === 'Parent', loadMyParentLinks);
+    run((full || dirty.has('fee_settings')) && ['Admin','Teacher'].includes(currentRole), loadStarSettings);
+    run(should('announcements','announcement_dismissals'), loadMyAnnouncements);
+    run(should('notifications'), loadNotifications);
+    run(should('support_tickets'), loadSupportTickets);
+    run(should('fee_request_runs','subscriptions') && currentRole === 'Admin', loadFeeRequestRunState);
+    run(should('student_onboarding_events','student_onboarding_messages','subscriptions') && currentRole === 'Admin' && currentTab === 'onboarding', loadStudentOnboardingData);
+    run(should('teacher_research_notes','teacher_resources') && currentRole === 'Teacher' && teacherPortalTab === 'research', loadResearchData);
+    await Promise.all(jobs);
+    if (starRelevant && currentRole === 'Admin' && currentTab === 'staradmin') { starAdminOpen = true; loadStarExtras(true); }
+    else if (starRelevant && starOn && currentRole === 'Teacher') loadStarExtras(true);
+    if (should('teacher_research_notes','teacher_resources') && currentRole === 'Admin' && currentTab === 'researchmonitor') loadResearchMonitoring();
+    if (full && currentRole === 'Admin' && currentTab === 'appusage') { appUsageOpen = true; appUsageRole = ''; loadAppUsage(); }
+    if (full && currentRole === 'Admin' && currentTab === 'aiusage') { aiUsageOpen = true; aiUsageRole = 'Teacher'; loadAiUsage(); }
+    const photoTable = currentRole === 'Teacher' ? 'teachers' : currentRole === 'Student' ? 'students' : 'profiles';
+    const photoId = ['Teacher','Student'].includes(currentRole) ? currentLinkedId : currentUserId;
+    const photoDirty = dirty.has(photoTable) && (dirty.get(photoTable) === null || dirty.get(photoTable).has(photoId));
+    if (!silent || photoDirty || (full && Date.now() - appDataPhotoRefreshedAt >= APP_PHOTO_GAP_MS)) {
+      await loadMyPhoto();
+      appDataPhotoRefreshedAt = Date.now();
+    }
+    if (full && currentRole === 'Admin' && currentTab === 'audit') await Promise.all([loadAuditLog(), loadLoginLog()]);
+    if (should('announcements','announcement_dismissals') && currentRole === 'Admin' && (currentTab === 'users' || currentTab === 'chat')) await loadAllAnnouncementsAdmin();
+    if (full) appDataFullRefreshedAt = Date.now();
     // Only confirm success for an explicit click — the focus/visibility
     // triggers run silently in the background.
     if (!silent) refreshMsg = 'Refreshed.';
+    return true;
   } catch (e) {
     // Previously uncaught — a failed refresh (e.g. a dropped connection) would fail
     // completely silently, with no indication anything went wrong. This one always
     // surfaces, even for a background refresh, since a silent failure is worse than
     // an occasional unprompted message.
     refreshMsg = 'Could not refresh: ' + (e && e.message ? e.message : 'unknown error');
+    return false;
   } finally {
     // Ignore late completion from a request whose watchdog already released the UI
     // and a newer refresh has since started.
@@ -9572,7 +9651,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && reloadIfDayChanged()) return;
   if (document.visibilityState === 'visible' && isLoggedIn) {
     verifySessionOnResume();
-    if (!hasUnsavedEditInProgress()) refreshAllData(true);
+    requestAppDataResumeSync();
   }
 });
 
@@ -9611,7 +9690,7 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(()=>{}); });
 }
 window.addEventListener('focus', () => {
-  if (isLoggedIn && !hasUnsavedEditInProgress()) refreshAllData(true);
+  requestAppDataResumeSync();
 });
 // ---------- New version prompt ----------
 // When a new build is deployed, every login (and the login screen) sees a small bar
@@ -15851,7 +15930,8 @@ function setTab(t) { currentTab = t; if (t === 'setup' && setupSubTab === 'frequ
   if (t === 'researchmonitor') loadResearchMonitoring();
   if (t === 'appusage') { appUsageOpen = true; appUsageRole = ''; loadAppUsage(); }
   if (t === 'aiusage') { aiUsageOpen = true; aiUsageRole = 'Teacher'; loadAiUsage(); }
-  if (t === 'onboarding') loadStudentOnboardingData().then(() => render()); }
+  if (t === 'onboarding') loadStudentOnboardingData().then(() => render());
+  scheduleAppDataRealtimeRefresh(); }
 function setPayrollMonth(v) { payrollMonth = v; render(); }
 function setNetProfitMonth(v) { netProfitMonth = v; render(); }
 function setNetProfitViewMode(v) { netProfitViewMode = v; render(); }
@@ -32231,8 +32311,13 @@ async function initApp() {
 // Razorpay's signed payment.captured webhook updates Supabase; this keeps the visible cards in sync
 // without reloading the application or creating another booking record.
 let wixPaymentRefreshInFlight = false;
+let wixPaymentLastFallbackAt = 0;
 setInterval(async () => {
-  if (!isLoggedIn || currentRole !== 'Admin' || currentTab !== 'wixbookings' || wixPaymentRefreshInFlight) return;
+  if (!isLoggedIn || currentRole !== 'Admin' || currentTab !== 'wixbookings' || wixPaymentRefreshInFlight ||
+      document.visibilityState !== 'visible' || navigator.onLine === false || hasUnsavedEditInProgress() || isRefreshing) return;
+  // Realtime handles normal payment updates; keep a slower reconciliation for missed events.
+  if (appRealtimeStatus === 'live' && Date.now() - wixPaymentLastFallbackAt < 5 * 60 * 1000) return;
+  wixPaymentLastFallbackAt = Date.now();
   wixPaymentRefreshInFlight = true;
   const scrollY = window.scrollY;
   try {
