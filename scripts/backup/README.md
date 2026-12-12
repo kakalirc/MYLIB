@@ -4,7 +4,7 @@
 
 ## Design
 
-- 02:17 India time daily (`47 20 * * *` UTC): consistent, credential-redacted snapshot of every public app table using the existing backup API. Required app schema and migrations remain in GitHub.
+- 11:00 India time daily (`30 5 * * *` UTC): consistent, credential-redacted snapshot of every public app table using the existing backup API. Required app schema and migrations remain in GitHub.
 - Sunday (or after a missed full run, as soon as seven days have elapsed): download and hash every Storage file. On other days, fetch only new or changed objects using both ETag and modification timestamp plus metadata; ambiguous metadata forces download. Deleted objects are absent from the new point but kept for prior points.
 - Each date has a complete encrypted manifest, a daily logical DB snapshot, and references to content-addressed encrypted file blobs. Unchanged files are stored only once, not copied 30 times. All new uploads are read back and verified before publishing the manifest.
 - AES-256-GCM with random nonce and authenticated object name; independent HKDF-derived encryption and keyed naming keys. No original student/file names are visible in OneDrive. Keep a separate safe copy of the backup encryption key in a password manager or other offline secure store. Without it, backups cannot be recovered.
@@ -12,6 +12,10 @@
 - PostgreSQL tables are consistent with one another. Storage is a separate service, so there is no cross-service transaction. The inventory is checked before and after transfer; if it changes, the run fails and leaves prior recovery points untouched.
 - Restore reconstructs a standard MY LIB `.json.gz` package locally, verifying each file; it does not call production restore. Supabase Auth identities/password hashes and excluded secrets are not part of this logical application backup. Recovery to a brand-new Supabase project needs corresponding Auth users, the repository migrations and separately secured integration credentials. Test actual restore in isolation before relying on it.
 - Scheduled GitHub runs may be delayed by the platform. Configure failure notifications and check daily recovery history; a skipped/failing day is not a recovery point.
+
+## Windows laptop alternative
+
+If the user has personal OneDrive installed on Windows, use [the portable Windows backup and recovery kit](README-Windows.md). This avoids Microsoft Entra OAuth; the Windows task runs at 11 AM and retries during the day or upon logon. The cloud-hosted workflow remains disabled.
 
 ## One-time installation — private runner only
 
