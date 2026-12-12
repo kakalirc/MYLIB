@@ -60,6 +60,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - name: Create disposable Supabase-compatible fixture
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f knowledge-arena/tests/schema-fixture.sql
+      - name: Test idle Knowledge Arena worker dispatch without network access
+        run: |
+          createdb --maintenance-db="$DATABASE_URL" ka_worker_ci
+          WORKER_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/ka_worker_ci
+          psql "$WORKER_DATABASE_URL" -v ON_ERROR_STOP=1 -f knowledge-arena/tests/schema-fixture.sql
+          psql "$WORKER_DATABASE_URL" -v ON_ERROR_STOP=1 -f knowledge-arena/tests/worker-idle-smoke.sql
       - name: Test guest lead migration in a separate disposable database
         run: |
           createdb --maintenance-db="$DATABASE_URL" guest_ci
