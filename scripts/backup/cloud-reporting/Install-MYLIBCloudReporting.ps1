@@ -29,7 +29,7 @@ $powerShell=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershel
 $action=New-ScheduledTaskAction -Execute $powerShell -Argument ('-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "'+(Join-Path $reporter 'Run-MYLIBCloudReporting.ps1')+'"') -WorkingDirectory $reporter
 $triggers=@()
 # Every half hour during the verification window. User logon also reports.
-for($i=21;$i -le 47;$i++){ $triggers+=New-ScheduledTaskTrigger -Daily -At ([DateTime]::Today.AddMinutes($i*30)) }
+for($i=20;$i -le 47;$i++){ $triggers+=New-ScheduledTaskTrigger -Daily -At ([DateTime]::Today.AddMinutes($i*30+10)) }
 $triggers+=New-ScheduledTaskTrigger -AtLogOn -User $UserIdentity.Name
 $principal=New-ScheduledTaskPrincipal -UserId $UserIdentity.Name -LogonType Interactive -RunLevel Limited
 $settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 20) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
