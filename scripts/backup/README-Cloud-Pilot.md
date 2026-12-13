@@ -1,4 +1,4 @@
-# MY LIB independent OneDrive cloud verification pilot
+# MY LIB independent OneDrive cloud verification pilot v2
 
 This is an additive **read-only test** for the installed Windows V5 backup system.
 It does not replace your backup scripts, change the scheduled task, run a
@@ -11,7 +11,8 @@ Supabase backup or restore, or delete anything.
    Official instructions: https://rclone.org/install/#winget
    Reopen PowerShell when the installation completes. Run `rclone version`.
    Stop if the security software warns; never disable or bypass it.
-2. Extract this pilot ZIP into a new local folder, e.g. C:\MYLIBCLOUD6.
+2. If you attempted the first pilot, stop it and revoke rclone in your Microsoft connected apps before using v2. V2 uses a fresh private configuration and never uses the previous token.
+   Extract this pilot ZIP into a new local folder, e.g. C:\MYLIBCLOUD7.
 3. Check that MYLIB Daily Backup is Ready, and wait for OneDrive synchronization.
 4. From the extracted, reviewed kit, run `./Test-MYLIBCloudVerification.ps1`.
    If permitted, use RemoteSigned for this PowerShell process and unblock only
@@ -20,10 +21,10 @@ Supabase backup or restore, or delete anything.
 5. Rclone asks for a NEW separate configuration password; use a strong password
    of at least 16 characters (not the MY LIB recovery key). Re-enter it securely
    when asked. It protects the local OAuth config, not the backup data.
-6. When prompted, type READONLY. On the Microsoft browser sign-in page choose
+6. When prompted, type READONLY. Choose Yes for browser sign-in and token refresh if prompted. Choose OneDrive Personal or Business and then the entry named OneDrive (personal); do not choose Personal Vault, archive, or other drive IDs. Confirm the drive and complete the second READONLY confirmation only if the consent screen actually requested read-only access. On the Microsoft browser sign-in page choose
    the **same personal OneDrive account** as the installed backup client.
    Rclone requests Files.Read and offline_access (refreshable read-only access).
-   The provider permission may cover other personal files; MY LIB limits its
+   The legacy disable_site_permission option is explicitly false because true overrides custom scopes with read/write permissions. The provider permission may cover other personal files; MY LIB limits its
    commands to the encrypted backup folder. Cancel if Microsoft requests
    write/edit/delete or broad organizational access. Never share tokens,
    passwords, the encryption key, or screenshots containing them.
@@ -32,7 +33,7 @@ Supabase backup or restore, or delete anything.
 
 The original recovery key is read from the existing Windows DPAPI-protected
 copy without printing it. Rclone's separate OAuth configuration is encrypted
-and kept under `%LOCALAPPDATA%\MYLIB-Backup\cloud-verifier`, not OneDrive,
+and kept under `%LOCALAPPDATA%\MYLIB-Backup\cloud-verifier-v2`, not OneDrive,
 Personal Vault, GitHub or the recovery kit. Its password is protected by
 Windows DPAPI. A replacement laptop reauthorizes rclone; the original
 MY LIB recovery process continues to work without rclone.
