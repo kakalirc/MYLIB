@@ -40,13 +40,13 @@ class Element {
 }
 function locate(node,predicate){if(predicate(node))return node;for(const x of node.children){const found=locate(x,predicate);if(found)return found;}}
 const settle=()=>new Promise(r=>setImmediate(r));
-async function fixture({allowed=true,apiError=false}={}){
+async function fixture({allowed=true,apiError=false,confirmManual=false}={}){
   const root=new Element('div'),calls=[],clipboard=[];
   const ctx={
     document:{body:new Element('body'),createElement:t=>new Element(t),createTextNode:t=>{let e=new Element('#text');e.textContent=t;return e;},getElementById:id=>id==='mylibBackupMonitor'?root:null},
     Node:Element,MutationObserver:class{observe(){}},isCurrentUserSuperuserAdmin:()=>allowed,
-    sb:{rpc:async(name,args)=>{calls.push({name,args});return apiError?{error:{message:'failed'}}:{data:{server_now:'2026-12-13T04:00:00Z',monitor_since:'2026-12-13T00:00:00Z',reported_point_count:0,points:[],attempts:[]}};}},
-    navigator:{clipboard:{writeText:async x=>{clipboard.push(x);}}},URL,Intl,Date,window:{confirm:()=>{throw Error('Guide must not request confirmation or run restore');}}
+    sb:{rpc:async(name,args)=>{calls.push({name,args});if(name==='mylib_backup_monitor_confirm_cloud')return {data:true};return apiError?{error:{message:'failed'}}:{data:{server_now:'2026-12-13T04:00:00Z',monitor_since:'2026-12-13T00:00:00Z',reported_point_count:0,points:[],attempts:[]}};}},
+    navigator:{clipboard:{writeText:async x=>{clipboard.push(x);}}},URL,Intl,Date,window:{confirm:()=>{if(confirmManual)return true;throw Error('Guide must not request confirmation or run restore');}}
   };
   runInNewContext(script,ctx);await settle();return {root,calls,clipboard};
 }
@@ -87,3 +87,31 @@ assert.equal(laptopReport(cloudModel).tone,'good');
 cloudModel.server_now='2026-12-13T10:10:00Z';
 assert.equal(laptopReport(cloudModel).tone,'warn');
 console.log('Cloud dashboard evidence, failure, and heartbeat freshness tests passed.');
+
+
+// Manual fallback is initially collapsed and offers a valid copyable workflow.
+const manual=await fixture({confirmManual:true});
+const advanced=locate(manual.root,e=>e.tag==='details');
+assert(advanced);
+assert(!('open' in advanced.attrs));
+assert.match(advanced.textContent,/no daily action required/);
+assert.match(advanced.textContent,/Download the entire MYLIB-Encrypted-Backups-Verified folder/);
+assert.match(advanced.textContent,/outside all OneDrive folders/);
+assert.match(advanced.textContent,/type CLOUDDOWNLOAD/);
+assert.match(advanced.textContent,/original 64-character MY LIB recovery key only at the secure PowerShell prompt/);
+assert.match(advanced.textContent,/Never paste your recovery key/);
+const verifyCopy=locate(advanced,e=>e.tag==='button'&&e.ownText==='Copy verification commands');
+await verifyCopy.handlers.click();
+assert.match(manual.clipboard[0],/Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned/);
+assert(manual.clipboard[0].includes('.\\Verify-MYLIBCloudBackup.ps1 -CloudFolder "C:\\MYLIBCLOUDVERIFIED" -OneDriveRoot $oneDriveRoot'));
+assert.equal(manual.calls.length,1);
+const manualInput=locate(advanced,e=>e.tag==='textarea');
+const manualSubmit=locate(advanced,e=>e.tag==='button'&&e.ownText==='Record verification');
+manualInput.value='not JSON';await manualSubmit.handlers.click();
+assert.equal(manual.calls.length,1);
+manualInput.value=JSON.stringify({cloudBackup:'verified',day:'2026-12-13',tables:1,rows:2,files:2,storageBytes:123});
+await manualSubmit.handlers.click();await settle();
+assert.equal(manual.calls[1].name,'mylib_backup_monitor_confirm_cloud');
+assert.equal(manual.calls[1].args.p_storage_bytes,123);
+assert.equal(manual.calls[2].name,'mylib_backup_monitor_view');
+console.log('Collapsed optional manual fallback, copyable verification instructions and unchanged confirmed receipt submission passed.');
