@@ -3,12 +3,47 @@ import {mkdtemp,mkdir,writeFile,readFile,rm,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
+import {spawn,execFileSync} from 'node:child_process';
+import {once} from 'node:events';
 import {runBackup} from './engine.mjs';
 import {MemoryStore,fixtureSource} from './fixtures.mjs';
 import {checkRcloneFiles,verifyCloudReadback,retentionPreview,minimalRcloneEnvironment} from './cloud-readback.mjs';
 const exe=process.env.RCLONE_TEST_EXE||'/usr/bin/rclone';
 const dir=await mkdtemp(join(tmpdir(),'mylib-test-readback-'));
 try{
+ // Exercise rclone's actual OAuth redirect locally; never follow it to
+ // Microsoft or authorize a real account. This catches the legacy
+ // disable_site_permission=true override, not just a config text mismatch.
+ const authConfig=join(dir,'oauth-fixture.conf');
+ const scopeArgs=['--onedrive-access-scopes','Files.Read offline_access','--onedrive-disable-site-permission=false'];
+ const privateEnv={...minimalRcloneEnvironment(undefined),BROWSER:'true'};
+ const initial=JSON.parse(execFileSync(exe,['config','create','mylibverify','onedrive','access_scopes','Files.Read offline_access','disable_site_permission','false','--non-interactive','--config',authConfig,'--ask-password=false'],{env:privateEnv,encoding:'utf8',stdio:['ignore','pipe','pipe']}));
+ assert.equal(initial.Option.Name,'config_is_local');
+ assert.ok(initial.State);
+ const auth=spawn(exe,['config','reconnect','mylibverify:','--config',authConfig,'--ask-password=false',...scopeArgs],{env:privateEnv,stdio:['pipe','pipe','pipe']});
+ const authClosed=once(auth,'close');
+ let authTimer;
+ try {
+   const url=await new Promise((resolve,reject)=>{
+     authTimer=setTimeout(()=>reject(Error('Local OAuth redirect test timed out')),15000);
+     let output='';
+     const observe=data=>{
+       output+=data.toString();
+       const match=output.match(/http:\/\/127\.0\.0\.1:\d+\/auth\?state=[A-Za-z0-9_%-]+/);
+       if(match)resolve(match[0]);
+       if(output.length>100000)reject(Error('Unexpected OAuth output'));
+     };
+     auth.stdout.on('data',observe);auth.stderr.on('data',observe);
+     auth.once('error',reject);auth.once('close',()=>reject(Error('OAuth test exited before redirect')));
+     auth.stdin.end('y\n');
+   });
+   const response=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(5000)});
+   assert.ok([301,302,303,307,308].includes(response.status));
+   const next=new URL(response.headers.get('location'));
+   assert.equal(next.hostname,'login.microsoftonline.com');
+   assert.deepEqual(next.searchParams.get('scope').split(' ').sort(),['Files.Read','offline_access'].sort());
+ }finally{clearTimeout(authTimer);auth.kill();await authClosed;}
+ console.log('Actual local OAuth redirect requested Files.Read and offline_access only; no Microsoft sign-in.');
  const remote=join(dir,'remote'),config=join(dir,'empty.conf');
  await mkdir(remote);await writeFile(config,'');
  const store=new MemoryStore(),key=randomBytes(32),source=fixtureSource();
