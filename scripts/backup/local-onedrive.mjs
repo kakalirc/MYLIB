@@ -1,14 +1,9 @@
 // Local encrypted files copied into an existing OneDrive sync root.
 // The sync client (not this program) uploads them to Microsoft's cloud.
-import {mkdir,realpath,lstat,readdir,readFile,writeFile,copyFile,open,rm,mkdtemp} from 'node:fs/promises';
+import {mkdir,realpath,lstat,readdir,readFile,copyFile,open,rm} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import {join,resolve,dirname,basename} from 'node:path';
-import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
-import {fileURLToPath} from 'node:url';
-const exec=promisify(execFile);
 const SAFE=/^(?:snap-\d{4}-\d{2}-\d{2}|(?:blob|db)-[a-f0-9]{64})\.enc$/;
 const FOLDERS=new Set(['MYLIB-Encrypted-Backups','MYLIB-Backup-Integration-Test']);
 const same=(a,b)=>process.platform==='win32'?a.toLowerCase()===b.toLowerCase():a===b;
@@ -62,16 +57,7 @@ export class LocalOneDriveStore {
     }finally{await rm(tmp,{force:true}).catch(()=>{})}
   }
   async remove(name){await rm((await this.regular(name)).path)}
-  async confirmSynced(names) {
-    if(process.platform!=='win32'||!Array.isArray(names)||!names.length||names.some(n=>!SAFE.test(n)))return false;
-    const dir=await mkdtemp(join(tmpdir(),'mylib-sync-check-'));
-    try {
-      const file=join(dir,'names.json');
-      await writeFile(file,JSON.stringify(names),{mode:0o600});
-      const script=fileURLToPath(new URL('./Check-OneDriveSync.ps1',import.meta.url));
-      const {stdout}=await exec('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',script,'-Root',this.folder,'-FileList',file],{timeout:120000,windowsHide:true,maxBuffer:65536});
-      return stdout.trim()==='SYNC_CONFIRMED';
-    }catch{return false}
-    finally{await rm(dir,{recursive:true,force:true}).catch(()=>{})}
-  }
+  // The Windows runtime compilation checker was retired. Local existence
+  // alone never establishes that bytes are recoverable from OneDrive cloud.
+  async confirmSynced() { return false; }
 }

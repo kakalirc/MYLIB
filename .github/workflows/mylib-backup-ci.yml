@@ -100,17 +100,11 @@ jobs:
             $null = [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors)
             if ($errors.Count) { throw ($_.Name + ': ' + ($errors | Out-String)) }
           }
-      - name: Compile read-only Windows Cloud Files status checker
+      - name: Confirm no runtime compilation or quarantine-prone checker is used
         shell: powershell
         run: |
-          $script = Get-Content scripts/backup/Check-OneDriveSync.ps1 -Raw
-          $csharp = [regex]::Match($script, "(?s)Add-Type -TypeDefinition @'\r?\n(.*?)\r?\n'@").Groups[1].Value
-          if (-not $csharp) { throw 'Missing sync status checker source' }
-          Add-Type -TypeDefinition $csharp
-          $file = New-TemporaryFile
-          try {
-            if ([MyLibCloudFile]::InSync($file.FullName)) { throw 'Ordinary local file must not count as cloud synced' }
-          } finally { Remove-Item -LiteralPath $file.FullName -Force }
+          if (Test-Path scripts/backup/Check-OneDriveSync.ps1) { throw 'Retired native sync checker must be removed' }
+          if (Select-String -Path scripts/backup/*.ps1 -Pattern 'Add-Type|Check-OneDriveSync' -Quiet) { throw 'Unexpected runtime compilation or retired checker reference' }
       - name: Verify Windows local file recovery and retention tests
         run: node scripts/backup/check-local.mjs
 

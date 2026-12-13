@@ -7,6 +7,7 @@ import {gunzipSync} from 'node:zlib';
 import {LocalOneDriveStore} from './local-onedrive.mjs';
 import {runBackup,pruneRecoveryPoints,recoveryHistory,restorePackage,latestRecoverySyncStatus} from './engine.mjs';
 import {fixtureSource} from './fixtures.mjs';
+import {verifyCloudTestCopy} from './verify-cloud-test.mjs';
 const root=await mkdtemp(join(tmpdir(),'mylib-local-sync-'));
 try{
  const first=join(root,'first-laptop'),second=join(root,'new-laptop');
@@ -46,5 +47,22 @@ try{
  await rm(badCopy);
  await pruneRecoveryPoints({store:replacement,key,confirmSynced:async()=>true});
  assert.equal((await readFile(unknown)).toString(),'keep');
+ // An independently obtained synthetic cloud copy must be exact and recoverable.
+ const test=await LocalOneDriveStore.create(first,'MYLIB-Backup-Integration-Test');
+ await runBackup({source:fixtureSource(),store:test,key,now:at(33),allowRetention:false});
+ assert.equal(await test.confirmSynced([...(await test.list()).keys()]),false);
+ const download=join(root,'separate-cloud-test-download');
+ await cp(test.folder,download,{recursive:true});
+ const receipt=await verifyCloudTestCopy({sourceStore:test,downloadDir:download,key});
+ assert.equal(receipt.cloudTest,'verified');assert.equal(receipt.encryptedFiles,4);
+ await assert.rejects(()=>verifyCloudTestCopy({sourceStore:test,downloadDir:test.folder,key}),/separate download/);
+ await assert.rejects(()=>verifyCloudTestCopy({sourceStore:test,downloadDir:download,key:randomBytes(32)}));
+ const testBlob=[...(await test.list()).keys()].find(n=>n.startsWith('blob-'));
+ const saved=await readFile(join(download,testBlob));
+ const corrupted=Buffer.from(saved);corrupted[0]^=1;await writeFile(join(download,testBlob),corrupted);
+ await assert.rejects(()=>verifyCloudTestCopy({sourceStore:test,downloadDir:download,key}),/differs/);
+ await rm(join(download,testBlob));
+ await assert.rejects(()=>verifyCloudTestCopy({sourceStore:test,downloadDir:download,key}));
+ console.log('Separate cloud copy verification, wrong key, tampered/missing file and source-folder rejection passed.');
  console.log('Laptop portability, independent key recovery, idempotency, sync-gated retention, conflict safety and path restrictions passed.');
 }finally{await rm(root,{recursive:true,force:true})}
