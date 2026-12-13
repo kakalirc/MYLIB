@@ -5,10 +5,10 @@ import {constants} from 'node:fs';
 import {join,resolve,dirname,basename} from 'node:path';
 import {randomUUID} from 'node:crypto';
 const SAFE=/^(?:snap-\d{4}-\d{2}-\d{2}|(?:blob|db)-[a-f0-9]{64})\.enc$/;
-const FOLDERS=new Set(['MYLIB-Encrypted-Backups','MYLIB-Backup-Integration-Test']);
+const FOLDERS=new Set(['MYLIB-Encrypted-Backups-Verified','MYLIB-Backup-Integration-Test']);
 const same=(a,b)=>process.platform==='win32'?a.toLowerCase()===b.toLowerCase():a===b;
 export class LocalOneDriveStore {
-  static async create(root,folder='MYLIB-Encrypted-Backups') {
+  static async create(root,folder='MYLIB-Encrypted-Backups-Verified') {
     if(!root||!FOLDERS.has(folder))throw new Error('Invalid local OneDrive destination');
     const base=await realpath(resolve(root));
     if(!(await lstat(base)).isDirectory())throw new Error('OneDrive root is not a directory');

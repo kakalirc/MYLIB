@@ -7,7 +7,7 @@ https://github.com/kakalirc/MYLIB-backup-private
 
 Use the files in `scripts/backup/`. The installation copies only trusted scripts and these instructions into `OneDrive/MYLIB-Recovery-Kit` and copies the runner to `%LOCALAPPDATA%\MYLIB-Backup`. The kit contains a key **identifier** (fingerprint), never the encryption key or credentials. Keep an offline copy of the trusted kit as well. Before executing a synced kit on a replacement laptop, compare it with the reviewed repository or your trusted offline copy.
 
-The encrypted recovery points are in `OneDrive/MYLIB-Encrypted-Backups`. In OneDrive, mark the encrypted backup folder "Always keep on this device" on the designated laptop and let it fully synchronise before using it. No Microsoft Entra registration is required; the existing OneDrive sync client is used.
+The encrypted recovery points are in `OneDrive/MYLIB-Encrypted-Backups-Verified`. In OneDrive, mark the encrypted backup folder "Always keep on this device" on the designated laptop and let it fully synchronise before using it. No Microsoft Entra registration is required; the existing OneDrive sync client is used.
 
 ## The recovery key — important
 
@@ -18,6 +18,14 @@ The first setup creates a random 256-bit key (64 hexadecimal characters) on your
 The script requires you to re-enter the number FROM YOUR SEPARATE COPY and verifies it. Windows also stores a DPAPI-encrypted copy bound to your Windows account/computer in `%LOCALAPPDATA%\MYLIB-Backup\backup-key.dpapi` for unattended runs. That DPAPI file **cannot be used on a different laptop**. Never email, chat, commit, upload or otherwise share the unencrypted key. If all key copies are lost, AES-256 encrypted backups are unrecoverable.
 
 The separate Supabase backup account password is also protected by Windows DPAPI, not written to OneDrive or GitHub. The password is not needed to decrypt or reconstruct an already existing backup.
+
+## Upgrade from the original backup installation
+
+The original `MYLIB-Encrypted-Backups` folder is retained without changes because it may omit files that were hidden by a restrictive Storage policy. The new `MYLIB-Encrypted-Backups-Verified` folder starts a fresh full recovery history. The original recovery key, credentials, and task schedule continue unchanged.
+
+After the server-side migration is deployed, extract the reviewed update into a **new** local folder. When the existing task is not running, run `./Install-MYLIBBackupUpdate.ps1`. It validates the already saved backup identity and compares the entire visible inventory with privileged authoritative bucket counts before updating the installed scripts and non-secret recovery kit. If installation reports an error, stop and investigate rather than re-running setup or changing credentials. No retention is enabled. Start the existing task manually; the first full backup must include all available Storage objects.
+
+After the new backup completes and syncs, download the entire **MYLIB-Encrypted-Backups-Verified** folder from OneDrive web to a separate local directory, extract it, and run `./Verify-MYLIBCloudBackup.ps1 -CloudFolder "C:\MYLIBCLOUDVERIFIED"` (adjust to the folder directly holding the encrypted files). It uses the independent recovery key, matches the latest encrypted manifest to the local one, verifies every required encrypted dependency and database count, and does not write plaintext to disk. This is an independent cloud recovery validation, not an automatic proof for later backups or permission to prune.
 
 ## First-time setup
 

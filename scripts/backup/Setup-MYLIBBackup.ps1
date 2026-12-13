@@ -17,7 +17,7 @@ $OneDriveRoot = (Resolve-Path -LiteralPath $OneDriveRoot).Path
 $approved = $false
 foreach ($r in $knownRoots) { if ((Resolve-Path -LiteralPath $r).Path -eq $OneDriveRoot) { $approved = $true } }
 if (-not $approved) { throw 'Select the root of the installed personal OneDrive account, not an arbitrary folder' }
-Write-Host ('OneDrive destination: ' + (Join-Path $OneDriveRoot 'MYLIB-Encrypted-Backups'))
+Write-Host ('OneDrive destination: ' + (Join-Path $OneDriveRoot 'MYLIB-Encrypted-Backups-Verified'))
 $answer = Read-Host 'Confirm this is your own intended Personal OneDrive account (type YES)'
 if ($answer -cne 'YES') { throw 'Destination was not confirmed' }
 $node = (Get-Command node.exe -ErrorAction SilentlyContinue).Source
@@ -29,7 +29,7 @@ $cfgFile = Join-Path $install 'config.json'
 $keyPath = Join-Path $install 'backup-key.dpapi'
 $kit = Join-Path $OneDriveRoot 'MYLIB-Recovery-Kit'
 $kid = Join-Path $kit 'Recovery-Key-ID.txt'
-$backupFolder = Join-Path $OneDriveRoot 'MYLIB-Encrypted-Backups'
+$backupFolder = Join-Path $OneDriveRoot 'MYLIB-Encrypted-Backups-Verified'
 $hadConfig = Test-Path -LiteralPath $cfgFile
 if ($hadConfig) {
     $old = Get-Content -LiteralPath $cfgFile -Raw | ConvertFrom-Json
@@ -56,10 +56,12 @@ function Get-KeyID([string]$key) {
     finally { $h.Dispose() }
 }
 $persisted = Test-Path -LiteralPath $keyPath
+$legacyFolder = Join-Path $OneDriveRoot 'MYLIB-Encrypted-Backups'
+$legacyHistory = (Test-Path -LiteralPath $legacyFolder -PathType Container) -and @(Get-ChildItem -LiteralPath $legacyFolder -Force -Filter '*.enc').Count -gt 0
 $remoteHistory = (Test-Path -LiteralPath $backupFolder -PathType Container) -and @(Get-ChildItem -LiteralPath $backupFolder -Force -Filter '*.enc').Count -gt 0
 if ($persisted) {
     $key = Confirm-Key (Read-PlainSecure ((Get-Content -LiteralPath $keyPath -Raw).Trim() | ConvertTo-SecureString))
-} elseif ($remoteHistory -or (Test-Path -LiteralPath $kid)) {
+} elseif ($legacyHistory -or $remoteHistory -or (Test-Path -LiteralPath $kid)) {
     # Replacement laptop: NEVER generate new keys when encrypted backup history exists.
     $key = Confirm-Key (Read-PlainSecure (Read-Host 'Enter the original recovery key from your password manager/offline copy' -AsSecureString))
 } else {
@@ -79,7 +81,7 @@ if ($verification -cne $key) { throw 'Recovery copy failed verification; no sour
 Remove-Variable verification -ErrorAction SilentlyContinue
 $confirm = Read-Host 'Have you saved the key in two secure locations independent of this laptop? Type SAVED'
 if ($confirm -cne 'SAVED') { throw 'Save the recovery key first; setup stopped safely' }
-$files = @('engine.mjs','supabase-source.mjs','fixtures.mjs','local-onedrive.mjs','local-cli.mjs','verify-cloud-test.mjs','Run-MYLIBBackup.ps1','Recover-MYLIBBackup.ps1','Setup-MYLIBBackup.ps1','README-Windows.md')
+$files = @('engine.mjs','supabase-source.mjs','fixtures.mjs','local-onedrive.mjs','local-cli.mjs','verify-cloud-test.mjs','Run-MYLIBBackup.ps1','Recover-MYLIBBackup.ps1','Setup-MYLIBBackup.ps1','README-Windows.md','Install-MYLIBBackupUpdate.ps1','Verify-MYLIBCloudBackup.ps1')
 foreach ($f in $files) {
     $src = Join-Path $PSScriptRoot $f
     if (-not (Test-Path -LiteralPath $src -PathType Leaf)) { throw ('Reviewed setup file is missing: ' + $f) }

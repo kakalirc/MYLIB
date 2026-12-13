@@ -41,6 +41,9 @@ assert.equal((await rpc('superadmin_restore_start',{p_manifest:start.manifest}))
 const name='backup-fixture',bytes=Buffer.from('synthetic backup object bytes');
 ok(await req('/storage/v1/bucket',{method:'POST',body:{id:name,name,public:false}}));
 ok(await req('/storage/v1/object/'+name+'/synthetic.bin',{method:'POST',body:bytes,token:teacher.token}));
+const totals=ok(await rpc('mylib_backup_storage_totals'));
+assert.deepEqual(totals.find(x=>x.bucket===name),{bucket:name,object_count:1,object_bytes:bytes.length,unknown_sizes:0});
+assert.equal((await rpc('mylib_backup_storage_totals',{},teacher.token)).status,403);
 const bucketList=ok(await req('/storage/v1/bucket',{token:backup.token}));
 assert.ok(bucketList.some(b=>b.name===name));
 const list=ok(await req('/storage/v1/object/list/'+name,{token:backup.token,method:'POST',body:{prefix:'',limit:100}}));
@@ -53,6 +56,7 @@ assert.deepEqual(ok(await req('/storage/v1/object/authenticated/'+name+'/synthet
 const a=ok(await rpc('superadmin_backup_start',{},admin.token));assert.equal(ok(await rpc('superadmin_backup_finish',{p_job_id:a.job_id},admin.token)),true);
 psql(`update backup_private.automation_principals set enabled=false where user_id='${backup.id}';`);
 assert.equal((await rpc('superadmin_backup_start')).status,403);
+assert.equal((await rpc('mylib_backup_storage_totals')).status,403);
 // A permissive existing Storage read policy must not allow the revoked
 // identity to continue reading. This is an additional rollout requirement.
 assert.ok((await req('/storage/v1/object/authenticated/'+name+'/synthetic.bin',{token:backup.token,binary:true})).status>=400);

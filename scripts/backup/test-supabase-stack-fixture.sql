@@ -21,3 +21,7 @@ create policy fixture_broad_storage_upload on storage.objects for insert to auth
 create policy fixture_broad_storage_update on storage.objects for update to authenticated using (bucket_id='backup-fixture') with check (bucket_id='backup-fixture');
 create policy fixture_broad_storage_delete on storage.objects for delete to authenticated using (bucket_id='backup-fixture');
 create policy fixture_broad_storage_select on storage.objects for select to authenticated using (bucket_id='backup-fixture');
+
+create policy qb_teacher_switch on storage.objects as restrictive for all to authenticated
+using (bucket_id <> 'backup-fixture' or public.my_role() in ('Admin','Teacher','Student','Parent'))
+with check (bucket_id <> 'backup-fixture' or public.my_role() in ('Admin','Teacher'));

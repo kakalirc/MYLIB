@@ -31,10 +31,10 @@ insert into public.profiles values
  ('00000000-0000-4000-8000-000000000001','Admin',true),
  ('00000000-0000-4000-8000-000000000002','Teacher',false);
 insert into public.fixture_rows values(1,'test','never-export','{"password":"redact","safe":"keep"}'),(2,'test2','never-export','{}');
-create table storage.buckets(id text primary key);
-create table storage.objects(id integer primary key,bucket_id text);
-insert into storage.buckets values('fixture');
-insert into storage.objects values(1,'fixture');
+create table storage.buckets(id text primary key, name text not null);
+create table storage.objects(id integer primary key,bucket_id text,name text not null default 'fixture.bin',metadata jsonb not null default '{"size":12}');
+insert into storage.buckets values('fixture','fixture');
+insert into storage.objects(id,bucket_id) values(1,'fixture');
 alter table storage.buckets enable row level security;
 alter table storage.objects enable row level security;
 grant select,insert,update,delete on storage.buckets,storage.objects to authenticated;
@@ -58,3 +58,8 @@ end;
 $$;
 revoke all on function public.fixture_mutation(integer) from public;
 grant execute on function public.fixture_mutation(integer) to authenticated;
+
+create policy fixture_read on storage.objects for select to authenticated using (true);
+create policy qb_teacher_switch on storage.objects as restrictive for all to authenticated
+using (bucket_id <> 'fixture' or public.my_role() in ('Admin','Teacher','Student','Parent'))
+with check (bucket_id <> 'fixture' or public.my_role() in ('Admin','Teacher'));

@@ -8,7 +8,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if (-not $OneDriveRoot) { $OneDriveRoot = if ($env:OneDriveConsumer) { $env:OneDriveConsumer } else { $env:OneDrive } }
-if (-not $OneDriveRoot -or -not (Test-Path -LiteralPath (Join-Path $OneDriveRoot 'MYLIB-Encrypted-Backups') -PathType Container)) {
+if (-not $OneDriveRoot -or -not (Test-Path -LiteralPath (Join-Path $OneDriveRoot 'MYLIB-Encrypted-Backups-Verified') -PathType Container)) {
     throw 'Cannot find the original OneDrive backup folder. Sign in to OneDrive and sync the backup folder first.'
 }
 $node = (Get-Command node.exe -ErrorAction Stop).Source

@@ -6,7 +6,7 @@ import {runBackup,restorePackage,recoveryHistory,keyFromEnvironment,latestRecove
 import {SupabaseSource} from './supabase-source.mjs';
 import {LocalOneDriveStore} from './local-onedrive.mjs';
 import {fixtureSource} from './fixtures.mjs';
-import {verifyCloudTestCopy} from './verify-cloud-test.mjs';
+import {verifyCloudTestCopy,verifyCloudProductionCopy} from './verify-cloud-test.mjs';
 const e=process.env;
 function istDate(d=new Date()){return new Date(d.valueOf()+330*60000).toISOString().slice(0,10)}
 const output=v=>console.log(JSON.stringify(v));
@@ -22,12 +22,12 @@ async function privateOutput(root,path) {
 }
 async function main(){
   const command=process.argv[2];
-  if(!['integration','verify-cloud-test','backup','status','restore','validate-source'].includes(command))throw new Error('Unknown local backup command');
+  if(!['integration','verify-cloud-test','verify-cloud-production','backup','status','restore','validate-source'].includes(command))throw new Error('Unknown local backup command');
   if(process.platform!=='win32')throw new Error('Use the Windows OneDrive sync client for this runner');
   const root=e.MYLIB_LOCAL_ONEDRIVE_ROOT;
   const key=keyFromEnvironment(e.MYLIB_BACKUP_KEY);
   if(!root)throw new Error('OneDrive sync root is not configured');
-  const store=await LocalOneDriveStore.create(root,['integration','verify-cloud-test'].includes(command)?'MYLIB-Backup-Integration-Test':'MYLIB-Encrypted-Backups');
+  const store=await LocalOneDriveStore.create(root,['integration','verify-cloud-test'].includes(command)?'MYLIB-Backup-Integration-Test':'MYLIB-Encrypted-Backups-Verified');
   if(command==='integration'){
     const result=await runBackup({source:fixtureSource(),store,key});
     const dir=await mkdtemp(join(tmpdir(),'mylib-local-test-'));
@@ -40,7 +40,7 @@ async function main(){
     }finally{await rm(dir,{recursive:true,force:true})}
     return;
   }
-  if(command==='verify-cloud-test'){
+  if(command==='verify-cloud-test'||command==='verify-cloud-production'){
     const input=process.argv[3];
     if(!input||!isAbsolute(input))throw new Error('Specify the extracted OneDrive web download folder');
     const dest=await realpath(input);
@@ -50,7 +50,8 @@ async function main(){
       const r=relative(base,dest);
       if(!r||(!(r==='..'||r.startsWith('..'+sep))&&!isAbsolute(r)))throw new Error('Extract the downloaded test files outside all OneDrive folders');
     }
-    output(await verifyCloudTestCopy({sourceStore:store,downloadDir:dest,key}));return;
+    const check=command==='verify-cloud-test'?verifyCloudTestCopy:verifyCloudProductionCopy;
+    output(await check({sourceStore:store,downloadDir:dest,key}));return;
   }
   if(command==='status'){
     output({history:await recoveryHistory({store,key}),onedrive:await latestRecoverySyncStatus({store,key,confirmSynced:n=>store.confirmSynced(n)})});return;
@@ -60,7 +61,7 @@ async function main(){
     output(await restorePackage({store,key,day:process.argv[3],output:process.argv[4]}));return;
   }
   const source=()=>new SupabaseSource({url:'https://kqkojscbaycolaioyarh.supabase.co',anonKey:e.MYLIB_SUPABASE_ANON_KEY,email:e.MYLIB_BACKUP_SOURCE_EMAIL,password:e.MYLIB_BACKUP_SOURCE_PASSWORD});
-  if(command==='validate-source'){await source().assertIdentity();output({identity:'verified'});return;}
+  if(command==='validate-source'){const s=source();await s.assertIdentity();const inv=await s.inventory();output({identity:'verified',buckets:inv.buckets.length,files:inv.objects.length});return;}
   if(e.MYLIB_LOCAL_BACKUP_ENABLED!=='true')throw new Error('Production local backup is not enabled');
   const before=await recoveryHistory({store,key}),today=istDate(),yesterday=istDate(new Date(Date.now()-86400000));
   const latest=before[0]?.day;
@@ -69,7 +70,7 @@ async function main(){
   // wait until 11 AM IST. Additional daytime triggers are idempotent.
   const hour=new Date(Date.now()+330*60000).getUTCHours();
   if(latest===yesterday&&hour<11){output({day:today,state:'waiting for 11 AM IST'});return;}
-  let result={day:today,alreadyComplete:true};
+  let result={...(latest===today?before[0]:{}),day:today,alreadyComplete:true};
   if(latest!==today){
     const s=source(); await s.assertIdentity();
     result=await runBackup({source:s,store,key,allowRetention:false});

@@ -101,6 +101,23 @@ export class SupabaseSource {
         }
       }
     }
+    // An RLS-filtered list can appear valid while silently omitting files.
+    // Independently compare every bucket, including empty buckets, against
+    // authoritative server-side control totals. Never commit a partial point.
+    const totals=JSON.parse(await this.rpc('mylib_backup_storage_totals'));
+    if(!Array.isArray(totals)||totals.length!==buckets.length)throw new Error('Storage completeness check failed: bucket count mismatch');
+    const expected=new Map();
+    for(const t of totals) {
+      if(typeof t.bucket!=='string'||!t.bucket||expected.has(t.bucket)||!Number.isSafeInteger(t.object_count)||t.object_count<0||
+        !Number.isSafeInteger(t.object_bytes)||t.object_bytes<0||t.unknown_sizes!==0)throw new Error('Storage completeness check failed: invalid server totals');
+      expected.set(t.bucket,t);
+    }
+    for(const b of buckets) {
+      const t=expected.get(b.name);
+      const files=objects.filter(o=>o.bucket===b.name);
+      const bytes=files.reduce((sum,o)=>sum+o.size,0);
+      if(!t||files.length!==t.object_count||bytes!==t.object_bytes)throw new Error('Storage completeness check failed: object count or size mismatch');
+    }
     return {buckets,objects:objects.sort((a,b)=>JSON.stringify([a.bucket,a.path]).localeCompare(JSON.stringify([b.bucket,b.path])))};
   }
   async download(o) {
