@@ -129,7 +129,7 @@ try {
     $cfg.Enabled = $true; $cfg.RetentionEnabled = [bool]$EnableRetention
     $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
     $powerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $action = New-ScheduledTaskAction -Execute $powerShell -Argument ('-NoProfile -NonInteractive -WindowStyle Hidden -File "' + (Join-Path $install 'Run-MYLIBBackup.ps1') + '"') -WorkingDirectory $install
+    $action = New-ScheduledTaskAction -Execute $powerShell -Argument ('-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "' + (Join-Path $install 'Run-MYLIBBackup.ps1') + '"') -WorkingDirectory $install
     $triggers = @()
     foreach ($hour in @(11,14,17,20)) { $triggers += New-ScheduledTaskTrigger -Daily -At ((Get-Date).Date.AddHours($hour)) }
     $triggers += New-ScheduledTaskTrigger -AtLogOn -User $user
