@@ -135,8 +135,34 @@
       body.append(el('div',lastCloud?'Latest laptop SHA-256 receipt: '+lastCloud.backup_day+' · '+fmt(lastCloud.verified_at):lastManual?'Latest manual cloud receipt: '+lastManual.backup_day+' · '+fmt(lastManual.cloud_verified_at):'No independently verified cloud receipt reported yet.',{class:'hint'}));
       const line=el('div',null,{style:'margin:10px 0;'});line.append(badge(laptopReport(model)));body.append(line);
       body.append(el('div','V5: 11 AM IST daily; retries 2 PM, 5 PM, 8 PM and eligible login. Cloud verification: 11:45 AM, 2:45 PM, 5:45 PM, 8:45 PM, 10:15 PM and login when enabled on the laptop. Automatic recycling is disabled.',{class:'hint'}),cloudLink(model));
-      const form=el('div',null,{style:'border-top:1px solid var(--line);margin-top:14px;padding-top:12px;'});
-      form.append(el('h3','Record an offline cloud verification',{style:'font-size:1em;margin:0 0 6px;'}),el('div','Paste only the JSON result from Verify-MYLIBCloudBackup.ps1 after a genuine OneDrive web download. Do not paste your recovery key. This records a manual confirmation, not automatic synchronization proof.',{class:'hint'}));
+      const form=el('details',null,{style:'border:1px solid var(--line);border-radius:8px;margin-top:14px;padding:12px;'});
+      form.append(el('summary','Advanced / Manual Recovery Tools (no daily action required)',{style:'cursor:pointer;font-weight:600;color:var(--forest);'}));
+      form.append(el('p','No daily action is required here. The scheduled laptop backup, independent OneDrive verification and dashboard reporting run automatically when enabled and the laptop is available. Use this fallback only for an independent manual check or to record verification when automatic verification is unavailable.',{class:'hint',style:'margin:10px 0;line-height:1.5;'}));
+      form.append(el('h3','How to record a manual cloud verification',{style:'font-size:1em;margin:14px 0 6px;'}));
+      const steps=el('ol',null,{style:'padding-left:22px;line-height:1.6;margin:8px 0;'});
+      const step=(text)=>{const li=el('li',text,{style:'margin-bottom:8px;'});steps.append(li);return li;};
+      const download=step('After the latest backup has completed and synced, open OneDrive in your web browser. Download the entire MYLIB-Encrypted-Backups-Verified folder, not a copy from the locally synced folder.');
+      const linkWrap=el('div',null,{style:'margin-top:4px;'});linkWrap.append(cloudLink(model));download.append(linkWrap);
+      step('Extract the downloaded ZIP outside all OneDrive folders, for example to C:\\MYLIBCLOUDVERIFIED. Check that this folder directly contains the encrypted .enc files. Use the actual extracted folder path if it differs.');
+      const commands=step('Open a fresh Windows PowerShell window on the backup laptop. Use the reviewed scripts from OneDrive / MYLIB-Recovery-Kit (check against your trusted recovery kit). Node.js 22 or newer is required. Run the commands below, adjusting the OneDrive or extracted folder path if needed.');
+      const command=[
+        '$oneDriveRoot = if ($env:OneDriveConsumer) { $env:OneDriveConsumer } else { $env:OneDrive }',
+        'Set-Location -LiteralPath (Join-Path $oneDriveRoot "MYLIB-Recovery-Kit") -ErrorAction Stop',
+        'Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned',
+        'Get-ChildItem -Filter *.ps1 | Unblock-File',
+        '.\\Verify-MYLIBCloudBackup.ps1 -CloudFolder "C:\\MYLIBCLOUDVERIFIED" -OneDriveRoot $oneDriveRoot'
+      ].join('\n');
+      const pre=el('pre',command,{style:'white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;margin:8px 0;padding:10px;border:1px solid var(--line);border-radius:6px;font-size:0.88em;line-height:1.5;'});
+      const feedback=el('span','',{class:'hint',role:'status','aria-live':'polite',style:'margin-left:8px;'});
+      const copy=button('Copy verification commands',async()=>{
+        try{await navigator.clipboard.writeText(command);feedback.textContent='Copied to clipboard.';}
+        catch{feedback.textContent='Select and copy the commands manually.';}
+      });
+      commands.append(pre,copy,feedback);
+      step('When prompted, type CLOUDDOWNLOAD to confirm the independent web download. Enter your original 64-character MY LIB recovery key only at the secure PowerShell prompt, not on this page.');
+      step('Wait for a successful JSON result with "cloudBackup":"verified". The script checks the latest local recovery point against the downloaded encrypted files. If verification fails, do not record a receipt; check the download and retry.');
+      step('Copy only the successful JSON result (including the opening and closing braces) from PowerShell, paste it below, then select Record verification and confirm.');
+      form.append(steps,el('p','This records manual confirmation for the verified recovery date only. It is not an automatic SHA-256 receipt, a database restore, or permission to delete backups. Never paste your recovery key, passwords or file contents here.',{class:'hint',style:'margin:10px 0;line-height:1.5;'}));
       const input=el('textarea',null,{'aria-label':'Offline verification JSON',placeholder:'{"cloudBackup":"verified","day":"YYYY-MM-DD",…}',rows:'3',style:'display:block;width:100%;box-sizing:border-box;margin:8px 0;'});
       const msg=el('div',null,{class:'hint',role:'status','aria-live':'polite'});
       const submit=button('Record verification',async()=>{
@@ -184,7 +210,7 @@
       body.append(el('div','Reports are submitted by the authorized backup laptop. SHA-256 means the laptop read and matched all required encrypted files in OneDrive; it is not continuous provider-side monitoring or a restore test. No automatic deletion.',{class:'hint'}));
       body.append(el('h3','Verified recovery points',{style:'font-size:1em;margin:14px 0 4px;'}));
       if(receipts.length)body.append(table(['Recovery date (IST)','Verified (IST)','Source','Encrypted files','Encrypted bytes'],receipts.map(r=>[r.backup_day,fmt(r.verified_at),r.mode==='acceptance'?'Unattended test':'Scheduled verification',n(r.encrypted_file_count),bytes(r.encrypted_bytes)])));
-      else body.append(el('div','No laptop SHA-256 receipts received yet. Manual confirmation remains available on Overview.',{class:'hint'}));
+      else body.append(el('div','No laptop SHA-256 receipts received yet. Optional manual verification is under Advanced / Manual Recovery Tools on Overview.',{class:'hint'}));
       body.append(el('h3','Observed verification attempts',{style:'font-size:1em;margin:14px 0 4px;'}));
       const reason={sha256_match:'Complete SHA-256 match',same_day_receipt:'Reused today’s verified receipt',v5_running:'V5 backup still running',no_current_recovery_point:'No current recovery point',preflight:'Verifier preflight failed',backup_task_unavailable:'V5 task unavailable',configuration_or_authorization:'Configuration / authorization unconfirmed',local_or_cloud_integrity_unconfirmed:'Local or cloud integrity unconfirmed'};
       const labels={verified:{label:'Verified',tone:'good'},already_verified:{label:'Already verified',tone:'good'},waiting_for_backup:{label:'Waiting for backup',tone:'warn'},failed:{label:'Failed',tone:'bad'}};
