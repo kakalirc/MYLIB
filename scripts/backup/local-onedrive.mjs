@@ -69,7 +69,7 @@ export class LocalOneDriveStore {
       const file=join(dir,'names.json');
       await writeFile(file,JSON.stringify(names),{mode:0o600});
       const script=fileURLToPath(new URL('./Check-OneDriveSync.ps1',import.meta.url));
-      const {stdout}=await exec('powershell.exe',['-NoProfile','-NonInteractive','-File',script,'-Root',this.folder,'-FileList',file],{timeout:120000,windowsHide:true,maxBuffer:65536});
+      const {stdout}=await exec('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',script,'-Root',this.folder,'-FileList',file],{timeout:120000,windowsHide:true,maxBuffer:65536});
       return stdout.trim()==='SYNC_CONFIRMED';
     }catch{return false}
     finally{await rm(dir,{recursive:true,force:true}).catch(()=>{})}
