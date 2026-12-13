@@ -81,7 +81,7 @@ if ($verification -cne $key) { throw 'Recovery copy failed verification; no sour
 Remove-Variable verification -ErrorAction SilentlyContinue
 $confirm = Read-Host 'Have you saved the key in two secure locations independent of this laptop? Type SAVED'
 if ($confirm -cne 'SAVED') { throw 'Save the recovery key first; setup stopped safely' }
-$files = @('engine.mjs','supabase-source.mjs','fixtures.mjs','local-onedrive.mjs','local-cli.mjs','verify-cloud-test.mjs','Run-MYLIBBackup.ps1','Recover-MYLIBBackup.ps1','Setup-MYLIBBackup.ps1','README-Windows.md','Install-MYLIBBackupUpdate.ps1','Verify-MYLIBCloudBackup.ps1')
+$files = @('engine.mjs','supabase-source.mjs','backup-monitor.mjs','fixtures.mjs','local-onedrive.mjs','local-cli.mjs','verify-cloud-test.mjs','Run-MYLIBBackup.ps1','Recover-MYLIBBackup.ps1','Setup-MYLIBBackup.ps1','README-Windows.md','Install-MYLIBBackupUpdate.ps1','Verify-MYLIBCloudBackup.ps1')
 foreach ($f in $files) {
     $src = Join-Path $PSScriptRoot $f
     if (-not (Test-Path -LiteralPath $src -PathType Leaf)) { throw ('Reviewed setup file is missing: ' + $f) }

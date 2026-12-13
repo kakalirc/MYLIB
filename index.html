@@ -20135,6 +20135,10 @@ function renderSuperadmin() {
     </div>
     ${bulkAcademicYearConfirmModalHtml()}
     <div class="card" style="border-color:var(--forest)">
+      <h2 style="color:var(--forest)">Automated Backup Monitoring</h2>
+      <div id="mylibBackupMonitor"><div class="hint">Loading backup status…</div></div>
+    </div>
+    <div class="card" style="border-color:var(--forest)">
       <h2 style="color:var(--forest)">Full Database &amp; Storage Backup / Recovery</h2>
       ${!dangerZoneUnlocked ? dangerZoneLockHtml("export") : `
       <div class="hint">Creates one downloadable backup containing every public database table and the actual files in every Supabase Storage bucket (gzip-compressed in browsers that support it). Database writes pause briefly while a consistent snapshot is captured, so run this during a low-activity period. Sensitive credentials and Supabase Auth passwords are excluded. Keep the backup in a secure location.</div>
@@ -32367,5 +32371,6 @@ document.head.appendChild(adminV2Loader);
 <script src="question-bank-host.js?v=20261113-release2"></script>
 <script src="help-search.js?v=20261119-teacher3"></script>
 <script src="superadmin-backup.js?v=20261212-completeexcel1"></script>
+<script src="superadmin-backup-monitor.js?v=20261213-monitor-v1"></script>
 </body>
 </html>

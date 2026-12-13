@@ -19,6 +19,14 @@ The script requires you to re-enter the number FROM YOUR SEPARATE COPY and verif
 
 The separate Supabase backup account password is also protected by Windows DPAPI, not written to OneDrive or GitHub. The password is not needed to decrypt or reconstruct an already existing backup.
 
+## Monitoring upgrade (v5)
+
+If the v4 complete backup is already installed and verified, extract the v5 update into a new local folder and run `Install-MYLIBBackupUpdate.ps1` when the scheduled task is Ready. The update preserves the same encrypted OneDrive folder, config, original key, source credentials, schedule, and retention setting. It checks the latest existing encrypted manifest and reports its metadata to MY LIB; it does not download the database or Storage again. Open Superadmin → Automated Backup Monitoring to see the overview, recovery points, and attempt history. Paste the JSON result of the already completed offline check to record the manual OneDrive confirmation.
+
+The monitoring API accepts only numeric totals, recovery date, type, timestamp, and enumerated diagnostic categories. No backup file paths, student records, credentials or encryption key are sent. Status reporting is best-effort: failure to report does not invalidate a locally completed backup; a later same-day retry can register the existing recovery point without re-downloading. If the laptop is offline the app may show overdue or unreported, not a fabricated failure.
+
+Automatic cloud verification and automatic recycling are still disabled. A manual cloud receipt applies only to its matching recovery point, not other dates. The dashboard is not a live listing of OneDrive; private metadata is separate from the public-table backup.
+
 ## Upgrade from the original backup installation
 
 The original `MYLIB-Encrypted-Backups` folder is retained without changes because it may omit files that were hidden by a restrictive Storage policy. The new `MYLIB-Encrypted-Backups-Verified` folder starts a fresh full recovery history. The original recovery key, credentials, and task schedule continue unchanged.

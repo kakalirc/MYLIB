@@ -216,7 +216,8 @@ export async function latestRecoverySyncStatus({store,key,confirmSynced}) {
 }
 export async function recoveryHistory({store,key}) {
   const c=cryptography(key), points=await history(store,c,await store.list());
-  return points.map(({manifest:m})=>({day:m.day,kind:m.kind,tables:m.database.tables,rows:m.database.rows,files:m.storage.objects.length,
+  return points.map(({manifest:m})=>({day:m.day,created_at:m.created_at,kind:m.kind,tables:m.database.tables,rows:m.database.rows,files:m.storage.objects.length,
+    storageBytes:m.storage.objects.reduce((sum,o)=>sum+o.size,0),
     downloaded:m.stats?.downloaded??null,reused:m.stats?.reused??null,downloadedBytes:m.stats?.downloadedBytes??null}));
 }
 // Verify the complete recovery point without writing any plaintext to disk.
