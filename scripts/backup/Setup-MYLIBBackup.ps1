@@ -3,11 +3,12 @@
 param(
     [switch]$Enable,
     [switch]$EnableRetention,
-    [string]$OneDriveRoot
+    [string]$OneDriveRoot,
+    [string]$CloudTestFolder
 )
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'This installer requires Windows and the OneDrive desktop sync application' }
-if ($EnableRetention -and -not $Enable) { throw 'Use -Enable with -EnableRetention after isolated recovery and sync verification' }
+if ($EnableRetention) { throw 'Automatic retention is disabled until a reliable automatic cloud verification method is available. No backup files were removed.' }
 if (-not (Get-Process OneDrive -ErrorAction SilentlyContinue)) { throw 'Start OneDrive and sign in to your personal account first' }
 $knownRoots = @($env:OneDriveConsumer,$env:OneDrive) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } | Select-Object -Unique
 if (-not $OneDriveRoot) { $OneDriveRoot = if ($env:OneDriveConsumer) { $env:OneDriveConsumer } else { $env:OneDrive } }
@@ -78,7 +79,7 @@ if ($verification -cne $key) { throw 'Recovery copy failed verification; no sour
 Remove-Variable verification -ErrorAction SilentlyContinue
 $confirm = Read-Host 'Have you saved the key in two secure locations independent of this laptop? Type SAVED'
 if ($confirm -cne 'SAVED') { throw 'Save the recovery key first; setup stopped safely' }
-$files = @('engine.mjs','supabase-source.mjs','fixtures.mjs','local-onedrive.mjs','local-cli.mjs','Check-OneDriveSync.ps1','Run-MYLIBBackup.ps1','Recover-MYLIBBackup.ps1','Setup-MYLIBBackup.ps1','README-Windows.md')
+$files = @('engine.mjs','supabase-source.mjs','fixtures.mjs','local-onedrive.mjs','local-cli.mjs','verify-cloud-test.mjs','Run-MYLIBBackup.ps1','Recover-MYLIBBackup.ps1','Setup-MYLIBBackup.ps1','README-Windows.md')
 foreach ($f in $files) {
     $src = Join-Path $PSScriptRoot $f
     if (-not (Test-Path -LiteralPath $src -PathType Leaf)) { throw ('Reviewed setup file is missing: ' + $f) }
@@ -109,13 +110,15 @@ try {
     $cfg = @{ OneDriveRoot=$OneDriveRoot; NodeExecutable=$node; Enabled=$false; RetentionEnabled=$false; SupabasePublicKey=''; Schedule='11:00 IST; retries 14:00, 17:00, 20:00 and logon' }
     if (-not $hadConfig) { $cfg | ConvertTo-Json | Set-Content -LiteralPath $cfgFile -Encoding UTF8 }
     Write-Host 'Local encrypted recovery test passed.'
-    if (-not $testResult.onedrive.synced) { Write-Host 'OneDrive sync not yet confirmed. Open OneDrive and allow the files to finish syncing.' }
+    Write-Host 'Automatic local sync confirmation is unavailable. Download the integration-test folder from OneDrive web to verify the cloud copy.'
     if (-not $Enable) { Write-Host 'Preparation complete. Production backup and Task Scheduler remain disabled.'; return }
-    if (-not $testResult.onedrive.synced) { throw 'Do not enable production until the OneDrive synthetic test is confirmed synced; retry setup after sync finishes' }
-    if ($EnableRetention) {
-        $authorise = Read-Host 'Only after an isolated full recovery test: enable automatic recycling of older recovery points after confirmed sync (type RETAIN30)'
-        if ($authorise -cne 'RETAIN30') { throw 'Retention was not authorised' }
-    }
+    if (-not $CloudTestFolder) { $CloudTestFolder = Read-Host 'Enter the separate local folder containing the extracted MYLIB-Backup-Integration-Test download from OneDrive web' }
+    if (-not (Test-Path -LiteralPath $CloudTestFolder -PathType Container)) { throw 'The downloaded cloud test folder is missing. No production backup was enabled.' }
+    $origin = Read-Host 'Confirm the folder was downloaded from OneDrive web, not copied from local OneDrive (type CLOUDDOWNLOAD)'
+    if ($origin -cne 'CLOUDDOWNLOAD') { throw 'Cloud download origin was not confirmed. No production backup was enabled.' }
+    $cloudCheck = & $node (Join-Path $install 'local-cli.mjs') verify-cloud-test $CloudTestFolder
+    if ($LASTEXITCODE -ne 0 -or ($cloudCheck | ConvertFrom-Json).cloudTest -ne 'verified') { throw 'Cloud round-trip recovery test failed. No production backup was enabled.' }
+    Write-Host 'Downloaded OneDrive test files match the local encrypted files, and a recovery using your saved key passed.'
     $cfg.SupabasePublicKey = Read-Host 'Enter MY LIB Supabase publishable/anon key (NOT service-role key)'
     $sourceEmail = Read-Host 'Enter dedicated backup identity email' -AsSecureString
     $sourcePassword = Read-Host 'Enter dedicated backup identity password' -AsSecureString
@@ -126,7 +129,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or ($check | ConvertFrom-Json).identity -ne 'verified') { throw 'Dedicated backup identity was not verified; production was not enabled' }
     $sourceEmail | ConvertFrom-SecureString | Set-Content -LiteralPath (Join-Path $install 'source-email.dpapi') -Encoding ASCII
     $sourcePassword | ConvertFrom-SecureString | Set-Content -LiteralPath (Join-Path $install 'source-password.dpapi') -Encoding ASCII
-    $cfg.Enabled = $true; $cfg.RetentionEnabled = [bool]$EnableRetention
+    $cfg.Enabled = $true; $cfg.RetentionEnabled = $false
     $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
     $powerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $action = New-ScheduledTaskAction -Execute $powerShell -Argument ('-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "' + (Join-Path $install 'Run-MYLIBBackup.ps1') + '"') -WorkingDirectory $install
