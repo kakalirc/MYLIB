@@ -15,6 +15,14 @@ try {
     $rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
     if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $UserIdentity.User.Value -or $rules.Count -ne 1 -or $rules[0].IdentityReference.Value -ne $UserIdentity.User.Value -or $rules[0].AccessControlType -ne 'Allow' -or $rules[0].FileSystemRights -ne 'FullControl') { throw 'Reporter directory permissions invalid.' }
     $ready=$true
+    # Do not create a fresh Auth session while V5's source session is in use.
+    # Also avoid the exact daily V5 trigger minute and a new logon race.
+    $v5=Get-ScheduledTask -TaskName $BackupTaskName -ErrorAction SilentlyContinue
+    $ist=Get-IstNow
+    if ($v5 -and ($v5.State -eq 'Running' -or ($ist.Hour -in @(11,14,17,20) -and $ist.Minute -lt 3))) {
+        Write-SafeJson $status @{CheckedAtUtc=[DateTime]::UtcNow.ToString('o');State='waiting_for_backup_task'}
+        exit 2
+    }
     $cfg=Read-SafeJson (Join-Path $InstallRoot 'config.json')
     if ($cfg.Enabled -ne $true -or $cfg.RetentionEnabled -ne $false -or -not [IO.Path]::IsPathRooted([string]$cfg.NodeExecutable) -or -not (Test-Path -LiteralPath $cfg.NodeExecutable -PathType Leaf)) { throw 'Existing V5 configuration not available.' }
     $task=Get-ScheduledTask -TaskName $CloudTaskName -ErrorAction SilentlyContinue
