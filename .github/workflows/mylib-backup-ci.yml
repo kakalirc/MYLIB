@@ -7,6 +7,7 @@ on:
       - '.github/workflows/mylib-backup*.yml'
       - '.github/workflows/mylib-onedrive-backup.yml'
       - 'supabase/migrations/20261212160000_superadmin_backup_download_enablement.sql'
+      - 'supabase/migrations/20261212213500_isolate_backup_automation_identity.sql'
   workflow_dispatch:
 
 permissions:
@@ -52,7 +53,7 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -f scripts/backup/test-db-fixture.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212160000_superadmin_backup_download_enablement.sql
-          psql -v ON_ERROR_STOP=1 -f scripts/backup/automation-principal.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212213500_isolate_backup_automation_identity.sql
           psql -v ON_ERROR_STOP=1 -f scripts/backup/test-db-assertions.sql
           psql -v ON_ERROR_STOP=1 -c "update backup_private.automation_principals set enabled = user_id='00000000-0000-4000-8000-000000000003';"
       - name: Verify actual REST gateway isolation in disposable PostgREST
@@ -141,7 +142,7 @@ jobs:
           case "$DB_URL" in postgresql://*127.0.0.1:*|postgresql://*localhost:*) ;; *) echo "Not a local fixture database"; exit 1;; esac
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f scripts/backup/test-supabase-stack-fixture.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261212160000_superadmin_backup_download_enablement.sql
-          psql "$DB_URL" -v ON_ERROR_STOP=1 -f scripts/backup/automation-principal.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261212213500_isolate_backup_automation_identity.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f scripts/backup/restore-full-candidate.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f scripts/backup/restore-chunked-candidate.sql
           node scripts/backup/check-supabase-stack.mjs
