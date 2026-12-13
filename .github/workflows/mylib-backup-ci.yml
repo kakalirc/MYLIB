@@ -10,6 +10,7 @@ on:
       - 'supabase/migrations/20261212213500_isolate_backup_automation_identity.sql'
       - 'supabase/migrations/20261213034000_backup_storage_completeness.sql'
       - 'supabase/migrations/20261213044500_backup_monitoring.sql'
+      - 'supabase/migrations/20261213083500_backup_cloud_telemetry.sql'
       - 'superadmin-backup-monitor.js'
   workflow_dispatch:
 
@@ -47,7 +48,9 @@ jobs:
       - name: Test portable local OneDrive recovery and sync gated retention
         run: node scripts/backup/check-local.mjs
       - name: Test backup monitoring and dashboard status logic
-        run: node scripts/backup/check-monitor.mjs
+        run: |
+          node scripts/backup/check-monitor.mjs
+          node scripts/backup/cloud-reporting/check-cloud-telemetry.mjs
       - name: Test actual SQL candidate against disposable PostgreSQL
         env:
           PGHOST: localhost
@@ -64,6 +67,8 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f scripts/backup/test-db-assertions.sql
           psql -v ON_ERROR_STOP=1 -c "update backup_private.automation_principals set enabled = user_id='00000000-0000-4000-8000-000000000003';"
           psql -v ON_ERROR_STOP=1 -f scripts/backup/test-monitor-assertions.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261213083500_backup_cloud_telemetry.sql
+          psql -v ON_ERROR_STOP=1 -f scripts/backup/test-cloud-telemetry.sql
       - name: Verify actual REST gateway isolation in disposable PostgREST
         run: |
           docker run -d --name mylib-fixture-postgrest --network host \
@@ -103,7 +108,7 @@ jobs:
       - name: Verify PowerShell installer and recovery syntax
         shell: powershell
         run: |
-          Get-ChildItem scripts/backup/*.ps1 | ForEach-Object {
+          Get-ChildItem scripts/backup -Recurse -Filter *.ps1 | ForEach-Object {
             $tokens = $null; $errors = $null
             $null = [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors)
             if ($errors.Count) { throw ($_.Name + ': ' + ($errors | Out-String)) }
@@ -147,6 +152,8 @@ jobs:
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261212213500_isolate_backup_automation_identity.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261213034000_backup_storage_completeness.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261213044500_backup_monitoring.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261213083500_backup_cloud_telemetry.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f scripts/backup/restore-full-candidate.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f scripts/backup/restore-chunked-candidate.sql
           node scripts/backup/check-supabase-stack.mjs
+
