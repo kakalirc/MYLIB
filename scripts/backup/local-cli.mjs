@@ -1,11 +1,12 @@
-import {mkdtemp,rm,readFile,realpath} from 'node:fs/promises';
+import {mkdtemp,rm,readFile,realpath,lstat} from 'node:fs/promises';
 import {join,dirname,resolve,relative,isAbsolute,sep} from 'node:path';
 import {tmpdir} from 'node:os';
 import {gunzipSync} from 'node:zlib';
-import {runBackup,restorePackage,recoveryHistory,keyFromEnvironment,pruneRecoveryPoints,latestRecoverySyncStatus} from './engine.mjs';
+import {runBackup,restorePackage,recoveryHistory,keyFromEnvironment,latestRecoverySyncStatus} from './engine.mjs';
 import {SupabaseSource} from './supabase-source.mjs';
 import {LocalOneDriveStore} from './local-onedrive.mjs';
 import {fixtureSource} from './fixtures.mjs';
+import {verifyCloudTestCopy} from './verify-cloud-test.mjs';
 const e=process.env;
 function istDate(d=new Date()){return new Date(d.valueOf()+330*60000).toISOString().slice(0,10)}
 const output=v=>console.log(JSON.stringify(v));
@@ -21,12 +22,12 @@ async function privateOutput(root,path) {
 }
 async function main(){
   const command=process.argv[2];
-  if(!['integration','backup','status','restore','validate-source'].includes(command))throw new Error('Unknown local backup command');
+  if(!['integration','verify-cloud-test','backup','status','restore','validate-source'].includes(command))throw new Error('Unknown local backup command');
   if(process.platform!=='win32')throw new Error('Use the Windows OneDrive sync client for this runner');
   const root=e.MYLIB_LOCAL_ONEDRIVE_ROOT;
   const key=keyFromEnvironment(e.MYLIB_BACKUP_KEY);
   if(!root)throw new Error('OneDrive sync root is not configured');
-  const store=await LocalOneDriveStore.create(root,command==='integration'?'MYLIB-Backup-Integration-Test':'MYLIB-Encrypted-Backups');
+  const store=await LocalOneDriveStore.create(root,['integration','verify-cloud-test'].includes(command)?'MYLIB-Backup-Integration-Test':'MYLIB-Encrypted-Backups');
   if(command==='integration'){
     const result=await runBackup({source:fixtureSource(),store,key});
     const dir=await mkdtemp(join(tmpdir(),'mylib-local-test-'));
@@ -38,6 +39,18 @@ async function main(){
       output({test:'verified',day:result.day,onedrive:await latestRecoverySyncStatus({store,key,confirmSynced:n=>store.confirmSynced(n)})});
     }finally{await rm(dir,{recursive:true,force:true})}
     return;
+  }
+  if(command==='verify-cloud-test'){
+    const input=process.argv[3];
+    if(!input||!isAbsolute(input))throw new Error('Specify the extracted OneDrive web download folder');
+    const dest=await realpath(input);
+    if(!(await lstat(dest)).isDirectory())throw new Error('Downloaded test folder is not a directory');
+    for(const candidate of [root,e.OneDrive,e.OneDriveConsumer,e.OneDriveCommercial].filter(Boolean)){
+      let base;try{base=await realpath(candidate)}catch{continue}
+      const r=relative(base,dest);
+      if(!r||(!(r==='..'||r.startsWith('..'+sep))&&!isAbsolute(r)))throw new Error('Extract the downloaded test files outside all OneDrive folders');
+    }
+    output(await verifyCloudTestCopy({sourceStore:store,downloadDir:dest,key}));return;
   }
   if(command==='status'){
     output({history:await recoveryHistory({store,key}),onedrive:await latestRecoverySyncStatus({store,key,confirmSynced:n=>store.confirmSynced(n)})});return;
@@ -63,9 +76,9 @@ async function main(){
   }
   const onedrive=await latestRecoverySyncStatus({store,key,confirmSynced:n=>store.confirmSynced(n)});
   let retention={removed:0,waitingForSync:false};
-  if(e.MYLIB_LOCAL_RETENTION_ENABLED==='true'){
-    retention=await pruneRecoveryPoints({store,key,confirmSynced:n=>store.confirmSynced(n)});
-  }
+  // No automatic cloud proof is currently available for the local client.
+  // Never prune production history, even if an old config requests retention.
+  if(e.MYLIB_LOCAL_RETENTION_ENABLED==='true')retention={removed:0,waitingForSync:true,reason:'Automatic cloud verification is unavailable.'};
   output({state:onedrive.synced?'OneDrive sync confirmed':'Local backup verified; OneDrive sync pending or unknown',...result,onedrive,retention});
 }
 main().catch(error=>{
