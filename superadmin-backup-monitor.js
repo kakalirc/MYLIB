@@ -1,5 +1,5 @@
-/* Read-only Superadmin monitoring; only explicit offline verification receipts
-   may mark a reported point cloud-verified. No backup or restore actions here. */
+/* Superadmin monitoring of separate V5, manual and laptop SHA-256 evidence.
+   No backup or restore actions here. */
 (function () {
   'use strict';
   const TZ='Asia/Kolkata', HOUR=3600000, DAY=24*HOUR;
@@ -10,10 +10,30 @@
   const fmt=(d)=>d?new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:TZ}).format(new Date(d)):'—';
   const pointsOf=m=>Array.isArray(m.points)?m.points:[];
   const attemptsOf=m=>Array.isArray(m.attempts)?m.attempts:[];
+  const cloudReceipts=m=>Array.isArray(m.cloud_receipts)?m.cloud_receipts:[];
+  const cloudAttempts=m=>Array.isArray(m.cloud_attempts)?m.cloud_attempts:[];
+  const laptopReport=m=>{
+    const h=m.cloud_laptop;
+    if(!h)return {label:'Laptop cloud reporting not yet received',tone:'neutral'};
+    const age=Date.parse(m.server_now)-Date.parse(h.observed_at);
+    if(!Number.isFinite(age)||age>90*60000||age< -300000)return {label:'Laptop report overdue — schedule unknown',tone:'warn'};
+    return h.schedule_enabled?{label:h.task_state==='running'?'Cloud verification running':'Automatic verification enabled (laptop reported)',tone:'good'}:{label:'Automatic verification not reported enabled',tone:'warn'};
+  };
+  function cloudStatus(m,day){
+    const receipt=cloudReceipts(m).find(r=>r.backup_day===day);
+    const point=pointsOf(m).find(p=>p.backup_day===day);
+    const attempt=cloudAttempts(m).find(a=>a.expected_day===day);
+    if(receipt)return {label:receipt.mode==='acceptance'?'Cloud verified (laptop test)':'Cloud verified (automatic)',tone:'good',receipt};
+    if(point?.cloud_verified_at)return {label:'Cloud verified (manual)',tone:'good'};
+    if(attempt?.state==='failed')return {label:'Cloud check failed — retry pending',tone:'bad'};
+    if(attempt?.state==='waiting_for_backup')return {label:'Cloud check waiting for backup',tone:'warn'};
+    if(point)return {label:'Local verified — cloud unconfirmed',tone:'warn'};
+    return {label:'No cloud verification reported',tone:'neutral'};
+  }
   function dayStatus(m,day) {
     const now=Date.parse(m.server_now),today=istDay(now);
     const point=pointsOf(m).find(p=>p.backup_day===day);
-    if(point)return {label:point.cloud_verified_at?'Cloud verified (manual)':'Local verified — cloud unconfirmed',tone:point.cloud_verified_at?'good':'warn',point};
+    if(point)return {...cloudStatus(m,day),point};
     const attempts=attemptsOf(m).filter(a=>a.backup_day===day);
     if(attempts.some(a=>a.state==='running'&&a.started_at&&now-Date.parse(a.started_at)<2*HOUR))
       return {label:'Running',tone:'warn'};
@@ -39,7 +59,7 @@
       throw new Error('The offline cloud verification result is invalid.');
     return {p_day:x.day,p_tables:x.tables,p_rows:x.rows,p_files:x.files,p_storage_bytes:x.storageBytes};
   }
-  if(typeof module!=='undefined'&&module.exports){module.exports={dayStatus,summary,receipt};return;}
+  if(typeof module!=='undefined'&&module.exports){module.exports={dayStatus,summary,receipt,cloudStatus,laptopReport};return;}
   const el=(tag,text,attrs={})=>{
     const x=document.createElement(tag);
     if(text!==undefined&&text!==null)x.textContent=String(text);
@@ -85,7 +105,7 @@
     const status=el('div','Loading backup history…',{class:'hint',role:'status','aria-live':'polite'});
     const refresh=button('Refresh status',()=>load());
     const tb={};
-    for(const label of ['Overview','Recovery points','Attempts','Recovery guide']){
+    for(const label of ['Overview','Recovery points','Attempts','Cloud verification','Recovery guide']){
       const b=button(label,()=>{selected=label;render();});b.setAttribute('role','tab');tb[label]=b;nav.append(b);
     }
     nav.append(refresh);root.replaceChildren(nav,status,body);
@@ -109,9 +129,10 @@
       }
       body.append(grid);
       if(p)body.append(el('div','Latest point: '+dayStatus(model,p.backup_day).label+(p.cloud_verified_at?' · confirmed '+fmt(p.cloud_verified_at):''),{class:'hint'}));
-      const lastCloud=pointsOf(model).find(x=>x.cloud_verified_at);
-      body.append(el('div',lastCloud?'Latest independently confirmed cloud recovery: '+lastCloud.backup_day+' (manual receipt recorded '+fmt(lastCloud.cloud_verified_at)+')':'No offline cloud recovery receipt recorded yet.',{class:'hint'}));
-      body.append(el('div','11 AM IST daily; retries 2 PM, 5 PM, 8 PM and eligible login. Database full daily; Storage incremental except weekly full. Laptop must be logged in. Automatic cloud verification and recycling are not enabled.',{class:'hint'}),cloudLink(model));
+      const lastCloud=cloudReceipts(model)[0],lastManual=pointsOf(model).find(x=>x.cloud_verified_at);
+      body.append(el('div',lastCloud?'Latest laptop SHA-256 receipt: '+lastCloud.backup_day+' · '+fmt(lastCloud.verified_at):lastManual?'Latest manual cloud receipt: '+lastManual.backup_day+' · '+fmt(lastManual.cloud_verified_at):'No independently verified cloud receipt reported yet.',{class:'hint'}));
+      const line=el('div',null,{style:'margin:10px 0;'});line.append(badge(laptopReport(model)));body.append(line);
+      body.append(el('div','V5: 11 AM IST daily; retries 2 PM, 5 PM, 8 PM and eligible login. Cloud verification: 11:45 AM, 2:45 PM, 5:45 PM, 8:45 PM, 10:15 PM and login when enabled on the laptop. Automatic recycling is disabled.',{class:'hint'}),cloudLink(model));
       const form=el('div',null,{style:'border-top:1px solid var(--line);margin-top:14px;padding-top:12px;'});
       form.append(el('h3','Record an offline cloud verification',{style:'font-size:1em;margin:0 0 6px;'}),el('div','Paste only the JSON result from Verify-MYLIBCloudBackup.ps1 after a genuine OneDrive web download. Do not paste your recovery key. This records a manual confirmation, not automatic synchronization proof.',{class:'hint'}));
       const input=el('textarea',null,{'aria-label':'Offline verification JSON',placeholder:'{"cloudBackup":"verified","day":"YYYY-MM-DD",…}',rows:'3',style:'display:block;width:100%;box-sizing:border-box;margin:8px 0;'});
@@ -151,6 +172,23 @@
       });
       if(!rows.length)body.append(el('div','No automated attempts have been reported yet. Existing recovery points can be imported by the laptop update.',{class:'hint'}));
       else body.append(table(['Backup date','Started (IST)','Finished (IST)','Result','Diagnostic category'],rows));
+    }
+    function cloudVerification(){
+      const observed=model.cloud_laptop,status=laptopReport(model),receipts=cloudReceipts(model),attempts=cloudAttempts(model),today=summary(model).today;
+      const top=el('div',null,{style:'display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;'});
+      top.append(el('h3','Today · '+today,{style:'margin:0;'}),badge(cloudStatus(model,today)));body.append(top);
+      const line=el('div',null,{style:'margin:10px 0;'});line.append(badge(status));body.append(line);
+      body.append(el('div',observed?'Last laptop observation: '+fmt(observed.observed_at):'Awaiting the first report from the laptop reporting task.',{class:'hint'}));
+      body.append(el('div','Reports are submitted by the authorized backup laptop. SHA-256 means the laptop read and matched all required encrypted files in OneDrive; it is not continuous provider-side monitoring or a restore test. No automatic deletion.',{class:'hint'}));
+      body.append(el('h3','Verified recovery points',{style:'font-size:1em;margin:14px 0 4px;'}));
+      if(receipts.length)body.append(table(['Recovery date (IST)','Verified (IST)','Source','Encrypted files','Encrypted bytes'],receipts.map(r=>[r.backup_day,fmt(r.verified_at),r.mode==='acceptance'?'Unattended test':'Scheduled verification',n(r.encrypted_file_count),bytes(r.encrypted_bytes)])));
+      else body.append(el('div','No laptop SHA-256 receipts received yet. Manual confirmation remains available on Overview.',{class:'hint'}));
+      body.append(el('h3','Observed verification attempts',{style:'font-size:1em;margin:14px 0 4px;'}));
+      const reason={sha256_match:'Complete SHA-256 match',same_day_receipt:'Reused today’s verified receipt',v5_running:'V5 backup still running',no_current_recovery_point:'No current recovery point',preflight:'Verifier preflight failed',backup_task_unavailable:'V5 task unavailable',configuration_or_authorization:'Configuration / authorization unconfirmed',local_or_cloud_integrity_unconfirmed:'Local or cloud integrity unconfirmed'};
+      const labels={verified:{label:'Verified',tone:'good'},already_verified:{label:'Already verified',tone:'good'},waiting_for_backup:{label:'Waiting for backup',tone:'warn'},failed:{label:'Failed',tone:'bad'}};
+      if(attempts.length)body.append(table(['Expected date','Checked (IST)','Mode','Result','Diagnostic'],attempts.map(a=>[a.expected_day,fmt(a.checked_at),a.mode==='acceptance'?'Acceptance':'Scheduled',badge(labels[a.state]||{label:'Unknown',tone:'neutral'}),reason[a.reason]||'—'])));
+      else body.append(el('div','No verification attempts reported yet.',{class:'hint'}));
+      body.append(el('div','This history contains observed laptop reports, not every unobserved attempt. If the laptop is offline, reporting may be delayed.',{class:'hint'}),cloudLink(model));
     }
     function recoveryGuide(){
       const section=(title,content)=>{
@@ -205,7 +243,7 @@
       ]);
       section('5. If the entire Supabase project is unavailable',[
         para('The recovery package includes public-table data and Storage objects, not a complete database schema, Supabase Auth passwords, excluded secrets or all project configuration. Recover the application source, matching migration files, corresponding Auth identities and secure configuration separately. Coordinate a full rebuild with a developer before importing data.'),
-        para('Automatic cloud confirmation and automatic recycling remain disabled. Verify backups from OneDrive web and keep recovery instructions available independently of the live app.')
+        para('Automatic cloud verification is a laptop add-on; check its current reporting status in the Cloud verification tab. Automatic recycling remains disabled. Keep recovery instructions available independently of the live app.')
       ]);
     }
     function render(){
@@ -213,7 +251,7 @@
       // Static emergency instructions remain available when the monitoring API is down.
       if(selected==='Recovery guide'){recoveryGuide();return;}
       if(!model)return;
-      if(selected==='Overview')overview();else if(selected==='Recovery points')history();else attempts();
+      if(selected==='Overview')overview();else if(selected==='Recovery points')history();else if(selected==='Cloud verification')cloudVerification();else attempts();
     }
     async function load(){
       if(loading||!root.isConnected||!eligible())return;
@@ -233,3 +271,4 @@
   if(document.body){new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});scan();}
   else document.addEventListener('DOMContentLoaded',()=>{new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});scan();},{once:true});
 })();
+
