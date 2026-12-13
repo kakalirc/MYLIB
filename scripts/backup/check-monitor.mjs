@@ -23,3 +23,49 @@ assert.equal(dayStatus(model,'2026-12-12').label,'Missed or unreported');
 assert.deepEqual(receipt(JSON.stringify({cloudBackup:'verified',day:'2026-12-13',tables:1,rows:2,files:2,storageBytes:123,uniqueBlobs:2})),{p_day:'2026-12-13',p_tables:1,p_rows:2,p_files:2,p_storage_bytes:123});
 assert.throws(()=>receipt('not a receipt'));assert.throws(()=>receipt(JSON.stringify({cloudBackup:'verified',day:'bad',tables:1})));
 console.log('Backup monitor event sanitization, network-failure isolation, daily status, overdue detection, and offline receipt checks passed.');
+
+// Run the browser entry point in a minimal DOM fixture, independently of the
+// real production API. The guide must survive an unavailable status endpoint.
+const {readFileSync}=await import('node:fs');
+const {runInNewContext}=await import('node:vm');
+const script=readFileSync(new URL('../../superadmin-backup-monitor.js',import.meta.url),'utf8');
+class Element {
+  constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.style={};this.attrs={};this.handlers={};this.ownText='';this.isConnected=true;}
+  set textContent(v){this.ownText=String(v);this.children=[];}
+  get textContent(){return this.ownText+this.children.map(x=>x.textContent).join('');}
+  append(...els){this.children.push(...els);}
+  replaceChildren(...els){this.children=els;this.ownText='';}
+  setAttribute(k,v){this.attrs[k]=v;}
+  addEventListener(k,v){this.handlers[k]=v;}
+}
+function locate(node,predicate){if(predicate(node))return node;for(const x of node.children){const found=locate(x,predicate);if(found)return found;}}
+const settle=()=>new Promise(r=>setImmediate(r));
+async function fixture({allowed=true,apiError=false}={}){
+  const root=new Element('div'),calls=[],clipboard=[];
+  const ctx={
+    document:{body:new Element('body'),createElement:t=>new Element(t),createTextNode:t=>{let e=new Element('#text');e.textContent=t;return e;},getElementById:id=>id==='mylibBackupMonitor'?root:null},
+    Node:Element,MutationObserver:class{observe(){}},isCurrentUserSuperuserAdmin:()=>allowed,
+    sb:{rpc:async(name,args)=>{calls.push({name,args});return apiError?{error:{message:'failed'}}:{data:{server_now:'2026-12-13T04:00:00Z',monitor_since:'2026-12-13T00:00:00Z',reported_point_count:0,points:[],attempts:[]}};}},
+    navigator:{clipboard:{writeText:async x=>{clipboard.push(x);}}},URL,Intl,Date,window:{confirm:()=>{throw Error('Guide must not request confirmation or run restore');}}
+  };
+  runInNewContext(script,ctx);await settle();return {root,calls,clipboard};
+}
+const blocked=await fixture({allowed:false});assert.equal(blocked.root.children.length,0);assert.equal(blocked.calls.length,0);
+for(const apiError of [false,true]){
+  const f=await fixture({apiError});
+  const tab=locate(f.root,e=>e.tag==='button'&&e.ownText==='Recovery guide');
+  assert(tab);tab.handlers.click();
+  assert.match(f.root.textContent,/Recovery instructions only/);
+  assert.match(f.root.textContent,/Recovery-Key-ID\.txt/);
+  assert.match(f.root.textContent,/\.\\Recover-MYLIBBackup\.ps1 -List/);
+  assert.match(f.root.textContent,/not encrypted/);
+  assert.match(f.root.textContent,/isolated/);
+  const copy=locate(f.root,e=>e.tag==='button'&&e.ownText==='Copy command');
+  await copy.handlers.click();assert.equal(f.clipboard[0],'cd C:\\MYLIBBACKUP5');
+  assert.equal(f.calls.length,1);assert.equal(f.calls[0].name,'mylib_backup_monitor_view');
+  const refresh=locate(f.root,e=>e.tag==='button'&&e.ownText==='Refresh status');
+  refresh.handlers.click();await settle();
+  assert.match(f.root.textContent,/Recovery instructions only/);
+  assert.equal(f.calls.length,2);assert(f.calls.every(x=>x.name==='mylib_backup_monitor_view'));
+}
+console.log('Read-only recovery guide renders for Superadmin, copies commands, and survives API errors; no restore or write calls.');
