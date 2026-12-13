@@ -18,6 +18,13 @@ const rpc=(name,body={},id=3)=>req('/rpc/'+name,{id,method:'POST',body});
 const forbidden=async(p,opts)=>{const r=await req(p,opts);assert.equal(r.status,403,JSON.stringify(r));assert.match(r.data.message,/restricted to backup download APIs/);};
 const get=await rpc('mylib_is_backup_automation_identity');
 assert.equal(get.status,200,JSON.stringify(get));assert.equal(get.data,true);
+const monitorRun='20000000-0000-4000-8000-000000000001';
+assert.equal((await rpc('mylib_backup_monitor_event',{p_run_id:monitorRun,p_state:'running'})).data,true);
+assert.equal((await rpc('mylib_backup_monitor_event',{p_run_id:monitorRun,p_state:'failed',p_error_code:'backup_failed'})).data,true);
+await forbidden('/rpc/mylib_backup_monitor_view',{method:'POST',body:{}});
+assert.equal((await rpc('mylib_backup_monitor_view',{},2)).status,403);
+assert.equal((await rpc('mylib_backup_monitor_view',{},1)).status,200);
+
 const totals=await rpc('mylib_backup_storage_totals');
 assert.equal(totals.status,200,JSON.stringify(totals));
 assert.deepEqual(totals.data,[{bucket:'fixture',object_count:1,object_bytes:12,unknown_sizes:0}]);

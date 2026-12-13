@@ -29,6 +29,16 @@ psql(sql);
 await new Promise(r=>setTimeout(r,1500));
 const rpc=(name,body={},token=backup.token)=>req('/rest/v1/rpc/'+name,{token,method:'POST',body});
 assert.equal(ok(await rpc('mylib_is_backup_automation_identity')),true);
+const runId='30000000-0000-4000-8000-000000000001';
+assert.equal(ok(await rpc('mylib_backup_monitor_event',{p_run_id:runId,p_state:'running'})),true);
+const stamp=new Date(),day=new Date(stamp.valueOf()+330*60000).toISOString().slice(0,10);
+const point={day,created_at:stamp.toISOString(),kind:'full',tables:2,rows:1,files:1,downloaded:1,reused:0,downloadedBytes:20,storageBytes:20};
+assert.equal(ok(await rpc('mylib_backup_monitor_event',{p_run_id:runId,p_state:'local_verified',p_point:point})),true);
+assert.equal(ok(await rpc('mylib_backup_monitor_view',{},admin.token)).reported_point_count,1);
+assert.equal((await rpc('mylib_backup_monitor_view',{},teacher.token)).status,403);
+assert.equal((await rpc('mylib_backup_monitor_view')).status,403);
+assert.equal(ok(await rpc('mylib_backup_monitor_confirm_cloud',{p_day:day,p_tables:2,p_rows:1,p_files:1,p_storage_bytes:20},admin.token)),true);
+
 assert.equal((await req('/rest/v1/fixture_rows',{token:backup.token})).status,403);
 assert.equal((await rpc('fixture_mutation',{p_id:1})).status,403);
 assert.equal(ok(await rpc('fixture_mutation',{p_id:1},teacher.token)),true);
@@ -57,6 +67,7 @@ const a=ok(await rpc('superadmin_backup_start',{},admin.token));assert.equal(ok(
 psql(`update backup_private.automation_principals set enabled=false where user_id='${backup.id}';`);
 assert.equal((await rpc('superadmin_backup_start')).status,403);
 assert.equal((await rpc('mylib_backup_storage_totals')).status,403);
+assert.equal((await rpc('mylib_backup_monitor_event',{p_run_id:runId,p_state:'running'})).status,403);
 // A permissive existing Storage read policy must not allow the revoked
 // identity to continue reading. This is an additional rollout requirement.
 assert.ok((await req('/storage/v1/object/authenticated/'+name+'/synthetic.bin',{token:backup.token,binary:true})).status>=400);
