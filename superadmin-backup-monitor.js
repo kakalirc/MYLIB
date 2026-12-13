@@ -16,13 +16,15 @@
     const h=m.cloud_laptop;
     if(!h)return {label:'Laptop cloud reporting not yet received',tone:'neutral'};
     const age=Date.parse(m.server_now)-Date.parse(h.observed_at);
-    if(!Number.isFinite(age)||age>90*60000||age< -300000)return {label:'Laptop report overdue — schedule unknown',tone:'warn'};
+    if(!Number.isFinite(age)||age>90*60000||age< -300000)return {label:'Laptop report stale — schedule unknown',tone:'warn'};
     return h.schedule_enabled?{label:h.task_state==='running'?'Cloud verification running':'Automatic verification enabled (laptop reported)',tone:'good'}:{label:'Automatic verification not reported enabled',tone:'warn'};
   };
   function cloudStatus(m,day){
     const receipt=cloudReceipts(m).find(r=>r.backup_day===day);
     const point=pointsOf(m).find(p=>p.backup_day===day);
     const attempt=cloudAttempts(m).find(a=>a.expected_day===day);
+    if(receipt&&attempt?.state==='failed'&&Date.parse(attempt.checked_at)>Date.parse(receipt.verified_at))
+      return {label:'Previously verified — latest check failed',tone:'bad',receipt};
     if(receipt)return {label:receipt.mode==='acceptance'?'Cloud verified (laptop test)':'Cloud verified (automatic)',tone:'good',receipt};
     if(point?.cloud_verified_at)return {label:'Cloud verified (manual)',tone:'good'};
     if(attempt?.state==='failed')return {label:'Cloud check failed — retry pending',tone:'bad'};
