@@ -74,7 +74,7 @@
   function cloudLink(m){
     let href='https://onedrive.live.com/';
     try{const url=new URL(m.cloud_folder_url);if(url.protocol==='https:'&&url.hostname==='onedrive.live.com'&&!url.username&&!url.password)href=url.href;}catch{}
-    return el('a','Open encrypted backup folder in OneDrive',{href,target:'_blank',rel:'noopener noreferrer',style:'color:var(--forest);font-weight:600;'});
+    return el('a',href==='https://onedrive.live.com/'?'Open OneDrive':'Open encrypted backup folder in OneDrive',{href,target:'_blank',rel:'noopener noreferrer',style:'color:var(--forest);font-weight:600;'});
   }
   function mount(root){
     if(!eligible()||root.dataset.backupMonitorMounted)return;
@@ -85,7 +85,7 @@
     const status=el('div','Loading backup history…',{class:'hint',role:'status','aria-live':'polite'});
     const refresh=button('Refresh status',()=>load());
     const tb={};
-    for(const label of ['Overview','Recovery points','Attempts']){
+    for(const label of ['Overview','Recovery points','Attempts','Recovery guide']){
       const b=button(label,()=>{selected=label;render();});b.setAttribute('role','tab');tb[label]=b;nav.append(b);
     }
     nav.append(refresh);root.replaceChildren(nav,status,body);
@@ -152,8 +152,67 @@
       if(!rows.length)body.append(el('div','No automated attempts have been reported yet. Existing recovery points can be imported by the laptop update.',{class:'hint'}));
       else body.append(table(['Backup date','Started (IST)','Finished (IST)','Result','Diagnostic category'],rows));
     }
+    function recoveryGuide(){
+      const section=(title,content)=>{
+        const card=el('section',null,{style:'border:1px solid var(--line);border-radius:8px;padding:14px;margin:12px 0;'});
+        card.append(el('h3',title,{style:'margin:0 0 8px;font-size:1.05em;'}),...content);body.append(card);
+      };
+      const para=(value)=>el('p',value,{style:'margin:8px 0;line-height:1.5;'});
+      const cmd=(value)=>{
+        const wrap=el('div',null,{style:'margin:10px 0;'});
+        const pre=el('pre',value,{style:'white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;margin:0 0 6px;padding:10px;border:1px solid var(--line);border-radius:6px;font-size:0.88em;line-height:1.5;'});
+        const feedback=el('span','',{class:'hint',role:'status','aria-live':'polite',style:'margin-left:8px;'});
+        const copy=button('Copy command',async()=>{
+          try{await navigator.clipboard.writeText(value);feedback.textContent='Copied to clipboard.';}
+          catch{feedback.textContent='Select and copy the command manually.';}
+        });
+        wrap.append(pre,copy,feedback);return wrap;
+      };
+      const warning=el('div',null,{style:'border-left:4px solid var(--brick);padding:10px 12px;margin:10px 0;'});
+      warning.append(el('strong','Recovery instructions only — no restore is triggered here.'),para('Restoring will replace application data with a selected snapshot. Test in an isolated environment first; restore production only for an approved actual incident. Keep a copy of this guide outside MY LIB in case the app is unavailable.'));
+      body.append(warning);
+      const places=el('dl',null,{style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:8px 0;'});
+      for(const [label,value] of [
+        ['Encrypted backups','OneDrive / MYLIB-Encrypted-Backups-Verified'],
+        ['Recovery scripts','OneDrive / MYLIB-Recovery-Kit (use the reviewed current version)'],
+        ['Original recovery key','Your separately secured recovery copies (e.g. Personal Vault and an independent offline copy)'],
+        ['Recovery key ID','Recovery-Key-ID.txt in the recovery kit; a fingerprint, not a decryption key']
+      ]){const block=el('div');block.append(el('dt',label,{style:'font-weight:600;'}),el('dd',value,{style:'margin:4px 0;overflow-wrap:anywhere;'}));places.append(block);}
+      section('1. Locate the backup and recovery kit',[
+        places,para('Keep the entire encrypted backup folder. Recovery points can share encrypted files. Never put the key or passwords in the ordinary backup folder, this guide, GitHub or chat.'),
+        cloudLink(model||{}),
+        para('If you cannot access the app, open OneDrive directly. The recovery kit contains README-Windows.md and the scripts; compare them against your trusted copy or private GitHub recovery repository before executing.')
+      ]);
+      section('2. Prepare a safe recovery file',[
+        para('On Windows, install Node.js 22 or newer if needed. Fully sync the original OneDrive backup folder and obtain the reviewed recovery kit. Open PowerShell in the extracted kit directory; the following examples assume C:\\MYLIBBACKUP5 and D:\\OneDrive. Change these paths if your laptop uses different locations.'),
+        cmd('cd C:\\MYLIBBACKUP5'),
+        para('List the recovery dates. Enter the original recovery key only at the secure PowerShell prompt. Choose a date before the data-loss incident.'),
+        cmd('.\\Recover-MYLIBBackup.ps1 -List -OneDriveRoot "D:\\OneDrive"'),
+        para('Create a private output directory outside OneDrive on a secured device.'),
+        cmd('New-Item -ItemType Directory -Path C:\\SecureRecovery -Force'),
+        para('Enter the selected date when prompted (YYYY-MM-DD). This generates a complete, uniquely named recovery package; no production connection or restore occurs.'),
+        cmd('$date = Read-Host "Recovery date (YYYY-MM-DD)"\n$out = "C:\\SecureRecovery\\MYLIB-recovered-$date-$(Get-Date -Format yyyyMMdd-HHmmss).json.gz"\n.\\Recover-MYLIBBackup.ps1 -Date $date -Output $out -OneDriveRoot "D:\\OneDrive"'),
+        para('The resulting .json.gz is compressed, not encrypted. It contains confidential data. Do not email it or save it in a synced or shared folder. If verification fails, stop and check the original key, sync completeness and available disk space. Never delete encrypted dependencies or disable antivirus.')
+      ]);
+      section('3. Validate and restore only when necessary',[
+        para('Have an authorized administrator prepare an isolated MY LIB environment with matching schema, Auth identities and Storage configuration. Verify the target before starting.'),
+        para('In the isolated app, go to Superadmin → Full Database & Storage Backup / Recovery. Unlock the section, select the recovered .json.gz file, type RESTORE FULL BACKUP, and run the restore. Check both database and Storage results, logins, representative records and files.'),
+        para('For a real production incident, preserve the current state if possible, pause affected application writes, obtain explicit authorization and repeat the validated procedure against the correct production target. A successful offline integrity check is not an end-to-end recovery test.')
+      ]);
+      section('4. If you replace the laptop',[
+        para('Disable the scheduled MYLIB Daily Backup task on the old laptop if possible; allow OneDrive to finish syncing. Only one laptop should write backups. If the old laptop is stolen, revoke its dedicated backup credentials.'),
+        para('Sign in to the same OneDrive account, fully sync the folders and install Node.js 22 or newer. Use the original recovery key to verify existing history. Follow README-Windows.md to run setup again, verify the independent OneDrive test and reconfigure the dedicated backup identity. Do not generate a new key. Windows-protected credentials are not portable. Check that a new backup is reported in the Overview tab.')
+      ]);
+      section('5. If the entire Supabase project is unavailable',[
+        para('The recovery package includes public-table data and Storage objects, not a complete database schema, Supabase Auth passwords, excluded secrets or all project configuration. Recover the application source, matching migration files, corresponding Auth identities and secure configuration separately. Coordinate a full rebuild with a developer before importing data.'),
+        para('Automatic cloud confirmation and automatic recycling remain disabled. Verify backups from OneDrive web and keep recovery instructions available independently of the live app.')
+      ]);
+    }
     function render(){
-      updateNav();body.replaceChildren();if(!model||!eligible())return;
+      updateNav();body.replaceChildren();if(!eligible())return;
+      // Static emergency instructions remain available when the monitoring API is down.
+      if(selected==='Recovery guide'){recoveryGuide();return;}
+      if(!model)return;
       if(selected==='Overview')overview();else if(selected==='Recovery points')history();else attempts();
     }
     async function load(){
@@ -165,7 +224,7 @@
         if(!data||!data.server_now||!Array.isArray(data.points)||!Array.isArray(data.attempts))throw new Error('Invalid monitoring response.');
         model=data;status.textContent='Last checked '+fmt(data.server_now)+' IST';render();
       }catch(e){
-        model=null;body.replaceChildren();status.textContent='Backup monitoring unavailable. Refresh status to retry.';status.style.color='var(--brick)';
+        model=null;render();status.textContent='Backup monitoring unavailable. Refresh status to retry; the recovery guide is still available.';status.style.color='var(--brick)';
       }finally{loading=false;refresh.disabled=false;}
     }
     updateNav();load();
