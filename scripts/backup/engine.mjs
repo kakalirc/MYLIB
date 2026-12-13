@@ -219,6 +219,25 @@ export async function recoveryHistory({store,key}) {
   return points.map(({manifest:m})=>({day:m.day,kind:m.kind,tables:m.database.tables,rows:m.database.rows,files:m.storage.objects.length,
     downloaded:m.stats?.downloaded??null,reused:m.stats?.reused??null,downloadedBytes:m.stats?.downloadedBytes??null}));
 }
+// Verify the complete recovery point without writing any plaintext to disk.
+export async function verifyRecoveryPoint({store,key,day}) {
+  const c=cryptography(key), snap='snap-'+day+'.enc';
+  if(!SNAP.test(snap))fail('Invalid recovery date');
+  const m=await loadManifest(store,c,snap);
+  verifyDependencies(m,await store.list());
+  const db=await readVerified(store,c,m.database.name,m.database.sha256,true);
+  const counts=validateDatabase(db);
+  if(counts.tables!==m.database.tables||counts.rows!==m.database.rows)fail('Database counts do not match recovery point');
+  const seen=new Set();
+  for(const o of m.storage.objects) {
+    if(seen.has(o.blob))continue;
+    const bytes=await readVerified(store,c,o.blob,o.sha256);
+    if(bytes.length!==o.size)fail('Recovered file size does not match manifest');
+    seen.add(o.blob);
+  }
+  return {day,tables:counts.tables,rows:counts.rows,files:m.storage.objects.length,
+    storageBytes:m.storage.objects.reduce((n,o)=>n+o.size,0),uniqueBlobs:seen.size};
+}
 export async function restorePackage({store,key,day,output}) {
   const c=cryptography(key), snap='snap-'+day+'.enc';
   if(!SNAP.test(snap))fail('Invalid recovery date');

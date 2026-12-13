@@ -5,7 +5,7 @@ import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {gunzipSync} from 'node:zlib';
 import {LocalOneDriveStore} from './local-onedrive.mjs';
-import {recoveryHistory,restorePackage} from './engine.mjs';
+import {recoveryHistory,restorePackage,verifyRecoveryPoint} from './engine.mjs';
 
 export async function verifyCloudTestCopy({sourceStore,downloadDir,key}) {
   const raw=resolve(downloadDir),info=await lstat(raw),actual=await realpath(raw);
@@ -31,4 +31,19 @@ export async function verifyCloudTestCopy({sourceStore,downloadDir,key}) {
     if(p.storage.objects.length!==2||p.database.manifest.tables[0]?.table!=='fixture_table')throw new Error('Cloud copy is not the expected synthetic recovery fixture');
     return {cloudTest:'verified',day:remote[0].day,encryptedFiles:cloud.size};
   }finally{await rm(dir,{recursive:true,force:true})}
+}
+
+
+export async function verifyCloudProductionCopy({sourceStore,downloadDir,key}) {
+  const raw=resolve(downloadDir),info=await lstat(raw),actual=await realpath(raw);
+  if(!info.isDirectory()||info.isSymbolicLink())throw new Error('Cloud download must be an ordinary folder');
+  const same=(a,b)=>process.platform==='win32'?a.toLowerCase()===b.toLowerCase():a===b;
+  if(same(actual,sourceStore.folder))throw new Error('Use a separate download from OneDrive web');
+  const downloaded=new LocalOneDriveStore(actual);
+  const history=await recoveryHistory({store:sourceStore,key});
+  if(!history.length)throw new Error('No verified production recovery point exists');
+  const day=history[0].day,snap='snap-'+day+'.enc';
+  if(!(await sourceStore.get(snap)).equals(await downloaded.get(snap)))throw new Error('Cloud manifest differs from latest local manifest');
+  const verified=await verifyRecoveryPoint({store:downloaded,key,day});
+  return {cloudBackup:'verified',...verified};
 }

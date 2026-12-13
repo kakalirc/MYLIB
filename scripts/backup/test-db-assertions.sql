@@ -9,6 +9,11 @@ begin
   if public.mylib_is_backup_automation_identity() then raise exception 'Teacher was granted backup rights'; end if;
   if (select count(*) from public.fixture_rows)<>2 then raise exception 'Ordinary app table access broke'; end if;
   perform public.mylib_backup_api_gateway_guard();
+  if (select count(*) from storage.objects)<>1 then raise exception 'Ordinary teacher storage read broke'; end if;
+  begin
+    perform public.mylib_backup_storage_totals();
+    raise exception 'Ordinary teacher accessed privileged totals';
+  exception when insufficient_privilege then null; end;
   begin
     perform public.superadmin_backup_start();
     raise exception 'Teacher unexpectedly started backup';
@@ -33,8 +38,9 @@ begin
   delete from public.fixture_rows where id=1;
   if found then raise exception 'Backup identity can delete public rows'; end if;
   if (select count(*) from storage.buckets)<>1 or (select count(*) from storage.objects)<>1 then raise exception 'Storage read not allowed'; end if;
+  if public.mylib_backup_storage_totals() <> '[{"bucket":"fixture","object_count":1,"object_bytes":12,"unknown_sizes":0}]'::jsonb then raise exception 'Authoritative storage totals incorrect'; end if;
   begin
-    insert into storage.objects values(2,'fixture');
+    insert into storage.objects(id,bucket_id) values(2,'fixture');
     raise exception 'Backup principal unexpectedly inserted Storage object';
   exception when insufficient_privilege then null; end;
   update storage.objects set bucket_id='altered' where id=1;
@@ -76,6 +82,11 @@ set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000003',false);
 do $$begin
   if public.mylib_is_backup_automation_identity() then raise exception 'Disabled identity still authorized'; end if;
+  if (select count(*) from storage.objects)<>0 then raise exception 'Revoked identity can read storage'; end if;
+  begin
+    perform public.mylib_backup_storage_totals();
+    raise exception 'Revoked identity accessed privileged totals';
+  exception when insufficient_privilege then null; end;
   begin
     perform public.superadmin_backup_start();
     raise exception 'Disabled identity unexpectedly started backup';

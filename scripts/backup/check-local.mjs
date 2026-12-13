@@ -7,7 +7,7 @@ import {gunzipSync} from 'node:zlib';
 import {LocalOneDriveStore} from './local-onedrive.mjs';
 import {runBackup,pruneRecoveryPoints,recoveryHistory,restorePackage,latestRecoverySyncStatus} from './engine.mjs';
 import {fixtureSource} from './fixtures.mjs';
-import {verifyCloudTestCopy} from './verify-cloud-test.mjs';
+import {verifyCloudTestCopy,verifyCloudProductionCopy} from './verify-cloud-test.mjs';
 const root=await mkdtemp(join(tmpdir(),'mylib-local-sync-'));
 try{
  const first=join(root,'first-laptop'),second=join(root,'new-laptop');
@@ -25,7 +25,7 @@ try{
  }});
  assert.equal(result.retained,30);assert.equal(result.removed,2);
  // Simulate a fully synced OneDrive folder on a replacement laptop.
- await cp(store.folder,join(second,'MYLIB-Encrypted-Backups'),{recursive:true});
+ await cp(store.folder,join(second,'MYLIB-Encrypted-Backups-Verified'),{recursive:true});
  const replacement=await LocalOneDriveStore.create(second);
  assert.equal((await recoveryHistory({store:replacement,key})).length,30);
  await assert.rejects(()=>recoveryHistory({store:replacement,key:randomBytes(32)}));
@@ -54,6 +54,8 @@ try{
  const download=join(root,'separate-cloud-test-download');
  await cp(test.folder,download,{recursive:true});
  const receipt=await verifyCloudTestCopy({sourceStore:test,downloadDir:download,key});
+ const prodReceipt=await verifyCloudProductionCopy({sourceStore:test,downloadDir:download,key});
+ assert.equal(prodReceipt.cloudBackup,'verified');assert.equal(prodReceipt.files,2);
  assert.equal(receipt.cloudTest,'verified');assert.equal(receipt.encryptedFiles,4);
  await assert.rejects(()=>verifyCloudTestCopy({sourceStore:test,downloadDir:test.folder,key}),/separate download/);
  await assert.rejects(()=>verifyCloudTestCopy({sourceStore:test,downloadDir:download,key:randomBytes(32)}));
@@ -61,6 +63,7 @@ try{
  const saved=await readFile(join(download,testBlob));
  const corrupted=Buffer.from(saved);corrupted[0]^=1;await writeFile(join(download,testBlob),corrupted);
  await assert.rejects(()=>verifyCloudTestCopy({sourceStore:test,downloadDir:download,key}),/differs/);
+ await assert.rejects(()=>verifyCloudProductionCopy({sourceStore:test,downloadDir:download,key}));
  await rm(join(download,testBlob));
  await assert.rejects(()=>verifyCloudTestCopy({sourceStore:test,downloadDir:download,key}));
  console.log('Separate cloud copy verification, wrong key, tampered/missing file and source-folder rejection passed.');

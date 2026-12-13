@@ -5,8 +5,8 @@ import {EncryptedTokenStore,OneDriveAuth,OneDriveStore} from './onedrive.mjs';
 import tokenWorker from './token-state-worker.mjs';
 const J=(x,status=200)=>new Response(JSON.stringify(x),{status,headers:{'Content-Type':'application/json'}});
 const sourceCalls=[];
-let authorized=true;
-const file=Buffer.from('synthetic bytes');
+let authorized=true, expectedCount=1, expectedBytes=15;
+const file=Buffer.from('synthetic bytes'); expectedBytes=file.length;
 const supabase=new SupabaseSource({url:'https://fixture.supabase.co',anonKey:'sb_publishable_fixture',email:'fixture@example.invalid',password:'fixture-password',fetcher:async(url,options)=>{
   const u=new URL(url),p=u.pathname;
   sourceCalls.push(p);
@@ -16,6 +16,7 @@ const supabase=new SupabaseSource({url:'https://fixture.supabase.co',anonKey:'sb
   if(p.endsWith('/superadmin_backup_start'))return J({job_id:'job',manifest:{format:'MYLIB_FULL_BACKUP',version:1,schema:'public',tables:[{table:'test',row_count:1,columns:['id','n']}]},consistency:'fixture'});
   if(p.endsWith('/superadmin_backup_snapshot_page'))return new Response('{"table":"test","offset":0,"total":1,"rows":[{"id":"x","n":1234567890123456789012345}]}');
   if(p.endsWith('/superadmin_backup_finish'))return J(true);
+  if(p.endsWith('/mylib_backup_storage_totals'))return J([{bucket:'fixture',object_count:expectedCount,object_bytes:expectedBytes,unknown_sizes:0}]);
   if(p==='/storage/v1/bucket')return J([{id:'fixture',name:'fixture',public:false}]);
   if(p==='/storage/v1/object/list/fixture'){
     const args=JSON.parse(options.body);
@@ -35,6 +36,11 @@ assert(sourceCalls.some(x=>x.endsWith('/superadmin_backup_finish')));
 const inv=await supabase.inventory();
 assert.equal(inv.objects.length,1);assert.equal(inv.objects[0].path,'folder/a.txt');
 assert.deepEqual(await supabase.download(inv.objects[0]),file);
+expectedCount=2;
+await assert.rejects(()=>supabase.inventory(),/completeness check failed/);
+expectedCount=1;expectedBytes=file.length+1;
+await assert.rejects(()=>supabase.inventory(),/completeness check failed/);
+expectedBytes=file.length;
 assert.throws(()=>new SupabaseSource({url:'https://fixture.supabase.co',anonKey:'sb_secret_fixture',email:'a',password:'p'}));
 let kv;
 const stateToken='a'.repeat(64),stateURL='https://mylib-backup-token-state.fixture.workers.dev/v1/refresh';
