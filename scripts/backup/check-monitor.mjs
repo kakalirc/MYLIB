@@ -69,3 +69,21 @@ for(const apiError of [false,true]){
   assert.equal(f.calls.length,2);assert(f.calls.every(x=>x.name==='mylib_backup_monitor_view'));
 }
 console.log('Read-only recovery guide renders for Superadmin, copies commands, and survives API errors; no restore or write calls.');
+
+
+// Cloud receipt and heartbeat evidence remain separate from manual and V5 status.
+const {cloudStatus,laptopReport}=require('../../superadmin-backup-monitor.js');
+const cloudModel={server_now:'2026-12-13T08:40:00Z',points:[{backup_day:'2026-12-13',cloud_verified_at:null}],cloud_receipts:[],cloud_attempts:[]};
+assert.equal(cloudStatus(cloudModel,'2026-12-13').label,'Local verified — cloud unconfirmed');
+cloudModel.cloud_attempts=[{expected_day:'2026-12-13',state:'failed'}];
+assert.equal(dayStatus(cloudModel,'2026-12-13').tone,'bad');
+cloudModel.cloud_receipts=[{backup_day:'2026-12-13',mode:'acceptance'}];
+assert.equal(dayStatus(cloudModel,'2026-12-13').label,'Cloud verified (laptop test)');
+cloudModel.cloud_receipts[0].mode='scheduled';
+assert.equal(dayStatus(cloudModel,'2026-12-13').label,'Cloud verified (automatic)');
+assert.equal(laptopReport(cloudModel).tone,'neutral');
+cloudModel.cloud_laptop={observed_at:'2026-12-13T08:35:00Z',schedule_enabled:true,task_state:'ready'};
+assert.equal(laptopReport(cloudModel).tone,'good');
+cloudModel.server_now='2026-12-13T10:10:00Z';
+assert.equal(laptopReport(cloudModel).tone,'warn');
+console.log('Cloud dashboard evidence, failure, and heartbeat freshness tests passed.');
