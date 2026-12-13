@@ -83,7 +83,7 @@ export async function checkRcloneFiles({files,exe,config,password,testTarget,tim
     const args=['checksum','sha256',sums,target,'--download','--one-way','--files-from-raw',names,'--match',match,
       '--config',config,'--ask-password=false','--checkers','4','--retries','1','--low-level-retries','3',
       '--contimeout','20s','--timeout','2m','--log-level','ERROR'];
-    if(testTarget===undefined)args.push('--onedrive-access-scopes','Files.Read offline_access','--onedrive-disable-site-permission');
+    if(testTarget===undefined)args.push('--onedrive-access-scopes','Files.Read offline_access','--onedrive-disable-site-permission=false');
     await executeRclone(exe,args,{env:minimalRcloneEnvironment(password),timeout});
     // Refuse success if even one expected file was absent/skipped, even if a
     // future rclone version returned zero exit status for a filtered entry.
