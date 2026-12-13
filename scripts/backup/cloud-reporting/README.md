@@ -37,7 +37,7 @@ test); future receipts are labelled scheduled verification. A prior verified
 receipt is historical evidence and not proof every cloud file remains available
 now. Manual receipts are separate.
 
-The reporter runs every 30 minutes from 10:30 through 23:30 IST and on logon
+The reporter runs every 30 minutes from 10:10 through 23:40 IST and on logon
 while the laptop is logged on. It also starts immediately when installed.
 An unavailable/stale report is never presented as fresh proof. It retains a
 local acknowledgement journal to retry undelivered dated receipts; the server
@@ -49,5 +49,5 @@ To pause reporting only:
 
     Disable-ScheduledTask -TaskName 'MYLIB Cloud Dashboard Reporting'
 
-This does not pause the other two tasks. The standalone reporter cannot restore
+It skips reporting when V5 is running, to avoid interfering with the dedicated backup identity’s active session. This does not pause the other two tasks. The standalone reporter cannot restore
 or test disaster recovery. An independent isolated restore drill remains pending.
