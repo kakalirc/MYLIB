@@ -359,6 +359,10 @@ if (location.hostname !== 'app.libeducation.com') {
   .topbar .brand-sub { color: #cfcabe; font-size: 12.5px; }
   .topbar .who { color: #cfcabe; font-size: 12px; }
   .topbar .spacer { flex: 1; }
+  /* Sync button sits on the dark top bar in every login; its drop-down stays dark text on paper. */
+  .topbar .lib-sync-menu > summary { color: #f3efe6; border-color: #56616e !important; background: #2d3743; }
+  .topbar .lib-sync-menu > summary:hover { background: #3a4552; }
+  .topbar .lib-sync-menu > div { color: var(--ink); }
   .btn-logout { background: transparent; border: 1px solid #55504a; color: #ede7d3; }
   .btn-logout:hover { border-color: #8a8378; }
 
@@ -1055,7 +1059,7 @@ const APP_VERSION = '2026.11.1';
 const APP_LINK_LINES = ['Stable Release: https://app.libeducation.com', 'Latest Release: https://app.kakali.workers.dev/', 'LIB Education Website: https://www.libeducation.com/'];
 // Demo messages go to families who have no app login yet, so they carry only the website link.
 const WEBSITE_LINK_LINE = APP_LINK_LINES.find(l => /Website/.test(l)) || 'LIB Education Website: https://www.libeducation.com/';
-const BUILD_TIMESTAMP = '2026-12-16 20:30 IST'; // Version + build date in app footer and login footer
+const BUILD_TIMESTAMP = '2026-12-16 20:40 IST'; // Version + build date in app footer and login footer
 const SUPABASE_URL = window.LIB_SUPABASE_CONFIG.url;
 const SUPABASE_ANON_KEY = window.LIB_SUPABASE_CONFIG.publishableKey;
 const EMAIL_DOMAIN = 'lib-education.local';
