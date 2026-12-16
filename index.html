@@ -15579,6 +15579,7 @@ async function undoPaymentInitiation(id) {
   if (!error) {
     const s = data.subscriptions.find(x=>x.id===id);
     if (s) { s.paymentReference = ''; s.paymentRemarks = ''; }
+    payCheckoutSelected.add(id); // ready to pay again
     render();
   }
 }
