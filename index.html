@@ -1073,7 +1073,7 @@ const APP_VERSION = '2026.11.1';
 const APP_LINK_LINES = ['Stable Release: https://app.libeducation.com', 'Latest Release: https://app.kakali.workers.dev/', 'LIB Education Website: https://www.libeducation.com/'];
 // Demo messages go to families who have no app login yet, so they carry only the website link.
 const WEBSITE_LINK_LINE = APP_LINK_LINES.find(l => /Website/.test(l)) || 'LIB Education Website: https://www.libeducation.com/';
-const BUILD_TIMESTAMP = '2026-12-16 21:05 IST'; // Version + build date in app footer and login footer
+const BUILD_TIMESTAMP = '2026-12-16 21:10 IST'; // Version + build date in app footer and login footer
 const SUPABASE_URL = window.LIB_SUPABASE_CONFIG.url;
 const SUPABASE_ANON_KEY = window.LIB_SUPABASE_CONFIG.publishableKey;
 const EMAIL_DOMAIN = 'lib-education.local';
@@ -22130,7 +22130,11 @@ function goToFeeRequests() {
   const find = (tries) => {
     const el = document.querySelector('.fee-requests-card');
     if (!el) { if (tries > 0) setTimeout(() => find(tries - 1), 60); return; }
-    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // On computers the section menu is pinned to the top of the screen; stop the scroll just below it.
+    const nav = document.querySelector('.student-nav');
+    const navBox = nav && getComputedStyle(nav).position === 'sticky' ? nav.getBoundingClientRect() : null;
+    const offset = navBox ? (parseFloat(getComputedStyle(nav).top) || 0) + navBox.height + 12 : 12;
+    window.scrollTo({ top: Math.max(0, window.scrollY + el.getBoundingClientRect().top - offset), behavior: 'smooth' });
     el.classList.add('fee-requests-flash');
     setTimeout(() => el.classList.remove('fee-requests-flash'), 2200);
   };
