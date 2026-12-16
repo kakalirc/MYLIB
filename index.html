@@ -1055,7 +1055,7 @@ const APP_VERSION = '2026.11.1';
 const APP_LINK_LINES = ['Stable Release: https://app.libeducation.com', 'Latest Release: https://app.kakali.workers.dev/', 'LIB Education Website: https://www.libeducation.com/'];
 // Demo messages go to families who have no app login yet, so they carry only the website link.
 const WEBSITE_LINK_LINE = APP_LINK_LINES.find(l => /Website/.test(l)) || 'LIB Education Website: https://www.libeducation.com/';
-const BUILD_TIMESTAMP = '2026-12-16 20:20 IST'; // Version + build date in app footer and login footer
+const BUILD_TIMESTAMP = '2026-12-16 20:30 IST'; // Version + build date in app footer and login footer
 const SUPABASE_URL = window.LIB_SUPABASE_CONFIG.url;
 const SUPABASE_ANON_KEY = window.LIB_SUPABASE_CONFIG.publishableKey;
 const EMAIL_DOMAIN = 'lib-education.local';
@@ -20435,7 +20435,7 @@ function renderStudentReportCards(student, viewMonth, monthSetterFn, titlePrefix
           ${upiQrImage ? `<div style="margin:10px 0"><img src="${escAttr(upiQrImage)}" alt="UPI QR code" style="max-width:260px; border:1px solid var(--line); border-radius:8px"></div>` : '<div class="hint">LIB Education has not set up a QR code yet — contact the admin.</div>'}
         `}
         <div style="font-size:20px;font-weight:700;margin-top:8px">Amount: ₹${payCheckoutInfo.total.toFixed(2)}</div>
-        <div class="hint" style="font-size:15px;margin-top:4px">Unique ID (enter this in your UPI app's "Add note" field): <b style="color:var(--brick)">${esc(payCheckoutInfo.reference)}</b></div>
+        <div class="hint" style="font-size:15px;margin-top:4px">Unique ID (enter this in your UPI app's "Add note" field): <b style="color:var(--brick)">${esc(payCheckoutInfo.reference)}</b> <button type="button" class="btn-small" style="font-size:12px;padding:2px 10px;vertical-align:middle" onclick="copyText('${escAttr(payCheckoutInfo.reference)}', this)" title="Copy Unique ID">Copy</button></div>
         <div class="hint" style="margin-top:8px">This helps LIB Education match your payment quickly. Payments are confirmed manually — it may take a little time to reflect here.</div>
         <div class="hint" style="margin-top:8px">Please take a screenshot of your payment confirmation and share it with LIB Admin — this helps mark your payment as paid faster.</div>
         <div class="row-form" style="margin-top:12px">
