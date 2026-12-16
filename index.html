@@ -1031,6 +1031,8 @@ if (location.hostname !== 'app.libeducation.com') {
   .student-fees-due > span:nth-child(2), .student-big-link > span:nth-child(2) { flex:1; }
   .student-fees-due span:first-child, .student-big-link span:first-child { font-size:24px; }
   .student-fees-due small, .student-big-link small { display:block; color:var(--muted); font-size:12px; margin-top:2px; }
+  .student-fees-due-go { flex:none; padding:7px 12px; border-radius:8px; background:var(--forest); color:#fff; font-weight:700; font-size:13px; white-space:nowrap; }
+  .student-fees-due.is-waiting { border:1px solid var(--line); background:#f1f0ec; }
   .student-fees-note { margin:0 0 10px; }
   @media (max-width: 700px) {
     body:has(.student-nav) { padding-bottom:84px; }
@@ -1069,7 +1071,7 @@ const APP_VERSION = '2026.11.1';
 const APP_LINK_LINES = ['Stable Release: https://app.libeducation.com', 'Latest Release: https://app.kakali.workers.dev/', 'LIB Education Website: https://www.libeducation.com/'];
 // Demo messages go to families who have no app login yet, so they carry only the website link.
 const WEBSITE_LINK_LINE = APP_LINK_LINES.find(l => /Website/.test(l)) || 'LIB Education Website: https://www.libeducation.com/';
-const BUILD_TIMESTAMP = '2026-12-16 20:55 IST'; // Version + build date in app footer and login footer
+const BUILD_TIMESTAMP = '2026-12-16 21:00 IST'; // Version + build date in app footer and login footer
 const SUPABASE_URL = window.LIB_SUPABASE_CONFIG.url;
 const SUPABASE_ANON_KEY = window.LIB_SUPABASE_CONFIG.publishableKey;
 const EMAIL_DOMAIN = 'lib-education.local';
@@ -22103,12 +22105,25 @@ window.studentPortalNavHtml = studentPortalNavHtml;
 function studentSectionTitleHtml(title, sub) {
   return '<div class="student-section-title"><h1>' + title + '</h1>' + (sub ? '<p>' + sub + '</p>' : '') + '</div>';
 }
+// Home "Fees due" box for student and parent logins. Requests already started by UPI show as a grey
+// "waiting to confirm" box instead, so nobody is asked to pay twice.
+function feesDueHomeBoxHtml(requests, onclickJs, note) {
+  if (!requests.length) return '';
+  const toPay = requests.filter(r => !paymentInitiated(r));
+  const sum = list => list.reduce((a, r) => a + (r.amountPaid || 0), 0);
+  const subjects = [...new Set(toPay.map(r => subjectName(r.subjectId)).filter(n => n && n !== '—'))].join(', ');
+  if (toPay.length) {
+    return '<button type="button" class="student-fees-due" onclick="' + onclickJs + '">'
+      + '<span aria-hidden="true">💳</span><span><b>Fees due: ' + payAmountLabel(sum(toPay)) + '</b>'
+      + (subjects ? '<small>' + esc(subjects) + '</small>' : '')
+      + '<small>' + note + '</small></span><span class="student-fees-due-go">Pay now ›</span></button>';
+  }
+  return '<button type="button" class="student-fees-due is-waiting" onclick="' + onclickJs + '">'
+    + '<span aria-hidden="true">⏳</span><span><b>Payment sent: ' + payAmountLabel(sum(requests)) + '</b>'
+    + '<small>Waiting for LIB Education to confirm. Nothing more to pay for now.</small></span><span aria-hidden="true">›</span></button>';
+}
 function studentFeesDueHomeHtml(student) {
-  const due = pendingFeeRequests(student.id);
-  if (!due.length) return '';
-  const total = due.reduce((a, r) => a + (r.amountPaid || 0), 0);
-  return '<button type="button" class="student-fees-due" onclick="setStudentPortalSection(\'me\',\'fees\')">'
-    + '<span aria-hidden="true">💳</span><span><b>Fees due: ₹' + total.toFixed(2) + '</b><small>For parents: tap to see the details and pay</small></span><span aria-hidden="true">›</span></button>';
+  return feesDueHomeBoxHtml(pendingFeeRequests(student.id), "setStudentPortalSection('me','fees')", 'For parents: tap to see the details and pay');
 }
 function studentHomeHtml(student) {
   const _mySubjs = byName(subjectsForStudent(student.id));
@@ -22126,9 +22141,9 @@ function studentHomeHtml(student) {
     <div class="s-theme-row"><span class="s-theme-label">Theme</span>${_dotsHtml}</div>
   </div>`;
   const focus = typeof window.studentV2FocusHtml === 'function' ? window.studentV2FocusHtml(student) : studentTodayClassHtml(student);
-  return studentFeeOverdueBanner(student)
+  return studentFeesDueHomeHtml(student)
+    + studentFeeOverdueBanner(student)
     + welcomeHtml
-    + studentFeesDueHomeHtml(student)
     + focus
     + studentTeacherNoteHtml()
     + studentXpHtml(student)
@@ -22296,10 +22311,8 @@ function parentFamilyHtml(kids, child) {
   }).join('') + '</div>';
 }
 function parentFeesDueHomeHtml(kids, child) {
-  const total = kids.length > 1 ? parentFeesDueTotal(kids) : parentFeesDueTotal([child]);
-  if (!total) return '';
-  return '<button type="button" class="student-fees-due" onclick="setParentPortalSection(\'fees\')">'
-    + '<span aria-hidden="true">💳</span><span><b>Fees due: ₹' + total.toFixed(2) + '</b><small>' + (kids.length > 1 ? 'For all your children. ' : '') + 'Tap to see the details and pay</small></span><span aria-hidden="true">›</span></button>';
+  const list = (kids.length > 1 ? kids : [child]).flatMap(c => pendingFeeRequests(c.id)).filter(r => (r.amountPaid || 0) > 0);
+  return feesDueHomeBoxHtml(list, "setParentPortalSection('fees')", (kids.length > 1 ? 'For all your children. ' : '') + 'Tap to see the details and pay');
 }
 function parentNextClassHtml(child) {
   const c = parentNextClass(child);
