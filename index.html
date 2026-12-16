@@ -1055,7 +1055,7 @@ const APP_VERSION = '2026.11.1';
 const APP_LINK_LINES = ['Stable Release: https://app.libeducation.com', 'Latest Release: https://app.kakali.workers.dev/', 'LIB Education Website: https://www.libeducation.com/'];
 // Demo messages go to families who have no app login yet, so they carry only the website link.
 const WEBSITE_LINK_LINE = APP_LINK_LINES.find(l => /Website/.test(l)) || 'LIB Education Website: https://www.libeducation.com/';
-const BUILD_TIMESTAMP = '2026-12-16 19:55 IST'; // Version + build date in app footer and login footer
+const BUILD_TIMESTAMP = '2026-12-16 20:00 IST'; // Version + build date in app footer and login footer
 const SUPABASE_URL = window.LIB_SUPABASE_CONFIG.url;
 const SUPABASE_ANON_KEY = window.LIB_SUPABASE_CONFIG.publishableKey;
 const EMAIL_DOMAIN = 'lib-education.local';
@@ -13808,14 +13808,14 @@ const SUPPORT_KB = {
 - Study: My Study Plan (tick topics you have revised), Question Bank (past papers), From your teachers (notes, worksheets and links), online class links and your class schedule.
 - Fun: Knowledge Arena games and the daily challenge for your grade. Game XP is separate from attendance XP.
 - Me → My progress: progress numbers, badges, streak, My Attendance (overall and subject-wise; Attendance % = Present ÷ (Present + Absent + Pending Overdue)), leaderboard and AI 'How am I doing?'.
-- Me → Fees & classes (for parents too): classes left, fee requests, subscription report, payment history with receipts, Ask AI about classes or balance, and the fee calculator. Paying fees: tick the fee requests and press Pay to pay by UPI (put the Unique ID shown in the UPI note, then I Confirm Paid Using UPI), or press Pay online (Razorpay). Payments are confirmed by the office, so they take a little time to show.
+- Me → Fees & classes (for parents too): classes left, fee requests, subscription report, payment history with receipts, Ask AI about classes or balance, and the fee calculator. Paying fees: tick the fee requests and press Show UPI Payment details to pay by UPI (put the Unique ID shown in the UPI note, then I Confirm Paid Using UPI), or press Pay online (Razorpay). Payments are confirmed by the office, so they take a little time to show.
 - Me → My account: your photo (for the Student ID card), My Details, change password and quick login.
 - Chat (💬 at the top) to message your teacher or Admin. Support (at the top) to report a problem.`,
   Parent: `My LIB app guide for Parent. The menu has 5 buttons (at the bottom on phones, at the top on computers): Home, Fees, Classes, Learning and Account.
 - More than one child: tap a child's name at the top of the page (or their card on Home) to switch. Everything below is for that child.
 - Home: one card per child (next class and fees due), a gold "Fees due" box (opens Fees), the next class, classes remaining, attended this month, unread chats and a "Needs your attention" list (fees, homework, practice papers, low attendance). Tap any item to open it.
 - Fees: fees due for each child and the family total, fee requests to pay, low class balance note, subscription report (classes bought, used, left), payment history with receipts (tap Receipt to download or print) and the fee calculator (Rates & Fees).
-- Paying fees: tick the fee requests and press Pay to pay by UPI (UPI ID or QR code; put the Unique ID shown in the UPI note), then I Confirm Paid Using UPI and send the screenshot to the contact number. Or press Pay online (Razorpay). The office confirms each payment by hand. The WhatsApp fee message shows each child's classes, amount and how it was worked out.
+- Paying fees: tick the fee requests and press Show UPI Payment details to pay by UPI (UPI ID or QR code; put the Unique ID shown in the UPI note), then I Confirm Paid Using UPI and send the screenshot to the contact number. Or press Pay online (Razorpay). The office confirms each payment by hand. The WhatsApp fee message shows each child's classes, amount and how it was worked out.
 - Classes: next class, online class links, class schedule (and teacher leave dates) and attendance (summary plus class by class for any month).
 - Learning: AI 'How am I doing?' (if switched on), homework, practice papers, Study Plan, Question Bank (past papers), From your teachers (notes, worksheets, links) and Ask AI.
 - Knowledge Arena: your child plays games and daily challenges from their own Student Login. Game XP is separate from attendance rewards; parents cannot submit game answers on the child's behalf.
@@ -20456,9 +20456,10 @@ function renderStudentReportCards(student, viewMonth, monthSetterFn, titlePrefix
       ${discountRuleHtml(familyDiscountSaved(myPendingRequests), myPendingRequests.some(r => r.discountBasis === 'family' && r.discountPercent > 0))}
       ${payCheckoutMsg ? `<div class="hint" style="color:var(--brick)">${esc(payCheckoutMsg)}</div>` : ''}
       <div class="row-form" style="margin-top:10px">
-        <button class="btn-primary" ${payCheckoutIds.length?'':'disabled'} onclick="startPayCheckout('${escAttr(student.id)}')">Pay ₹${payCheckoutTotal.toFixed(2)}</button>
+        <button class="btn-primary" ${payCheckoutIds.length?'':'disabled'} onclick="startPayCheckout('${escAttr(student.id)}')">Show UPI Payment details</button>
         ${razorpayOn ? `<a href="${escAttr(razorpayFeePage)}" target="_blank" rel="noopener"><button class="btn-small">Pay online (Razorpay)</button></a>` : ''}
       </div>
+      ${payCheckoutIds.length ? `<div class="hint" style="margin-top:4px">Selected total: <b>₹${payCheckoutTotal.toFixed(2)}</b></div>` : ''}
       <div class="hint">LIB Education confirms each payment manually. For any support issue contact LIB Support Team.</div>
     </div>
     ${paymentPanelHtml}
@@ -26194,7 +26195,7 @@ const HELP = {
   'star-teacher-admin': { t:'Star Teacher', b:"<ul><li>A points game for teachers, no money. Tick <b>Show monthly points game to teachers</b> to switch it on; teachers see it after they open or refresh the app.</li><li><b>Game starts on</b>: nothing before this date counts.</li><li>The leaderboard is for admins only. Tap a teacher to see where their points came from. ⬇ Excel downloads the month.</li><li>Points are worked out from the saved classes, homework, papers, plans, demos, renewals and app usage, so changing the start date recounts everything.</li></ul>" },
   'pending-actions': { t:'Pending Action Items', b:"<ul><li>Everything waiting for you, counted on the menu and in the gold strip on your Dashboard. Tap an item to jump to it.</li><li>Counted: today's classes past their time, class timings to correct (00:00 / 01:00 / 02:00), schedule setup (Class Frequency), demos to mark done, homework and practice papers to review, students without a study plan, unread chats, notifications and announcements, and availability not set.</li><li><b>Keep an eye on</b> is a reminder list and is not counted: lesson prep, expiring classes, renewals, low balances, students not seen, late homework or papers, and your open support tickets.</li><li>You can give attendance only for the current month, so mark every class before the month ends.</li></ul>" },
   'teacher-demos': { t:'My Demo Classes', b:"<ul><li>Demo classes the office booked for you.</li><li>After you give a demo, press <b>✓ Mark done</b> and add a line on how it went. Until then it shows under Pending Action Items.</li><li>If the student joins, the office marks it Converted and you get a ₹100 demo bonus in that month's payroll.</li></ul>" },
-  'pay-fees': { t:'Paying fees', b:"<ul><li>Fee requests are the fees due. They are added to the classes balance only after the payment is confirmed.</li><li><b>Pay by UPI</b>: tick the requests, press Pay ₹…, pay with the UPI ID or QR code and put the Unique ID shown in your UPI app's note. Then press I Confirm Paid Using UPI and send the screenshot to the contact number.</li><li><b>Pay online (Razorpay)</b>: opens the payment page for card, UPI or net banking. Type the student's name so we can match it.</li><li>LIB Education confirms every payment by hand, so it can take a little time to show as paid.</li><li><b>Bulk discount</b>: all your children's classes are added up for the discount. Pay all the fees due together to keep it; if only part is paid, the discount is worked out again on the classes paid for.</li></ul>" },
+  'pay-fees': { t:'Paying fees', b:"<ul><li>Fee requests are the fees due. They are added to the classes balance only after the payment is confirmed.</li><li><b>Pay by UPI</b>: tick the requests, press Show UPI Payment details, pay with the UPI ID or QR code and put the Unique ID shown in your UPI app's note. Then press I Confirm Paid Using UPI and send the screenshot to the contact number.</li><li><b>Pay online (Razorpay)</b>: opens the payment page for card, UPI or net banking. Type the student's name so we can match it.</li><li>LIB Education confirms every payment by hand, so it can take a little time to show as paid.</li><li><b>Bulk discount</b>: all your children's classes are added up for the discount. Pay all the fees due together to keep it; if only part is paid, the discount is worked out again on the classes paid for.</li></ul>" },
 };
 
 // ════════════════════════════════════════════════════════════════
