@@ -1032,6 +1032,8 @@ if (location.hostname !== 'app.libeducation.com') {
   .student-fees-due span:first-child, .student-big-link span:first-child { font-size:24px; }
   .student-fees-due small, .student-big-link small { display:block; color:var(--muted); font-size:12px; margin-top:2px; }
   .student-fees-due-go { flex:none; padding:7px 12px; border-radius:8px; background:var(--forest); color:#fff; font-weight:700; font-size:13px; white-space:nowrap; }
+  .fee-requests-card { scroll-margin-top: 12px; transition: box-shadow .3s, border-color .3s; }
+  .fee-requests-card.fee-requests-flash { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(201,162,39,.45); }
   .student-fees-due.is-waiting { border:1px solid var(--line); background:#f1f0ec; }
   .student-fees-note { margin:0 0 10px; }
   @media (max-width: 700px) {
@@ -1071,7 +1073,7 @@ const APP_VERSION = '2026.11.1';
 const APP_LINK_LINES = ['Stable Release: https://app.libeducation.com', 'Latest Release: https://app.kakali.workers.dev/', 'LIB Education Website: https://www.libeducation.com/'];
 // Demo messages go to families who have no app login yet, so they carry only the website link.
 const WEBSITE_LINK_LINE = APP_LINK_LINES.find(l => /Website/.test(l)) || 'LIB Education Website: https://www.libeducation.com/';
-const BUILD_TIMESTAMP = '2026-12-16 21:00 IST'; // Version + build date in app footer and login footer
+const BUILD_TIMESTAMP = '2026-12-16 21:05 IST'; // Version + build date in app footer and login footer
 const SUPABASE_URL = window.LIB_SUPABASE_CONFIG.url;
 const SUPABASE_ANON_KEY = window.LIB_SUPABASE_CONFIG.publishableKey;
 const EMAIL_DOMAIN = 'lib-education.local';
@@ -20461,7 +20463,7 @@ function renderStudentReportCards(student, viewMonth, monthSetterFn, titlePrefix
       </div>
     </div>` : '';
   const pendingRequestsCard = myPendingRequests.length ? `
-    <div class="card">
+    <div class="card fee-requests-card">
       <h2>${titlePrefix} Fee Requests ${helpBtn('pay-fees')}</h2>
       <div class="hint">Awaiting payment — these do not count toward the class balance above until paid. Select the ones you're paying now.</div>
       <div class="table-scroll"><table>
@@ -22122,8 +22124,20 @@ function feesDueHomeBoxHtml(requests, onclickJs, note) {
     + '<span aria-hidden="true">⏳</span><span><b>Payment sent: ' + payAmountLabel(sum(requests)) + '</b>'
     + '<small>Waiting for LIB Education to confirm. Nothing more to pay for now.</small></span><span aria-hidden="true">›</span></button>';
 }
+// Opens Fees and scrolls to the Fee Requests card (tick boxes + Pay buttons), with a short gold flash.
+function goToFeeRequests() {
+  if (currentRole === 'Parent') setParentPortalSection('fees'); else setStudentPortalSection('me', 'fees');
+  const find = (tries) => {
+    const el = document.querySelector('.fee-requests-card');
+    if (!el) { if (tries > 0) setTimeout(() => find(tries - 1), 60); return; }
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    el.classList.add('fee-requests-flash');
+    setTimeout(() => el.classList.remove('fee-requests-flash'), 2200);
+  };
+  setTimeout(() => find(15), 60);
+}
 function studentFeesDueHomeHtml(student) {
-  return feesDueHomeBoxHtml(pendingFeeRequests(student.id), "setStudentPortalSection('me','fees')", 'For parents: tap to see the details and pay');
+  return feesDueHomeBoxHtml(pendingFeeRequests(student.id), "goToFeeRequests()", 'For parents: tap to see the details and pay');
 }
 function studentHomeHtml(student) {
   const _mySubjs = byName(subjectsForStudent(student.id));
@@ -22312,7 +22326,7 @@ function parentFamilyHtml(kids, child) {
 }
 function parentFeesDueHomeHtml(kids, child) {
   const list = (kids.length > 1 ? kids : [child]).flatMap(c => pendingFeeRequests(c.id)).filter(r => (r.amountPaid || 0) > 0);
-  return feesDueHomeBoxHtml(list, "setParentPortalSection('fees')", (kids.length > 1 ? 'For all your children. ' : '') + 'Tap to see the details and pay');
+  return feesDueHomeBoxHtml(list, "goToFeeRequests()", (kids.length > 1 ? 'For all your children. ' : '') + 'Tap to see the details and pay');
 }
 function parentNextClassHtml(child) {
   const c = parentNextClass(child);
