@@ -363,6 +363,16 @@ if (location.hostname !== 'app.libeducation.com') {
   .topbar .lib-sync-menu > summary { color: #f3efe6; border-color: #56616e !important; background: #2d3743; }
   .topbar .lib-sync-menu > summary:hover { background: #3a4552; }
   .topbar .lib-sync-menu > div { color: var(--ink); }
+  .portal-burger, .portal-menu-panel { display: none; }
+  @media (max-width: 700px) {
+    .topbar.has-portal-burger .portal-burger { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 700; padding: 7px 12px; }
+    .topbar.has-portal-burger .tb-phone-more { display: none; }
+    .portal-menu-panel { display: flex; flex-direction: column; gap: 2px; padding: 8px; margin: -8px 0 14px; position: relative; z-index: 50; }
+    .portal-menu-item { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); font: 600 15px 'Work Sans', sans-serif; cursor: pointer; }
+    .portal-menu-item span { font-size: 20px; width: 26px; text-align: center; }
+    .portal-menu-item.active { background: rgba(60,94,66,.1); color: var(--forest); }
+    .portal-menu-sep { height: 1px; background: var(--line); margin: 4px 6px; }
+  }
   .btn-logout { background: transparent; border: 1px solid #55504a; color: #ede7d3; }
   .btn-logout:hover { border-color: #8a8378; }
 
@@ -1059,7 +1069,7 @@ const APP_VERSION = '2026.11.1';
 const APP_LINK_LINES = ['Stable Release: https://app.libeducation.com', 'Latest Release: https://app.kakali.workers.dev/', 'LIB Education Website: https://www.libeducation.com/'];
 // Demo messages go to families who have no app login yet, so they carry only the website link.
 const WEBSITE_LINK_LINE = APP_LINK_LINES.find(l => /Website/.test(l)) || 'LIB Education Website: https://www.libeducation.com/';
-const BUILD_TIMESTAMP = '2026-12-16 20:40 IST'; // Version + build date in app footer and login footer
+const BUILD_TIMESTAMP = '2026-12-16 20:55 IST'; // Version + build date in app footer and login footer
 const SUPABASE_URL = window.LIB_SUPABASE_CONFIG.url;
 const SUPABASE_ANON_KEY = window.LIB_SUPABASE_CONFIG.publishableKey;
 const EMAIL_DOMAIN = 'lib-education.local';
@@ -9830,7 +9840,7 @@ async function logout(options = {}) {
   teacherDailyTip = null; teacherDailyTipPending = null; teacherDailyTipCheckStarted = false; teacherDailyTipClaiming = false;
   teacherOnboardingLoaded = false; teacherOnboardingCompleted = false; teacherOnboardingDeferredThisSession = false; teacherOnboardingReplayActive = false; teacherOnboardingSaving = false; teacherOnboardingStep = 0;
   weeklyPatternTeacherId = ''; weeklyPatternAdminFreqLoaded = false;
-  isLoggedIn = false; currentUsername = ''; currentRole = ''; currentLinkedId = ''; currentUserId = ''; parentSelectedChildId = ''; parentSection = 'home'; studentSection = 'home'; studentMeSection = 'progress'; pwIsDefault = false; userMsg.changePw = ''; spAssignments = []; spPapers = {}; spOpen = null; spPhotoUrls = {};
+  isLoggedIn = false; currentUsername = ''; currentRole = ''; currentLinkedId = ''; currentUserId = ''; parentSelectedChildId = ''; parentSection = 'home'; studentSection = 'home'; portalMenuOpen = false; studentMeSection = 'progress'; pwIsDefault = false; userMsg.changePw = ''; spAssignments = []; spPapers = {}; spOpen = null; spPhotoUrls = {};
   biometricOfferShown = false; // allow the enrollment banner on the next password login
   dangerZoneUnlocked = false; unlockPasswordAttempt = ''; unlockMsg = '';
   // Financial records shouldn't linger in memory once someone has signed out.
@@ -26089,11 +26099,43 @@ function changePasswordCardHtml() {
       </div>
     </div>`;
 }
+// Phone ☰ menu for student and parent logins: the same sections as the bottom bar, plus Help, Support and Log out.
+let portalMenuOpen = false;
+function togglePortalMenu() { portalMenuOpen = !portalMenuOpen; render(); }
+function portalMenuGo(key) {
+  portalMenuOpen = false;
+  chatPanelOpen = false;
+  if (currentRole === 'Parent') setParentPortalSection(key); else setStudentPortalSection(key);
+  render();
+  window.scrollTo(0, 0);
+}
+function portalMenuAction(what) {
+  portalMenuOpen = false;
+  if (what === 'logout') { logout(); return; }
+  render();
+  if (what === 'help') toggleHelpAi();
+  else if (what === 'support') openSupportModal();
+}
+function portalMenuPanelHtml() {
+  if (!portalMenuOpen || (currentRole !== 'Student' && currentRole !== 'Parent')) return '';
+  const isParent = currentRole === 'Parent';
+  const sections = isParent ? PARENT_SECTIONS : STUDENT_SECTIONS;
+  const active = isParent ? parentSection : studentSection;
+  const openTickets = data.supportTickets.filter(t => t.status !== 'resolved').length;
+  return `<div class="portal-menu-panel card" role="menu" aria-label="Menu">
+      ${sections.map(x => `<button type="button" role="menuitem" class="portal-menu-item${x.key === active && !chatPanelOpen ? ' active' : ''}" onclick="portalMenuGo('${x.key}')"><span aria-hidden="true">${x.icon}</span>${x.label}</button>`).join('')}
+      <div class="portal-menu-sep"></div>
+      <button type="button" role="menuitem" class="portal-menu-item" onclick="portalMenuAction('help')"><span aria-hidden="true">❓</span>Help</button>
+      <button type="button" role="menuitem" class="portal-menu-item" onclick="portalMenuAction('support')"><span aria-hidden="true">🛟</span>Support${openTickets ? ` (${openTickets})` : ''}</button>
+      <button type="button" role="menuitem" class="portal-menu-item" style="color:var(--brick)" onclick="portalMenuAction('logout')"><span aria-hidden="true">↪</span>Log out</button>
+    </div>`;
+}
 function renderPortalShell(bodyHtml) {
   const app = document.getElementById('app');
   const _sy = window.scrollY;
   app.innerHTML = `
-    <div class="topbar${currentRole === 'Teacher' ? ' is-teacher' : ''}">
+    <div class="topbar${currentRole === 'Teacher' ? ' is-teacher' : (currentRole === 'Student' || currentRole === 'Parent') ? ' has-portal-burger' : ''}">
+      ${currentRole === 'Student' || currentRole === 'Parent' ? `<button type="button" class="btn-small portal-burger" aria-expanded="${portalMenuOpen}" aria-label="Menu" onclick="togglePortalMenu()">${portalMenuOpen ? '✕' : '☰'} Menu</button>` : ''}
       <img src="${LOGO_SRC}" alt="LIB Education">
       <div class="brand-sub">My LIB</div>
       <div class="spacer"></div>
@@ -26109,6 +26151,7 @@ function renderPortalShell(bodyHtml) {
       <button class="btn-small tb-phone-more" onclick="openSupportModal()">Support${data.supportTickets.filter(t=>t.status!=='resolved').length ? ` (${data.supportTickets.filter(t=>t.status!=='resolved').length})` : ''}</button>
       <button class="btn-logout btn-small tb-phone-more" onclick="logout()">Log out</button>
     </div>
+    ${portalMenuPanelHtml()}
     ${currentRole==='Student' || currentRole==='Parent' || currentRole==='Teacher' ? '' : `<div class="tagline">Your classes for the selected month.</div>`}
     ${appRealtimeNoticeHtml()}
     ${pwIsDefault ? `<div class="card" style="border-color:var(--brick)"><b>Please change your password.</b> It is still the same as your login ID, so anyone who knows your login ID could log in. <button class="btn-small btn-primary" onclick="${currentRole==='Student' ? 'openStudentSettings()' : currentRole==='Parent' ? 'openParentAccount()' : currentRole==='Teacher' ? 'openTeacherPasswordBox()' : "document.getElementById('curPass').scrollIntoView({behavior:'smooth',block:'center'});document.getElementById('curPass').focus()"}">Change it now</button></div>` : ''}
