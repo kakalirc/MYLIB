@@ -11380,6 +11380,36 @@ function studentParentLoginHtml(s) {
   if (!parents.length) return `<div class="row-form" style="margin:6px 0 0"><span class="hint">Parent login: none yet. Make one on the Parents page (Create all parent logins).</span> <button class="btn-small" onclick="setTab('parents')">Parents page</button></div>`;
   return parents.map(u => `<div class="row-form" style="margin:6px 0 0"><span class="hint">Send parent login (${esc(u.username)})${u.archived ? ' (archived)' : ''}:</span> ${parentLoginWaHtml(u)} <button class="btn-small" onclick="openParentLoginPage('${u.id}')">Open</button></div>`).join('');
 }
+function combinedStudentLoginHtml(s) {
+  if (currentRole !== 'Admin') return '';
+  const students = [...new Set(loginsForStudent(s.id).filter(u => !u.archived && u.username).map(u => u.username))];
+  const parentIds = new Set(data.parentStudents.filter(m => m.studentId === s.id).map(m => m.parentUserId));
+  const parents = [...new Set(data.users.filter(u => u.role === 'Parent' && parentIds.has(u.id) && !u.archived && u.username).map(u => u.username))];
+  const phones = new Map();
+  const add = (raw, label) => {
+    const key = phoneKey(raw);
+    if (!key) return;
+    const labels = phones.get(key) || new Set();
+    labels.add(label);
+    phones.set(key, labels);
+  };
+  phoneNumbersFor(s.id, 'parent').forEach(p => add(p.number, 'Parent'));
+  phoneNumbersFor(s.id, 'student').forEach(p => add(p.number, 'Student'));
+  add(s.mobileNumber, 'Main');
+  const message = [
+    'Dear Parent,', '', 'MY LIB login details for ' + s.name + ':', '',
+    'Student Login ID: ' + (students.join(', ') || 'Not set up yet'),
+    'Parent Login ID: ' + (parents.join(', ') || 'Not set up yet'), '',
+    'For first-time login, use the initial password provided by LIB Education. If your initial password was set to your Login ID, use that ID. If you have changed your password, continue using your existing password.',
+    '', ...APP_LINK_LINES, '', 'Regards,', 'LIB Education'
+  ].join('\n');
+  if (!students.length && !parents.length) return '<div class="hint">Create a student or parent login before sending combined details.</div>';
+  return `<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">Send Combined Login Details via WhatsApp</summary>
+    <div class="hint" style="margin-top:8px">Review the message, select recipients, then open WhatsApp individually for each selected number. Only send to authorised recipients.</div>
+    <textarea readonly aria-label="Combined login message preview" rows="12" style="width:100%;box-sizing:border-box;margin:8px 0">${esc(message)}</textarea>
+    ${phones.size ? [...phones].map(([phone, labels]) => `<div class="row-form"><label><input type="checkbox" onchange="this.closest('.row-form').querySelector('[data-combined-send]').hidden=!this.checked"> ${esc([...labels].join(' / '))} — ${esc(phone)}</label><span data-combined-send hidden>${waButtonHtml(phone, '📤 Send', message)}</span></div>`).join('') : '<div class="hint">No registered mobile numbers available.</div>'}
+    </details>`;
+}
 function openParentLoginPage(userId) { selectedParentUserId = userId; addingChildToParentId = null; resettingUserId = null; setTab('parents'); }
 function bulkStudentCardHtml() {
   const head = `<h2>Create all student logins <button class="help-btn" onclick="openHelp('bulk-students',event)">?</button></h2>
@@ -17349,6 +17379,7 @@ function renderStudents() {
     </div>
     ${logins.filter(u => student.code && (u.username || '').toLowerCase() === String(student.code).toLowerCase()).map(u => `<div class="row-form" style="margin:6px 0 0"><span class="hint">Send login details:</span> ${studentLoginWaHtml(student, u)}</div>`).join('')}
     ${studentParentLoginHtml(student)}
+    ${combinedStudentLoginHtml(student)}
     ${isCreatingLogin ? `
       ${loginCreateMsg ? `<div class="hint" style="color:var(--brick)">${esc(loginCreateMsg)}</div>` : ''}
       <div class="row-form" style="margin-top:8px">
@@ -17491,7 +17522,6 @@ function renderStudents() {
 
       </div>
       <div class="student-section" style="background:#f0f0f4">
-      <h3>Login ID</h3>
       <h3>Login ID</h3>
       ${loginHtml}
       </div>`;
