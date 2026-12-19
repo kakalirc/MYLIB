@@ -37,23 +37,31 @@ function Get-MYLIBMaintenanceReport($Cfg) {
         try{if($Value -is [string] -and $Value -cmatch '^\d{4}-\d\d-\d\d$'){return [DateTime]::ParseExact($Value,'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture).ToString('yyyy-MM-dd')}}catch{}
         return $null
     }
+    # The approved active OneDrive root and folder can carry the normal
+    # Files On-Demand reparse attribute without being a junction or symlink.
+    # Only inspect names; never recurse, hydrate, read or hash active files.
+    function Assert-ActiveMetadataDirectory([string]$Path) {
+        $item=Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        if(-not $item.PSIsContainer -or $item.LinkType){throw 'Unexpected active folder link.'}
+    }
     function ReadInventory([string]$Path,[bool]$IncludeBytes) {
-        Assert-RealPath $Path $true
+        if($IncludeBytes){Assert-RealPath $Path $true}
+        else{Assert-ActiveMetadataDirectory $Path}
         $days=New-Object 'System.Collections.Generic.List[string]'
         [long]$size=0
         foreach($f in (Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop)){
-            if($f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)){
-                # Active placeholders may be reparse points. No file bytes are
-                # opened for inventory; do not trust redirected archive entries.
-                if($IncludeBytes -or $f.PSIsContainer){throw 'Inventory not confirmed'}
-                # A OneDrive placeholder is allowed only as a name observation.
+            if($IncludeBytes -and ($f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.LinkType)){throw 'Archive inventory not confirmed'}
+            if($f.Name -cnotmatch '^(?:snap-\d{4}-\d\d-\d\d|(?:db|blob)-[a-f0-9]{64})\.enc$'){
+                if($f.Name -match '^(?:snap-|db-|blob-)'){throw 'Unexpected encrypted name'}
+                continue
             }
+            # Same active path policy as the existing verified retirement
+            # inventory: permit file placeholders, not linked or directory
+            # objects pretending to be encrypted files.
+            if($f.PSIsContainer -or $f.LinkType){throw 'Unexpected encrypted file path'}
             if($f.Name -cmatch '^snap-(\d{4}-\d\d-\d\d)\.enc$'){
                 $d=SafeDay $Matches[1];if(-not $d){throw 'Invalid inventory date'}
                 $days.Add($d)
-            }elseif($f.Name -cnotmatch '^(?:db|blob)-[a-f0-9]{64}\.enc$'){
-                if($f.Name -match '^(?:snap-|db-|blob-)'){throw 'Unexpected encrypted name'}
-                continue
             }
             if($IncludeBytes){$size+=[long]$f.Length}
         }
@@ -102,15 +110,21 @@ function Get-MYLIBMaintenanceReport($Cfg) {
         else{
             $r.retirementPending=[bool](Test-Path -LiteralPath (Join-Path $AutoRoot 'RetirementPending.json'))
             $r.cleanupPending=[bool](Test-Path -LiteralPath (Join-Path $AutoRoot 'ArchiveCleanupPending.json'))
-            if(([string]$Cfg.OneDriveRoot).TrimEnd('\') -ine 'D:\OneDrive'){throw 'Backup root changed'}
-            Assert-RealPath 'D:\OneDrive' $true
-            $active=ReadInventory (Join-Path $Cfg.OneDriveRoot 'MYLIB-Encrypted-Backups-Verified') $false
-            $r.activeCount=$active.Count;$r.activeFirst=$active.First;$r.activeLast=$active.Last
-            if($r.archiveHealth -ceq 'private_directory_ok'){
-                $a=ReadInventory $archive $true
-                $r.archiveCount=$a.Count;$r.archiveFirst=$a.First;$r.archiveLast=$a.Last;$r.archiveBytes=$a.Bytes
-                $r.inventoryState='ok'
+            if(([string]$Cfg.OneDriveRoot).TrimEnd('\') -ieq 'D:\OneDrive'){
+                try {
+                    Assert-ActiveMetadataDirectory 'D:\OneDrive'
+                    $active=ReadInventory (Join-Path $Cfg.OneDriveRoot 'MYLIB-Encrypted-Backups-Verified') $false
+                    $r.activeCount=$active.Count;$r.activeFirst=$active.First;$r.activeLast=$active.Last
+                }catch{}
             }
+            # Archive counts remain useful even when OneDrive is unavailable.
+            if($r.archiveHealth -ceq 'private_directory_ok'){
+                try {
+                    $a=ReadInventory $archive $true
+                    $r.archiveCount=$a.Count;$r.archiveFirst=$a.First;$r.archiveLast=$a.Last;$r.archiveBytes=$a.Bytes
+                }catch{}
+            }
+            if($null -ne $r.activeCount -and $null -ne $r.archiveCount){$r.inventoryState='ok'}
         }
     }catch{$r.inventoryState='unavailable'}finally{if($lock){$lock.Dispose()}}
     $ret=SafeStatus 'LastAutomaticRetention.json'
