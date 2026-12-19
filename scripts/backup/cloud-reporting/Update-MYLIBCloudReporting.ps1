@@ -37,7 +37,7 @@ if($principal -ine $UserIdentity.Name -and $principal -ine $UserIdentity.User.Va
 if($t.State -ne 'Ready'){throw 'Reporting task must be Ready. Wait for it to finish and try again.'}
 $files=@('Run-MYLIBCloudReporting.ps1','cloud-telemetry.mjs','cloud-telemetry-cli.mjs','Collect-MYLIBMaintenance.ps1','maintenance-telemetry.mjs')
 $manifest=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'reporting-update-manifest.json') -Raw|ConvertFrom-Json
-$old=@{};$allNew=$true
+$old=@{};$allNew=$true;$needsUpdate=New-Object 'System.Collections.Generic.List[string]'
 foreach($f in $files){
     $src=Join-Path $PSScriptRoot $f;$dst=Join-Path $reporter $f
     Assert-RealPath $src
@@ -46,12 +46,12 @@ foreach($f in $files){
     if(Test-Path -LiteralPath $dst){
         Assert-RealPath $dst
         $sha=(Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash.ToLowerInvariant()
-        if($sha -cne $entry.new){$allNew=$false;if(-not $entry.old -or $sha -cne $entry.old){throw 'Unexpected installed reporter version. No files modified.'}}
+        if($sha -cne $entry.new){$allNew=$false;if(((-not $entry.old) -or $sha -cne $entry.old) -and @($entry.previous) -cnotcontains $sha){throw 'Unexpected installed reporter version. No files modified.'};$needsUpdate.Add($f)}
         $old[$f]=[IO.File]::ReadAllBytes($dst)
     }else{
         $allNew=$false
         if($entry.old){throw 'Missing existing reporter file.'}
-        $old[$f]=$null
+        $old[$f]=$null;$needsUpdate.Add($f)
     }
 }
 if($allNew){Start-ScheduledTask -TaskName $name;Write-Host 'Reporting update already installed. Refresh started.';return}
@@ -62,7 +62,7 @@ try{
     # Do not stop an existing reporter. Check both wrapper and child.
     $workers=@(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='node.exe'" -ErrorAction Stop|Where-Object {$_.ProcessId -ne $PID -and $_.CommandLine -and ($_.CommandLine -match '(?i)Run-MYLIBCloudReporting\.ps1|cloud-telemetry-cli\.mjs')})
     if($workers.Count){throw 'Reporter is still running; retry when idle.'}
-    foreach($f in $files){
+    foreach($f in $needsUpdate){
         $src=Join-Path $PSScriptRoot $f;$dst=Join-Path $reporter $f
         $tmp=Join-Path $reporter ('.update-'+[guid]::NewGuid().ToString('N')+'.tmp')
         try{
