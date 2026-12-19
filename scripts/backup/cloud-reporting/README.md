@@ -51,3 +51,26 @@ To pause reporting only:
 
 It skips reporting when V5 is running, to avoid interfering with the dedicated backup identity’s active session. This does not pause the other two tasks. The standalone reporter cannot restore
 or test disaster recovery. An independent isolated restore drill remains pending.
+
+
+## Existing installation: one-time maintenance dashboard update
+
+Run Update-MYLIBCloudReporting.ps1 from the extracted update on the backup laptop.
+It replaces only the existing dashboard reporter code, keeps the existing
+30-minute daytime/logon schedule and acknowledgement journal, and starts the
+reporting task. If the task is running, wait for it to finish.
+Get-MYLIBCloudReportingStatus.ps1 should show State reported and Maintenance reported.
+The server update must already be deployed. A pending/unavailable maintenance
+report does not mean backup or cloud verification has failed.
+
+The new snapshot is bounded operational metadata: D: total/available capacity,
+local encrypted manifest counts/date ranges, archive directory/ACL health,
+retention task state, pending journal indicators, and fixed historical test
+receipt outcomes/dates. It never sends file paths, ciphertext, recovery keys,
+passwords, tokens, source rows, raw status JSON, or free-text errors.
+Inventory does not read, hydrate or hash recovery file contents. It is not
+recovery proof. The existing maintenance lock avoids conflicting inventory
+observations. If unavailable or busy, unknown counts remain unknown.
+The report is read-only on the app; no additional backup or deletion task.
+A receipt older than 90 minutes is marked stale; this can be normal overnight
+or while the laptop is off. No daily manual operation is required.

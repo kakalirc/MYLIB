@@ -29,6 +29,12 @@ try {
     $state=if($task){([string]$task.State).ToLowerInvariant()}else{'missing'}
     if ($state -notin @('ready','running','disabled','missing')) { $state='other' }
     $enabled=[bool]($task -and $state -in @('ready','running') -and @($task.Triggers | Where-Object { $_ -and $_.Enabled }).Count -gt 0)
+    # Collect metadata before reading any credential. No recovery key is used.
+    $env:MYLIB_MAINTENANCE_REPORT=''
+    try {
+        . (Join-Path $reporter 'Collect-MYLIBMaintenance.ps1')
+        $env:MYLIB_MAINTENANCE_REPORT=Get-MYLIBMaintenanceReport $cfg | ConvertTo-Json -Compress -Depth 4
+    } catch {}
     $env:MYLIB_CLOUD_TASK_STATE=$state
     $env:MYLIB_CLOUD_SCHEDULE_ENABLED=if($enabled){'true'}else{'false'}
     $env:MYLIB_CLOUD_VERIFIER_ROOT=$verifier
@@ -42,11 +48,11 @@ try {
     $summary=($result -join "`n") | ConvertFrom-Json
     if ($summary.state -notin @('reported','reporting_pending')) { throw 'Invalid reporter result.' }
     # Common atomic writer stages temporary files within the same private volume.
-    Write-SafeJson $status @{CheckedAtUtc=[DateTime]::UtcNow.ToString('o');State=$summary.state;Submitted=$summary.submitted;Pending=$summary.pending}
+    Write-SafeJson $status @{CheckedAtUtc=[DateTime]::UtcNow.ToString('o');State=$summary.state;Submitted=$summary.submitted;Pending=$summary.pending;Maintenance=$summary.maintenance}
 } catch {
     $code=1
     if($ready){try { Write-SafeJson $status @{CheckedAtUtc=[DateTime]::UtcNow.ToString('o');State='reporting_unavailable'} } catch {}}
 } finally {
-    foreach($name in @('MYLIB_CLOUD_TASK_STATE','MYLIB_CLOUD_SCHEDULE_ENABLED','MYLIB_CLOUD_VERIFIER_ROOT','MYLIB_CLOUD_REPORTER_ROOT','MYLIB_CLOUD_PUBLIC_KEY','MYLIB_CLOUD_REPORT_EMAIL','MYLIB_CLOUD_REPORT_PASSWORD')) { Remove-Item "Env:$name" -ErrorAction SilentlyContinue }
+    foreach($name in @('MYLIB_MAINTENANCE_REPORT','MYLIB_CLOUD_TASK_STATE','MYLIB_CLOUD_SCHEDULE_ENABLED','MYLIB_CLOUD_VERIFIER_ROOT','MYLIB_CLOUD_REPORTER_ROOT','MYLIB_CLOUD_PUBLIC_KEY','MYLIB_CLOUD_REPORT_EMAIL','MYLIB_CLOUD_REPORT_PASSWORD')) { Remove-Item "Env:$name" -ErrorAction SilentlyContinue }
 }
 exit $code

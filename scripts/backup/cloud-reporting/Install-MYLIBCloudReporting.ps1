@@ -10,7 +10,7 @@ if ($cloud.State -notin @('Ready','Running') -or @($cloud.Triggers | Where-Objec
 $reporter=Join-Path $verifier 'dashboard-reporter-v1'
 $name='MYLIB Cloud Dashboard Reporting'
 if ((Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath $reporter)) { throw 'Reporter already installed or a partial installation exists. Do not overwrite.' }
-$files=@('Run-MYLIBCloudReporting.ps1','cloud-telemetry.mjs','cloud-telemetry-cli.mjs')
+$files=@('Run-MYLIBCloudReporting.ps1','cloud-telemetry.mjs','cloud-telemetry-cli.mjs','Collect-MYLIBMaintenance.ps1','maintenance-telemetry.mjs')
 foreach($f in $files){ Assert-RealPath (Join-Path $PSScriptRoot $f) }
 New-Item -ItemType Directory -Path $reporter | Out-Null
 $acl=New-Object System.Security.AccessControl.DirectorySecurity

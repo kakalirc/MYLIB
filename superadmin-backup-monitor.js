@@ -61,7 +61,20 @@
       throw new Error('The offline cloud verification result is invalid.');
     return {p_day:x.day,p_tables:x.tables,p_rows:x.rows,p_files:x.files,p_storage_bytes:x.storageBytes};
   }
-  if(typeof module!=='undefined'&&module.exports){module.exports={dayStatus,summary,receipt,cloudStatus,laptopReport};return;}
+  function maintenanceHealth(m){
+    const h=m.maintenance;
+    if(!h||!h.payload)return {label:'Maintenance report not received',tone:'neutral'};
+    const age=Date.parse(m.server_now)-Date.parse(h.observed_at);
+    if(!Number.isFinite(age)||age>90*60000||age< -300000)return {label:'Laptop maintenance report stale — not a backup failure',tone:'warn'};
+    return {label:'Laptop maintenance report current',tone:'good'};
+  }
+  function diskHealth(p){
+    if(!p||!Number.isFinite(p.diskFreeBytes))return {label:'D: free space unknown',tone:'neutral'};
+    if(p.diskFreeBytes<20*1073741824)return {label:'Critical D: space — investigate',tone:'bad'};
+    if(p.diskFreeBytes<50*1073741824)return {label:'Low D: space',tone:'warn'};
+    return {label:'D: space healthy (last observation)',tone:'good'};
+  }
+  if(typeof module!=='undefined'&&module.exports){module.exports={dayStatus,summary,receipt,cloudStatus,laptopReport,maintenanceHealth,diskHealth};return;}
   const el=(tag,text,attrs={})=>{
     const x=document.createElement(tag);
     if(text!==undefined&&text!==null)x.textContent=String(text);
@@ -107,7 +120,7 @@
     const status=el('div','Loading backup history…',{class:'hint',role:'status','aria-live':'polite'});
     const refresh=button('Refresh status',()=>load());
     const tb={};
-    for(const label of ['Overview','Recovery points','Attempts','Cloud verification','Recovery guide']){
+    for(const label of ['Overview','Recovery points','Attempts','Cloud verification','Archive & retention','Recovery tests','Recovery guide']){
       const b=button(label,()=>{selected=label;render();});b.setAttribute('role','tab');tb[label]=b;nav.append(b);
     }
     nav.append(refresh);root.replaceChildren(nav,status,body);
@@ -135,27 +148,14 @@
       body.append(el('div',lastCloud?'Latest laptop SHA-256 receipt: '+lastCloud.backup_day+' · '+fmt(lastCloud.verified_at):lastManual?'Latest manual cloud receipt: '+lastManual.backup_day+' · '+fmt(lastManual.cloud_verified_at):'No independently verified cloud receipt reported yet.',{class:'hint'}));
       const line=el('div',null,{style:'margin:10px 0;'});line.append(badge(laptopReport(model)));body.append(line);
       body.append(el('div','V5: 11 AM IST daily; retries 2 PM, 5 PM, 8 PM and eligible login. Cloud verification: 11:45 AM, 2:45 PM, 5:45 PM, 8:45 PM, 10:15 PM and login when enabled on the laptop.',{class:'hint'}),cloudLink(model));
-      const retention=el('section',null,{style:'border:1px solid var(--line);border-radius:8px;margin-top:14px;padding:12px;'});
-      retention.append(
-        el('h3','Automatic retention · 30 recovery points',{style:'font-size:1em;margin:0 0 6px;'}),
-        el('div','Installation acceptance passed on 19 December 2026; scheduled daily at 11:15 PM IST on the backup laptop.',{class:'hint'}),
-        el('div','Keep the newest 30 successful recovery points in OneDrive. Older points are retired from OneDrive only after fresh independent SHA-256 verification of all retained dependencies and a complete verified encrypted local quarantine copy. Failed or missed days do not displace successful points.',{style:'margin:8px 0;line-height:1.5;'}),
-        el('div','Older recovery points are stored locally on D: and no longer guaranteed cloud protection. Permanent archive purge is disabled. More than 30 active points may remain if a safety check fails.',{class:'hint'}),
-        el('div','Installation confirmation is not a live retention heartbeat. No real retirement took place during acceptance; current retirement and sync status remain laptop-local.',{class:'hint',style:'margin-top:6px;'})
-      );
-      const retentionHelp=el('details',null,{style:'margin-top:10px;'});
-      retentionHelp.append(el('summary','Check retention status on the backup laptop (optional)',{style:'cursor:pointer;font-weight:600;'}));
-      const retentionCommand=[
-        'Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned',
-        '& (Join-Path $env:LOCALAPPDATA "MYLIB-Backup\\cloud-verifier-v2\\automatic-v1\\automatic-retention-v2\\Get-MYLIBAutomaticRetentionStatus.ps1")'
-      ];
-      const retentionText=retentionCommand.join('\n');
-      const retentionFeedback=el('span','',{class:'hint',role:'status','aria-live':'polite',style:'margin-left:8px;'});
-      retentionHelp.append(el('p','No daily action is required. In Windows PowerShell, use the following read-only status check when investigating retention or sync delays. It does not enable or run retirement.',{class:'hint'}),
-        el('pre',retentionText,{style:'white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;padding:10px;border:1px solid var(--line);border-radius:6px;'}),
-        button('Copy retention status commands',async()=>{try{await navigator.clipboard.writeText(retentionText);retentionFeedback.textContent='Copied to clipboard.';}catch{retentionFeedback.textContent='Select and copy the commands manually.';}}),
-        retentionFeedback);
-      retention.append(retentionHelp);body.append(retention);
+      body.append(maintenanceNotice());
+      const maintenance=model.maintenance?.payload;
+      if(maintenance){
+        const count=maintenance.archiveCount==null?'Archive count unknown':n(maintenance.archiveCount)+' archived points';
+        const space=maintenance.diskFreeBytes==null?'D: space unknown':(maintenance.diskFreeBytes/1073741824).toFixed(2)+' GiB free on D:';
+        body.append(el('div',count+' · '+space,{class:'hint'}),badge(diskHealth(maintenance)));
+      }
+      body.append(button('View archive & retention',()=>{selected='Archive & retention';render();}),button('View recovery tests',()=>{selected='Recovery tests';render();}));
       const form=el('details',null,{style:'border:1px solid var(--line);border-radius:8px;margin-top:14px;padding:12px;'});
       form.append(el('summary','Advanced / Manual Recovery Tools (no daily action required)',{style:'cursor:pointer;font-weight:600;color:var(--forest);'}));
       form.append(el('p','No daily action is required here. The scheduled laptop backup, independent OneDrive verification and dashboard reporting run automatically when enabled and the laptop is available. Use this fallback only for an independent manual check or to record verification when automatic verification is unavailable.',{class:'hint',style:'margin:10px 0;line-height:1.5;'}));
@@ -239,6 +239,71 @@
       else body.append(el('div','No verification attempts reported yet.',{class:'hint'}));
       body.append(el('div','This history contains observed laptop reports, not every unobserved attempt. If the laptop is offline, reporting may be delayed.',{class:'hint'}),cloudLink(model));
     }
+    function maintenanceNotice(){
+      const health=maintenanceHealth(model);
+      const line=el('div',null,{style:'margin:8px 0;'});line.append(badge(health));
+      if(model.maintenance?.reported_at)line.append(el('div','Last laptop maintenance report: '+fmt(model.maintenance.reported_at)+' IST',{class:'hint'}));
+      return line;
+    }
+    function archiveRetention(){
+      const m=model.maintenance?.payload;
+      body.append(el('h3','Archive & retention'),maintenanceNotice());
+      body.append(el('p','30 successful recovery points are the active-history target, not a hard limit. Retention is normally scheduled daily at 11:15 PM IST. Older points are quarantined locally only after retention safety checks. Permanent automatic archive purge is disabled by the installed policy; this tab cannot delete, retire or restore files.',{class:'hint'}));
+      if(!m){body.append(el('p','No maintenance report received. Install the dashboard reporting update on the backup laptop; no backup reinstall or new recovery drill is required.'));return;}
+      const fresh=maintenanceHealth(model).tone==='good';
+      if(!fresh)body.append(el('p','The values below are last reported, not live. Do not make cleanup decisions from a stale report.',{style:'color:#916018'}));
+      const gb=v=>v==null?'Unknown':(v/1073741824).toFixed(2)+' GiB';
+      const range=(c,f,l)=>c==null?'Unknown':c===0?'None':f===l?f:f+' – '+l;
+      const yn=v=>v===null||v===undefined?'Unknown':v?'Yes':'No';
+      const states={ok:'Inventory observed',busy:'Maintenance busy — inventory not checked',unavailable:'Inventory incomplete or unavailable'};
+      const paths={private_directory_ok:'Private directory exists (permissions checked)',missing:'Archive directory missing',needs_review:'Directory or permissions need review',drive_unavailable:'D: unavailable or not fixed NTFS',unknown:'Unknown'};
+      const rs={not_reported:'No run reported',needs_review:'Unrecognized status — investigate',acceptance_passed:'Installation acceptance passed',waiting_for_maintenance_lock:'Waiting for maintenance lock',interrupted_retirement_review_required:'Interrupted retirement — review required',waiting_for_onedrive_sync:'Waiting for OneDrive sync confirmation',below_retention_threshold:'Below retention threshold — no retirement needed',waiting_for_current_backup:'Waiting for current backup',waiting_for_current_cloud_verification:'Waiting for cloud verification',archived_local_cloud_sync_pending:'Archived locally; cloud sync confirmation pending',retention_stopped_safely:'Retention stopped safely — investigate'};
+      const disk=diskHealth(m);
+      const cards=el('div',null,{style:'display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:8px;margin:12px 0;'});
+      for(const [label,value] of [
+        ['Active recovery manifests',m.activeCount==null?'Unknown':n(m.activeCount)],
+        ['Archived recovery manifests',m.archiveCount==null?'Unknown':n(m.archiveCount)],
+        ['Encrypted archive size',gb(m.archiveBytes)],['D: available space',gb(m.diskFreeBytes)],['D: total capacity',gb(m.diskTotalBytes)],
+        ['D: space not available to user',m.diskTotalBytes==null||m.diskFreeBytes==null?'Unknown':gb(m.diskTotalBytes-m.diskFreeBytes)]
+      ]){
+        const item=el('div',null,{style:'border:1px solid var(--line);border-radius:8px;padding:10px;'});
+        item.append(el('div',label,{class:'hint'}),el('strong',value));cards.append(item);
+      }
+      body.append(cards,badge(disk));
+      if(m.archiveHealth!=='private_directory_ok')body.append(el('p','Archive directory health needs attention: '+(paths[m.archiveHealth]||'Unknown'),{style:'color:var(--brick)'}));
+      if(m.retentionEnabled!==true)body.append(el('p','Automatic retention is disabled or could not be confirmed from the report.',{style:'color:#916018'}));
+      if(m.diskFreeBytes!=null&&m.diskTotalBytes>0){
+        const meter=el('progress',null,{value:String(m.diskTotalBytes-m.diskFreeBytes),max:String(m.diskTotalBytes),'aria-label':'D drive space not available to current user',style:'width:100%;height:16px;margin:6px 0;'});body.append(meter);
+      }
+      body.append(el('p','Low space warning: below 50 GiB; critical: below 20 GiB. Inventory counts are encrypted manifest filenames observed on the laptop, not proof that each manifest is restorable. D: archive contents are not guaranteed to be in OneDrive.',{class:'hint'}));
+      body.append(table(['Check','Last reported value'],[
+        ['Inventory',states[m.inventoryState]||'Unknown'],['Active date range',range(m.activeCount,m.activeFirst,m.activeLast)],['Archived date range',range(m.archiveCount,m.archiveFirst,m.archiveLast)],
+        ['Archive health',paths[m.archiveHealth]||'Unknown'],['Automatic retention configured and scheduled',yn(m.retentionEnabled)],['Retention task',m.retentionTask||'Unknown'],
+        ['Last retention result',rs[m.retentionState]||'Unknown'],['Last retirement check (IST)',fmt(m.retentionCheckedAt)],['Retirement journal pending',yn(m.retirementPending)],['Archive cleanup journal pending',yn(m.cleanupPending)],
+        ['Permanent automatic purge','Disabled by policy; no app deletion control']
+      ]));
+      if(m.archiveHealth==='missing'||m.archiveHealth==='needs_review'||m.retirementPending===true||m.cleanupPending===true)body.append(el('p','Do not recreate, move or delete archive files manually. Use the recovery toolkit’s Repair-MYLIBArchive.ps1 / Get-MYLIBArchiveStatus.ps1 on the backup laptop and investigate any pending journal before making changes.',{style:'color:var(--brick);font-weight:600'}));
+      const tip=el('details',null,{style:'margin-top:14px;'});
+      tip.append(el('summary','How to manage older archives safely',{style:'cursor:pointer;font-weight:600;'}),el('p','On the backup laptop run Get-MYLIBArchiveStatus.ps1 from the archive-management toolkit. If space is low, use Manage-MYLIBArchive.ps1 only after reviewing its dependency-aware preview and explicit confirmation. Never delete D:\\MYLIB-Encrypted-Retired-Recovery-Points-v2 directly. If the directory disappears, run Repair-MYLIBArchive.ps1, which will refuse to recreate a potentially lost archive. The app does not perform these operations.'));
+      body.append(tip);
+    }
+    function recoveryTests(){
+      const m=model.maintenance?.payload;
+      body.append(el('h3','Recovery tests'),maintenanceNotice());
+      body.append(el('p','Historical test evidence from the backup laptop. You do not need to run these tests every day. A successful historical drill does not mean every subsequent backup has been restored.',{class:'hint'}));
+      if(!m){body.append(el('p','No recovery-test receipts have been reported by the updated laptop reporter.'));return;}
+      const labels={passed:{label:'Passed',tone:'good'},failed:{label:'Failed',tone:'bad'},review:{label:'Review required',tone:'warn'},running:{label:'Running',tone:'warn'},not_reported:{label:'Not reported',tone:'neutral'}};
+      const definitions=[
+        ['data','Independent recovery key & data','Decryption, exported rows, file bytes and metadata; not original typed schema or Auth.'],
+        ['schema','Encrypted schema copy','Cloud copy verification; not SQL execution by itself.'],
+        ['typed','Typed relational recovery','Original typed tables, schema, constraints and representative role-policy checks; no real Auth/Storage service.'],
+        ['service','Combined local Supabase services','Actual backup data, local Auth, Data API and Storage bytes. Temporary test passwords; original Auth credentials and Storage ownership/timestamps not restored.'],
+        ['app','Representative application browser','Selected application role workflows in isolated Docker; not full application coverage.'],
+        ['archiveTest','Archive management safety test','Synthetic Windows archive inventory/cleanup check; not real retirement or deletion.']
+      ];
+      body.append(table(['Recovery test','Backup / capture date','Last checked (IST)','Result','Scope and limitations'],definitions.map(([k,title,scope])=>[title,m[k+'Day']||'—',fmt(m[k+'CheckedAt']),badge(labels[m[k+'State']]||labels.not_reported),scope])));
+      body.append(el('p','A current archive path check is shown in Archive & retention. The repair utility does not persist a repair receipt, so no historical repair success is inferred. Keep the original recovery key and recovery toolkit available independently of the app.',{class:'hint'}));
+    }
     function recoveryGuide(){
       const section=(title,content)=>{
         const card=el('section',null,{style:'border:1px solid var(--line);border-radius:8px;padding:14px;margin:12px 0;'});
@@ -300,7 +365,7 @@
       ]);
       section('5. If the entire Supabase project is unavailable',[
         para('The recovery package includes public-table data and Storage objects, not a complete database schema, Supabase Auth passwords, excluded secrets or all project configuration. Recover the application source, matching migration files, corresponding Auth identities and secure configuration separately. Coordinate a full rebuild with a developer before importing data.'),
-        para('Automatic cloud verification is a laptop add-on; check its current reporting status in the Cloud verification tab. The locally installed retention policy keeps 30 successful recovery points when all checks pass. Older archives require the separate local quarantine and original recovery key. Permanent archive purge remains disabled. Keep recovery instructions available independently of the live app.')
+        para('Automatic cloud verification is a laptop add-on; check its current reporting status in the Cloud verification tab. The locally installed retention policy keeps 30 successful recovery points when all checks pass. Older archives require the separate local quarantine and original recovery key. Permanent archive purge remains disabled. Check Archive & retention for D: warnings, pending journals and the last reported inventory. If the archive directory is missing, use Repair-MYLIBArchive.ps1 from the recovery toolkit; do not recreate or delete it manually. Recovery tests shows historical evidence and scope. Keep recovery instructions available independently of the live app.')
       ]);
     }
     function render(){
@@ -308,7 +373,7 @@
       // Static emergency instructions remain available when the monitoring API is down.
       if(selected==='Recovery guide'){recoveryGuide();return;}
       if(!model)return;
-      if(selected==='Overview')overview();else if(selected==='Recovery points')history();else if(selected==='Cloud verification')cloudVerification();else attempts();
+      if(selected==='Overview')overview();else if(selected==='Recovery points')history();else if(selected==='Cloud verification')cloudVerification();else if(selected==='Archive & retention')archiveRetention();else if(selected==='Recovery tests')recoveryTests();else attempts();
     }
     async function load(){
       if(loading||!root.isConnected||!eligible())return;
@@ -328,4 +393,5 @@
   if(document.body){new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});scan();}
   else document.addEventListener('DOMContentLoaded',()=>{new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});scan();},{once:true});
 })();
+
 
