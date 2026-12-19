@@ -85,3 +85,11 @@ if (process.platform === 'win32') {
  const {fileURLToPath}=await import('node:url');
  execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',fileURLToPath(new URL('./silent-reporting/Install-MYLIBSilentReporting.ps1',import.meta.url)),'-SelfTest'],{stdio:'inherit'});
 }
+
+if (process.platform === 'win32') {
+ const {execFileSync}=await import('node:child_process');
+ const {fileURLToPath}=await import('node:url');
+ for(const [file,flag] of [['Install-MYLIBSilentTasks.ps1','-SelfTest'],['Repair-MYLIBArchive.ps1','-SelfTest']]) {
+  execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',fileURLToPath(new URL('./silent-tasks/'+file,import.meta.url)),flag],{stdio:'inherit'});
+ }
+}
