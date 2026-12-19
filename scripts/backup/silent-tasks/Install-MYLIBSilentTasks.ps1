@@ -5,7 +5,12 @@ param([switch]$SelfTest,[switch]$Restore)
 $ErrorActionPreference='Stop'
 if($env:OS -ne 'Windows_NT' -or $PSVersionTable.PSEdition -ne 'Desktop' -or $PSVersionTable.PSVersion.Major -ne 5){throw 'Use Windows PowerShell 5.1.'}
 if($SelfTest -and $Restore){throw 'Choose one mode.'}
-function Hash([string]$p){return (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()}
+function Hash([string]$p){
+    $sha=[Security.Cryptography.SHA256]::Create()
+    $stream=[IO.File]::OpenRead($p)
+    try{return ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-','').ToLowerInvariant()}
+    finally{$stream.Dispose();$sha.Dispose()}
+}
 $sourceHash='2951955ef5dc20951edd63ec86a3a1b0b741571a8ac73a9fb48dd0380b4a0527'
 $originalHash='2953e946ef3b7fa446ecef7dc9256441445745c94b64a960ecb2d8c8ef1c7db3'
 $newHash='19f075c8c29089e0469e0a09af6bebe704180765250a368044390748d4263bf3'
@@ -97,7 +102,9 @@ exit 0
 }
 function Test-ActionValidator([string]$stage){
     # Import only the actual validator function AST into a disposable fixture.
-    $ast=[Management.Automation.Language.Parser]::ParseFile($new,[ref]$null,[ref]$null)
+    $tokens=$null;$errors=$null
+    $ast=[Management.Automation.Language.Parser]::ParseFile($new,[ref]$tokens,[ref]$errors)
+    if($errors.Count){throw 'Validator parse error.'}
     $fn=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Assert-MYLIBScheduledRunnerAction'},$true)
     if(-not $fn){throw 'Validator unavailable.'}
     . ([scriptblock]::Create($fn.Extent.Text))
