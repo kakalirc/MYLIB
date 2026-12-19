@@ -58,7 +58,7 @@ async function safeJson(root,name,optional=false){
   required(dirname(resolved).toLowerCase()===root.toLowerCase());
   return JSON.parse((await readFile(resolved,'utf8')).replace(/^\uFEFF/,''));
 }
-export async function report({verificationRoot,reporterRoot,client,heartbeat}){
+export async function report({verificationRoot,reporterRoot,client,heartbeat,maintenance=null}){
   required(isAbsolute(verificationRoot)&&isAbsolute(reporterRoot));
   const root=await realpath(verificationRoot),privateRoot=await realpath(reporterRoot);
   const previous=await safeJson(privateRoot,'Acknowledged.json',true)??{days:{},lastAttempt:null};
@@ -66,7 +66,9 @@ export async function report({verificationRoot,reporterRoot,client,heartbeat}){
   let lastAttempt=previous.lastAttempt,submitted=0,pending=0;
   await client.signIn();
   // Send heartbeat independently of incomplete/expired recovery metadata.
-  await client.send('heartbeat',heartbeat); 
+  await client.send('heartbeat',heartbeat);
+  let maintenanceState='unavailable';
+  if(maintenance){try{await client.send('maintenance',maintenance);maintenanceState='reported'}catch{maintenanceState='pending'}} 
   const names=(await readdir(root)).filter(n=>/^CloudReceipt-\d{4}-\d{2}-\d{2}\.json$/.test(n)).sort();
   const candidates=[...(names.length?names:[]),'LastCloudVerified.json'];
   for(const name of candidates){
@@ -90,5 +92,5 @@ export async function report({verificationRoot,reporterRoot,client,heartbeat}){
   const tmp=join(privateRoot,'Acknowledged-'+randomUUID()+'.tmp');
   await writeFile(tmp,JSON.stringify({days,lastAttempt}),{flag:'wx',mode:0o600});
   await rename(tmp,join(privateRoot,'Acknowledged.json'));
-  return {state:pending?'reporting_pending':'reported',submitted,pending};
+  return {state:pending?'reporting_pending':'reported',submitted,pending,...(maintenance?{maintenance:maintenanceState}:{})};
 }
