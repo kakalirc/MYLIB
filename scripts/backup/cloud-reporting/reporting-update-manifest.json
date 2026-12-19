@@ -1,0 +1,24 @@
+{
+  "files": {
+    "Run-MYLIBCloudReporting.ps1": {
+      "old": "ce6bd1c9c9c2eefd3c1601ad128d8bd00cbf828db1eeaad6e62ba5198e596c1c",
+      "new": "2ed66a6dc558279b86167390f9cbc1d774e8cc442c0a525df21d1b1d170b85d5"
+    },
+    "cloud-telemetry.mjs": {
+      "old": "3b578724962fe7cbd788fd717c09de80ba871f8232c1974a9eed593dbbea08af",
+      "new": "4436ef21263d26916a4b3d459969f064236fe5d7224321be7bef8e8329254a97"
+    },
+    "cloud-telemetry-cli.mjs": {
+      "old": "cb7a58da374db7e264ad691ada19dfd78e63f3b8231d1386ced780960bb5991a",
+      "new": "c3633e115c868a6efb55183e59933eada4404de5a0134f217e943303bd30cf2c"
+    },
+    "Collect-MYLIBMaintenance.ps1": {
+      "old": null,
+      "new": "310bbc218c782df282ec255344c9bc35c7a13c88dc5af9ad9d77debc82c40c1d"
+    },
+    "maintenance-telemetry.mjs": {
+      "old": null,
+      "new": "f1043d4dcade6da0d52917b0fc62f2b43e4a445db6fb01d9019b5bc9e6dbceb9"
+    }
+  }
+}
