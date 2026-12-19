@@ -14,7 +14,10 @@
     },
     "Collect-MYLIBMaintenance.ps1": {
       "old": null,
-      "new": "310bbc218c782df282ec255344c9bc35c7a13c88dc5af9ad9d77debc82c40c1d"
+      "new": "801a3544b45f6df13df660d80a1bd389211699367c0e591d3342a5cec29bb74b",
+      "previous": [
+        "310bbc218c782df282ec255344c9bc35c7a13c88dc5af9ad9d77debc82c40c1d"
+      ]
     },
     "maintenance-telemetry.mjs": {
       "old": null,
