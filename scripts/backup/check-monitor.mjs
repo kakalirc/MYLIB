@@ -91,7 +91,7 @@ console.log('Cloud dashboard evidence, failure, and heartbeat freshness tests pa
 
 // Manual fallback is initially collapsed and offers a valid copyable workflow.
 const manual=await fixture({confirmManual:true});
-const advanced=locate(manual.root,e=>e.tag==='details');
+const advanced=locate(manual.root,e=>e.tag==='details'&&e.textContent.includes('Advanced / Manual Recovery Tools'));
 assert(advanced);
 assert(!('open' in advanced.attrs));
 assert.match(advanced.textContent,/no daily action required/);
@@ -115,3 +115,30 @@ assert.equal(manual.calls[1].name,'mylib_backup_monitor_confirm_cloud');
 assert.equal(manual.calls[1].args.p_storage_bytes,123);
 assert.equal(manual.calls[2].name,'mylib_backup_monitor_view');
 console.log('Collapsed optional manual fallback, copyable verification instructions and unchanged confirmed receipt submission passed.');
+
+
+// Retention installation is dated evidence, not a fabricated live heartbeat.
+// The optional status command is read-only and invokes no Supabase RPC.
+const retentionFixture=await fixture();
+const retentionPanel=locate(retentionFixture.root,e=>e.tag==='section'&&e.textContent.includes('Automatic retention · 30 recovery points'));
+assert(retentionPanel);
+assert.match(retentionPanel.textContent,/Installation acceptance passed on 19 December 2026/);
+assert.match(retentionPanel.textContent,/11:15 PM IST/);
+assert.match(retentionPanel.textContent,/Permanent archive purge is disabled/);
+assert.match(retentionPanel.textContent,/not a live retention heartbeat/);
+assert.match(retentionPanel.textContent,/no longer guaranteed cloud protection/);
+const statusCopy=locate(retentionPanel,e=>e.tag==='button'&&e.ownText==='Copy retention status commands');
+await statusCopy.handlers.click();
+assert.match(retentionFixture.clipboard[0],/Get-MYLIBAutomaticRetentionStatus\.ps1/);
+assert(!retentionFixture.clipboard[0].includes('Install-MYLIBAutomaticRetention'));
+assert.equal(retentionFixture.calls.length,1);
+const historyTab=locate(retentionFixture.root,e=>e.tag==='button'&&e.ownText==='Recovery points');historyTab.handlers.click();
+assert.match(retentionFixture.root.textContent,/historical evidence, not a live inventory/);
+const cloudTab=locate(retentionFixture.root,e=>e.tag==='button'&&e.ownText==='Cloud verification');cloudTab.handlers.click();
+assert.match(retentionFixture.root.textContent,/Historical cloud verification receipts/);
+assert.match(retentionFixture.root.textContent,/Permanent archive purge is disabled/);
+const guideTab=locate(retentionFixture.root,e=>e.tag==='button'&&e.ownText==='Recovery guide');guideTab.handlers.click();
+assert.match(retentionFixture.root.textContent,/Recover an older quarantined point/);
+assert.match(retentionFixture.root.textContent,/Recover-MYLIBRetiredPoint\.ps1 -List/);
+assert.equal(retentionFixture.calls.length,1);
+console.log('Retention policy, optional local status, historical cloud receipts and quarantined recovery instructions passed.');

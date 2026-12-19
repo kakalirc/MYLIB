@@ -124,7 +124,7 @@
         ['Database records',p?n(p.row_count):'—'],['Storage files',p?n(p.file_count):'—'],
         ['Downloaded / reused',p?n(p.downloaded_count)+' / '+n(p.reused_count):'—'],
         ['Storage downloaded',p?bytes(p.downloaded_bytes):'—'],
-        ['Reported recovery points',n(model.reported_point_count)],['Next scheduled attempt',fmt(s.next)]
+        ['Historical recovery reports',n(model.reported_point_count)],['Next scheduled attempt',fmt(s.next)]
       ]){
         const item=el('div',null,{style:'border:1px solid var(--line);border-radius:8px;padding:10px;'});
         item.append(el('div',label,{class:'hint',style:'margin:0 0 4px;'}),el('strong',value,{style:'overflow-wrap:anywhere;'}));grid.append(item);
@@ -134,7 +134,28 @@
       const lastCloud=cloudReceipts(model)[0],lastManual=pointsOf(model).find(x=>x.cloud_verified_at);
       body.append(el('div',lastCloud?'Latest laptop SHA-256 receipt: '+lastCloud.backup_day+' · '+fmt(lastCloud.verified_at):lastManual?'Latest manual cloud receipt: '+lastManual.backup_day+' · '+fmt(lastManual.cloud_verified_at):'No independently verified cloud receipt reported yet.',{class:'hint'}));
       const line=el('div',null,{style:'margin:10px 0;'});line.append(badge(laptopReport(model)));body.append(line);
-      body.append(el('div','V5: 11 AM IST daily; retries 2 PM, 5 PM, 8 PM and eligible login. Cloud verification: 11:45 AM, 2:45 PM, 5:45 PM, 8:45 PM, 10:15 PM and login when enabled on the laptop. Automatic recycling is disabled.',{class:'hint'}),cloudLink(model));
+      body.append(el('div','V5: 11 AM IST daily; retries 2 PM, 5 PM, 8 PM and eligible login. Cloud verification: 11:45 AM, 2:45 PM, 5:45 PM, 8:45 PM, 10:15 PM and login when enabled on the laptop.',{class:'hint'}),cloudLink(model));
+      const retention=el('section',null,{style:'border:1px solid var(--line);border-radius:8px;margin-top:14px;padding:12px;'});
+      retention.append(
+        el('h3','Automatic retention · 30 recovery points',{style:'font-size:1em;margin:0 0 6px;'}),
+        el('div','Installation acceptance passed on 19 December 2026; scheduled daily at 11:15 PM IST on the backup laptop.',{class:'hint'}),
+        el('div','Keep the newest 30 successful recovery points in OneDrive. Older points are retired from OneDrive only after fresh independent SHA-256 verification of all retained dependencies and a complete verified encrypted local quarantine copy. Failed or missed days do not displace successful points.',{style:'margin:8px 0;line-height:1.5;'}),
+        el('div','Older recovery points are stored locally on D: and no longer guaranteed cloud protection. Permanent archive purge is disabled. More than 30 active points may remain if a safety check fails.',{class:'hint'}),
+        el('div','Installation confirmation is not a live retention heartbeat. No real retirement took place during acceptance; current retirement and sync status remain laptop-local.',{class:'hint',style:'margin-top:6px;'})
+      );
+      const retentionHelp=el('details',null,{style:'margin-top:10px;'});
+      retentionHelp.append(el('summary','Check retention status on the backup laptop (optional)',{style:'cursor:pointer;font-weight:600;'}));
+      const retentionCommand=[
+        'Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned',
+        '& (Join-Path $env:LOCALAPPDATA "MYLIB-Backup\\cloud-verifier-v2\\automatic-v1\\automatic-retention-v2\\Get-MYLIBAutomaticRetentionStatus.ps1")'
+      ];
+      const retentionText=retentionCommand.join('\n');
+      const retentionFeedback=el('span','',{class:'hint',role:'status','aria-live':'polite',style:'margin-left:8px;'});
+      retentionHelp.append(el('p','No daily action is required. In Windows PowerShell, use the following read-only status check when investigating retention or sync delays. It does not enable or run retirement.',{class:'hint'}),
+        el('pre',retentionText,{style:'white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;padding:10px;border:1px solid var(--line);border-radius:6px;'}),
+        button('Copy retention status commands',async()=>{try{await navigator.clipboard.writeText(retentionText);retentionFeedback.textContent='Copied to clipboard.';}catch{retentionFeedback.textContent='Select and copy the commands manually.';}}),
+        retentionFeedback);
+      retention.append(retentionHelp);body.append(retention);
       const form=el('details',null,{style:'border:1px solid var(--line);border-radius:8px;margin-top:14px;padding:12px;'});
       form.append(el('summary','Advanced / Manual Recovery Tools (no daily action required)',{style:'cursor:pointer;font-weight:600;color:var(--forest);'}));
       form.append(el('p','No daily action is required here. The scheduled laptop backup, independent OneDrive verification and dashboard reporting run automatically when enabled and the laptop is available. Use this fallback only for an independent manual check or to record verification when automatic verification is unavailable.',{class:'hint',style:'margin:10px 0;line-height:1.5;'}));
@@ -189,7 +210,7 @@
       }
       for(const p of pointsOf(model))if(!seen.has(p.backup_day))rows.push([p.backup_day,p.kind,n(p.table_count)+' / '+n(p.row_count),n(p.file_count),n(p.downloaded_count)+' / '+n(p.reused_count),bytes(p.downloaded_bytes),badge(dayStatus(model,p.backup_day))]);
       body.append(table(['Date (IST)','Type','Tables / rows','Files','Downloaded / reused','Storage transfer','Status'],rows));
-      body.append(el('div','Reported history is metadata, not a live inventory of files in OneDrive. An absent report may mean the laptop was off or disconnected.',{class:'hint'}));
+      body.append(el('div','Reported history is historical evidence, not a live inventory. Older points may have moved to the local quarantine. An absent report may mean the laptop was off or disconnected.',{class:'hint'}));
     }
     function attempts(){
       const errors={backup_failed:'Backup operation failed',local_preflight:'Local backup preflight failed',onedrive_unavailable:'OneDrive unavailable',runner_failed:'Windows runner failed'};
@@ -207,8 +228,8 @@
       top.append(el('h3','Today · '+today,{style:'margin:0;'}),badge(cloudStatus(model,today)));body.append(top);
       const line=el('div',null,{style:'margin:10px 0;'});line.append(badge(status));body.append(line);
       body.append(el('div',observed?'Last laptop observation: '+fmt(observed.observed_at):'Awaiting the first report from the laptop reporting task.',{class:'hint'}));
-      body.append(el('div','Reports are submitted by the authorized backup laptop. SHA-256 means the laptop read and matched all required encrypted files in OneDrive; it is not continuous provider-side monitoring or a restore test. No automatic deletion.',{class:'hint'}));
-      body.append(el('h3','Verified recovery points',{style:'font-size:1em;margin:14px 0 4px;'}));
+      body.append(el('div','Reports are submitted by the authorized backup laptop. SHA-256 means the laptop read and matched all required encrypted files in OneDrive; it is not continuous provider-side monitoring or a restore test. Older points may subsequently be retired to the verified local quarantine; these receipts are historical evidence, not a current cloud inventory. Permanent archive purge is disabled.',{class:'hint'}));
+      body.append(el('h3','Historical cloud verification receipts',{style:'font-size:1em;margin:14px 0 4px;'}));
       if(receipts.length)body.append(table(['Recovery date (IST)','Verified (IST)','Source','Encrypted files','Encrypted bytes'],receipts.map(r=>[r.backup_day,fmt(r.verified_at),r.mode==='acceptance'?'Unattended test':'Scheduled verification',n(r.encrypted_file_count),bytes(r.encrypted_bytes)])));
       else body.append(el('div','No laptop SHA-256 receipts received yet. Optional manual verification is under Advanced / Manual Recovery Tools on Overview.',{class:'hint'}));
       body.append(el('h3','Observed verification attempts',{style:'font-size:1em;margin:14px 0 4px;'}));
@@ -241,6 +262,7 @@
       for(const [label,value] of [
         ['Encrypted backups','OneDrive / MYLIB-Encrypted-Backups-Verified'],
         ['Recovery scripts','OneDrive / MYLIB-Recovery-Kit (use the reviewed current version)'],
+        ['Retired local archives','D:\\MYLIB-Encrypted-Retired-Recovery-Points-v2 (not cloud-protected)'],
         ['Original recovery key','Your separately secured recovery copies (e.g. Personal Vault and an independent offline copy)'],
         ['Recovery key ID','Recovery-Key-ID.txt in the recovery kit; a fingerprint, not a decryption key']
       ]){const block=el('div');block.append(el('dt',label,{style:'font-weight:600;'}),el('dd',value,{style:'margin:4px 0;overflow-wrap:anywhere;'}));places.append(block);}
@@ -260,18 +282,25 @@
         cmd('$date = Read-Host "Recovery date (YYYY-MM-DD)"\n$out = "C:\\SecureRecovery\\MYLIB-recovered-$date-$(Get-Date -Format yyyyMMdd-HHmmss).json.gz"\n.\\Recover-MYLIBBackup.ps1 -Date $date -Output $out -OneDriveRoot "D:\\OneDrive"'),
         para('The resulting .json.gz is compressed, not encrypted. It contains confidential data. Do not email it or save it in a synced or shared folder. If verification fails, stop and check the original key, sync completeness and available disk space. Never delete encrypted dependencies or disable antivirus.')
       ]);
+      section('Recover an older quarantined point (if needed)',[
+        para('Older points that have been retired from the active OneDrive history are preserved in the encrypted local quarantine on D:. Use the original backup laptop and recovery key to list or verify those points. No production connection or restore occurs.'),
+        cmd('cd C:\\MYLIBCLOUD13\n.\\Recover-MYLIBRetiredPoint.ps1 -List'),
+        cmd('.\\Recover-MYLIBRetiredPoint.ps1 -Date YYYY-MM-DD'),
+        para('To export a selected retired date for offline recovery, first create a private output directory outside OneDrive. Replace the example date with the selected date. The output is sensitive plaintext compressed as .json.gz; keep it private and do not import to production during a drill.'),
+        cmd('$date = Read-Host "Retired recovery date (YYYY-MM-DD)"\n$out = "C:\\SecureRecovery\\MYLIB-retired-$date-$(Get-Date -Format yyyyMMdd-HHmmss).json.gz"\n.\\Recover-MYLIBRetiredPoint.ps1 -Date $date -Output $out')
+      ]);
       section('3. Validate and restore only when necessary',[
         para('Have an authorized administrator prepare an isolated MY LIB environment with matching schema, Auth identities and Storage configuration. Verify the target before starting.'),
         para('In the isolated app, go to Superadmin → Full Database & Storage Backup / Recovery. Unlock the section, select the recovered .json.gz file, type RESTORE FULL BACKUP, and run the restore. Check both database and Storage results, logins, representative records and files.'),
         para('For a real production incident, preserve the current state if possible, pause affected application writes, obtain explicit authorization and repeat the validated procedure against the correct production target. A successful offline integrity check is not an end-to-end recovery test.')
       ]);
       section('4. If you replace the laptop',[
-        para('Disable the scheduled MYLIB Daily Backup task on the old laptop if possible; allow OneDrive to finish syncing. Only one laptop should write backups. If the old laptop is stolen, revoke its dedicated backup credentials.'),
+        para('Disable the scheduled MYLIB Daily Backup and MYLIB Automatic Retention tasks on the old laptop if possible; allow OneDrive to finish syncing. Only one laptop should write or retire backups. Copy the separate encrypted D: quarantine to a trusted disk if older points are needed; OneDrive does not protect that local archive. If the old laptop is stolen, revoke its dedicated backup credentials.'),
         para('Sign in to the same OneDrive account, fully sync the folders and install Node.js 22 or newer. Use the original recovery key to verify existing history. Follow README-Windows.md to run setup again, verify the independent OneDrive test and reconfigure the dedicated backup identity. Do not generate a new key. Windows-protected credentials are not portable. Check that a new backup is reported in the Overview tab.')
       ]);
       section('5. If the entire Supabase project is unavailable',[
         para('The recovery package includes public-table data and Storage objects, not a complete database schema, Supabase Auth passwords, excluded secrets or all project configuration. Recover the application source, matching migration files, corresponding Auth identities and secure configuration separately. Coordinate a full rebuild with a developer before importing data.'),
-        para('Automatic cloud verification is a laptop add-on; check its current reporting status in the Cloud verification tab. Automatic recycling remains disabled. Keep recovery instructions available independently of the live app.')
+        para('Automatic cloud verification is a laptop add-on; check its current reporting status in the Cloud verification tab. The locally installed retention policy keeps 30 successful recovery points when all checks pass. Older archives require the separate local quarantine and original recovery key. Permanent archive purge remains disabled. Keep recovery instructions available independently of the live app.')
       ]);
     }
     function render(){
