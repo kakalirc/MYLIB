@@ -1,6 +1,19 @@
 # Update only the existing dashboard reporter. Do not touch backup, retention,
 # cloud verification tasks, credentials, acknowledgement journal or recovery files.
 $ErrorActionPreference='Stop'
+# Windows PowerShell 5.1 can marshal a null string argument to an empty
+# path; File.Replace needs a real backup path on .NET Framework.
+function Install-MYLIBReporterFile([string]$Temporary,[string]$Destination) {
+    $previous=$Temporary+'.previous'
+    if(Test-Path -LiteralPath $previous){throw 'Unexpected replacement backup path.'}
+    try{
+        if(Test-Path -LiteralPath $Destination){[IO.File]::Replace($Temporary,$Destination,$previous)}
+        else{[IO.File]::Move($Temporary,$Destination)}
+    }finally{
+        # The outer update transaction keeps original file bytes for rollback.
+        if(Test-Path -LiteralPath $previous){Remove-Item -LiteralPath $previous -Force}
+    }
+}
 $verifier=Join-Path $env:LOCALAPPDATA 'MYLIB-Backup\cloud-verifier-v2\automatic-v1'
 . (Join-Path $verifier 'CloudVerifierCommon.ps1')
 Assert-Windows;Assert-AutoFolder
@@ -55,8 +68,7 @@ try{
         try{
             [IO.File]::WriteAllBytes($tmp,[IO.File]::ReadAllBytes($src))
             $changed.Add($f)
-            if(Test-Path -LiteralPath $dst){[IO.File]::Replace($tmp,$dst,$null)}
-            else{[IO.File]::Move($tmp,$dst)}
+            Install-MYLIBReporterFile $tmp $dst
             if((Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash.ToLowerInvariant() -cne $manifest.files.PSObject.Properties[$f].Value.new){throw 'Installed update hash mismatch.'}
             if($f.EndsWith('.ps1')){Unblock-File -LiteralPath $dst}
         }finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Force}}

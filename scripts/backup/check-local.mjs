@@ -69,3 +69,11 @@ try{
  console.log('Separate cloud copy verification, wrong key, tampered/missing file and source-folder rejection passed.');
  console.log('Laptop portability, independent key recovery, idempotency, sync-gated retention, conflict safety and path restrictions passed.');
 }finally{await rm(root,{recursive:true,force:true})}
+
+// Run the exact updater file-replacement helper under Windows PowerShell 5.1.
+// No installed backup configuration or scheduled task is involved.
+if (process.platform === 'win32') {
+ const {execFileSync}=await import('node:child_process');
+ const {fileURLToPath}=await import('node:url');
+ execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',fileURLToPath(new URL('./cloud-reporting/check-update-replacement.ps1',import.meta.url))],{stdio:'inherit'});
+}
