@@ -12801,43 +12801,95 @@ function billSeparatelyHtml(student) {
 }
 // "Mark all paid": every pending request of one family, with one date and reference.
 let markAllPaidStudentId = null;
-function startMarkAllPaid(studentId) { markAllPaidStudentId = studentId; markingPaidId = null; render(); }
-function cancelMarkAllPaid() { markAllPaidStudentId = null; render(); }
+let familyPaymentSelection = new Set(), familyPaymentSnapshot = '', familyPaymentBusy = false;
+// Freeze the requests and their financial inputs when opening the confirmation, not when saving.
+function familyPaymentSignature(reqs) {
+  return JSON.stringify(reqs.map(r => [r.id, r.studentId, r.subjectId, r.type, r.date, r.classes, r.amountPaid, r.baseAmount, r.discountBasis, r.discountPercent, r.discountClasses, r.discountGroup, r.paymentReference, r.paymentRemarks]));
+}
+function startMarkAllPaid(studentId) {
+  if (currentRole !== 'Admin' || familyPaymentBusy) return;
+  const reqs = familyPendingRequests(studentId);
+  if (!reqs.length) return;
+  markAllPaidStudentId = studentId;
+  familyPaymentSelection = new Set(reqs.map(r => r.id));
+  familyPaymentSnapshot = familyPaymentSignature(reqs);
+  markingPaidId = null;
+  render();
+}
+function cancelMarkAllPaid() {
+  if (familyPaymentBusy) return;
+  markAllPaidStudentId = null;
+  familyPaymentSelection.clear();
+  familyPaymentSnapshot = '';
+  render();
+}
+function familyPaymentSelected(reqs) { return reqs.filter(r => familyPaymentSelection.has(r.id)); }
+function familyPaymentTotal(reqs) { return Math.round(reqs.reduce((a,r) => a + Number(r.amountPaid || 0), 0) * 100) / 100; }
+function toggleFamilyPaymentRequest(id, checked) {
+  if (familyPaymentBusy || !markAllPaidStudentId) return;
+  const reqs = familyPendingRequests(markAllPaidStudentId);
+  if (familyPaymentSignature(reqs) !== familyPaymentSnapshot || !reqs.some(r => r.id === id)) return;
+  if (checked) familyPaymentSelection.add(id); else familyPaymentSelection.delete(id);
+  const selected = familyPaymentSelected(reqs), total = familyPaymentTotal(selected);
+  const amount = document.getElementById('markAllPaidAmount'), summary = document.getElementById('markAllPaidSelectionSummary'), button = document.getElementById('markAllPaidConfirm');
+  if (amount) amount.value = total.toFixed(2);
+  if (summary) summary.textContent = selected.length + ' selected · ₹' + total.toFixed(2);
+  if (button) button.disabled = !selected.length;
+}
 function markAllPaidFormHtml(studentId) {
   if (!markAllPaidStudentId || familyKeyOf(markAllPaidStudentId) !== familyKeyOf(studentId)) return '';
   const reqs = familyPendingRequests(studentId);
-  const total = reqs.reduce((a, r) => a + (r.amountPaid || 0), 0);
+  const selected = familyPaymentSelected(reqs), total = familyPaymentTotal(selected);
+  if (familyPaymentSignature(reqs) !== familyPaymentSnapshot) return '<div class="hint">Fee requests changed. Close and reopen payment to review the latest amounts. <button class="btn-small" onclick="cancelMarkAllPaid()">Close</button></div>';
   return `
         <div style="margin-top:10px;padding:12px;border:1px solid var(--forest);border-radius:8px;background:rgba(60,94,66,0.06)">
-          <div class="hint" style="margin-bottom:6px"><b>Mark all paid</b> — ${reqs.length} request${reqs.length === 1 ? '' : 's'}, ₹${total.toFixed(2)} in total:</div>
-          <ul class="hint" style="margin:0 0 8px 16px;padding:0">${reqs.map(r => `<li>${studentMaintenanceLink(r.studentId, studentNameWithCode(r.studentId))} · ${esc(subjectName(r.subjectId))} (${r.type}) · ${r.classes} class${Number(r.classes) === 1 ? '' : 'es'} · ₹${(r.amountPaid || 0).toFixed(2)}</li>`).join('')}</ul>
+          <div class="hint" style="margin-bottom:6px"><b>Record family payment</b> — choose the requests this transaction covers. All pending requests are selected initially.</div>
+          <div class="hint" style="margin-bottom:6px">If only part is paid, existing bulk discount and class allocation rules apply; the confirmation shows how the payment will be applied.</div>
+          <ul class="hint" style="list-style:none;margin:0 0 8px;padding:0">${reqs.map(r => `<li><label><input type="checkbox" ${familyPaymentSelection.has(r.id) ? 'checked' : ''} ${familyPaymentBusy ? 'disabled' : ''} data-request-id="${escAttr(r.id)}" onchange="toggleFamilyPaymentRequest(this.dataset.requestId,this.checked)"> ${esc(studentNameWithCode(r.studentId))} · ${esc(subjectName(r.subjectId))} (${esc(r.type)}) · ${r.classes} class${Number(r.classes) === 1 ? '' : 'es'} · ₹${(r.amountPaid || 0).toFixed(2)}</label></li>`).join('')}</ul>
+          <div class="hint" id="markAllPaidSelectionSummary" style="font-weight:700;margin-bottom:8px">${selected.length} selected · ₹${total.toFixed(2)}</div>
           <div class="row-form" style="margin-bottom:0">
             <label>Paid on <input type="date" id="markAllPaidDate" value="${todayStr}" style="width:140px"></label>
             <label>Amount received ₹ <input type="number" min="0" step="1" id="markAllPaidAmount" value="${total.toFixed(2)}" style="width:110px"></label>
             <label>Reference <input type="text" id="markAllPaidReference" placeholder="Keeps each request's own if empty" style="width:200px"></label>
             <label>Remarks <input type="text" id="markAllPaidRemarks" style="width:140px"></label>
-            <button class="btn-small btn-primary" onclick="confirmMarkAllPaid()">Confirm all</button>
-            <button class="btn-small" onclick="cancelMarkAllPaid()">Cancel</button>
+            <button id="markAllPaidConfirm" class="btn-small btn-primary" ${!selected.length || familyPaymentBusy ? 'disabled' : ''} onclick="confirmMarkAllPaid()">Confirm payment</button>
+            <button class="btn-small" ${familyPaymentBusy ? 'disabled' : ''} onclick="cancelMarkAllPaid()">Cancel</button>
           </div>
         </div>`;
 }
 async function confirmMarkAllPaid() {
-  if (!markAllPaidStudentId) return;
+  if (currentRole !== 'Admin' || !markAllPaidStudentId || familyPaymentBusy) return;
   const val = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
-  const date = val('markAllPaidDate') || todayStr, reference = val('markAllPaidReference'), remarks = val('markAllPaidRemarks');
-  const reqs = familyPendingRequests(markAllPaidStudentId);
-  if (!reqs.length) { markAllPaidStudentId = null; render(); return; }
-  const amtText = val('markAllPaidAmount');
-  const received = amtText !== '' ? Number(amtText) : reqs.reduce((a, r) => a + (r.amountPaid || 0), 0);
-  if (!(received > 0)) { alert('Type the amount received.'); return; }
+  const date = val('markAllPaidDate'), reference = val('markAllPaidReference'), remarks = val('markAllPaidRemarks');
+  const all = familyPendingRequests(markAllPaidStudentId);
+  if (familyPaymentSignature(all) !== familyPaymentSnapshot) {
+    alert('The pending fee requests changed. Reopen the payment and review the latest amounts.');
+    cancelMarkAllPaid(); return;
+  }
+  const reqs = familyPaymentSelected(all);
+  const received = Number(val('markAllPaidAmount'));
+  if (!reqs.length || !date || !Number.isFinite(received) || received <= 0) { alert('Select requests and enter a valid payment date and amount received.'); return; }
+  // Legacy requests without the discount/base fields cannot be split by settlePlan.
+  if (reqs.some(r => r.baseAmount == null) && Math.round(received * 100) < Math.round(familyPaymentTotal(reqs) * 100)) {
+    alert('These selected requests include an older fee request that cannot be split safely. Select fully paid requests or review the individual requests first. Nothing was saved.'); return;
+  }
   const plan = settlePlan(reqs, received);
   if (plan.part && !plan.lines.some(l => l.classes > 0)) { alert(`${rupees(received)} does not cover even one class at the full price. Nothing was saved.`); return; }
-  if (!settleConfirm(plan, `Mark ${familyParentName(markAllPaidStudentId)}'s family paid?`)) return;
-  const failed = await applySettlePlan(plan, { date, reference, remarks });
-  feeSettlementErrors = failed.slice();
-  if (failed.length) alert('Some changes need attention: ' + failed[0]);
-  markAllPaidStudentId = null;
-  render();
+  if (!settleConfirm(plan, `Record ${familyParentName(markAllPaidStudentId)}'s family payment?`)) return;
+  if (!plan.part && !plan.leftover && !confirm(`Record ₹${received.toFixed(2)} against ${reqs.length} selected request(s)?\n\n${settlePlanText(plan)}`)) return;
+  familyPaymentBusy = true;
+  const button = document.getElementById('markAllPaidConfirm'); if (button) button.disabled = true;
+  try {
+    const failed = await applySettlePlan(plan, { date, reference, remarks });
+    feeSettlementErrors = failed.slice();
+    if (failed.length) alert('Some changes need attention: ' + failed[0]);
+  } catch (error) {
+    feeSettlementErrors = ['Payment outcome could not be confirmed. Refresh the fee records and check the transaction reference before trying again. ' + (error.message || error)];
+    alert(feeSettlementErrors[0]);
+  } finally {
+    familyPaymentBusy = false;
+    cancelMarkAllPaid();
+  }
 }
 // Fees + Reports: pending requests grouped by family, total per family (and per child when there are several).
 function togglePendingRequestSelection(id, checked) {
@@ -14732,12 +14784,24 @@ function studentFeeRequestsListHtml(student, enrolledSubjects, inlineMessage, sh
   if (!famPending.length) return sepHtml + '<div class="empty">No pending fee requests.</div>';
   const myTotal = pending.reduce((a, r) => a + (r.amountPaid || 0), 0), famTotal = famPending.reduce((a, r) => a + (r.amountPaid || 0), 0);
   const showMsg = inlineMessage && feeMessageForRequestId && famPending.some(r => r.id === feeMessageForRequestId);
-  const header = sepHtml + `<div class="row-form" style="margin:6px 0">
+  const familyView = inlineMessage && currentRole === 'Admin' && familyMembers(student.id).length > 1;
+  const familySummary = familyView ? `<div style="background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:12px;margin:10px 0">
+    <h4 style="margin:0 0 8px">Family Fee Management</h4>
+    <div class="hint">Fee requests are raised and edited individually. Send one combined request or record one payment for the family here.</div>
+    <div class="table-scroll"><table><tr><th>Student</th><th>Subject</th><th>Type</th><th>Classes</th><th>Requested</th><th>Amount due</th></tr>
+    ${familyMembers(student.id).map(child => {
+      const rows = famPending.filter(r => r.studentId === child.id);
+      const label = studentMaintenanceLink(child.id, studentNameWithCode(child.id)) + (child.id === student.id ? ' <span class="hint">(current)</span>' : '');
+      return rows.length ? rows.map(r => `<tr><td>${label}</td><td>${esc(subjectName(r.subjectId))}</td><td>${esc(r.type)}</td><td>${r.classes}</td><td>${esc(r.date || '—')}</td><td>₹${Number(r.amountPaid || 0).toFixed(2)}${requestDiscountHint(r)}</td></tr>`).join('') + `<tr><td colspan="5"><b>${esc(child.name)} subtotal</b></td><td><b>₹${familyPaymentTotal(rows).toFixed(2)}</b></td></tr>` : `<tr><td>${label}</td><td colspan="5" class="hint">No pending requests</td></tr>`;
+    }).join('')}
+    <tr><td colspan="5"><b>Family outstanding</b></td><td><b>₹${famTotal.toFixed(2)}</b></td></tr></table></div>
+  </div>` : '';
+  const header = sepHtml + familySummary + `<div class="row-form" style="margin:6px 0">
     <span><b>Total ₹${myTotal.toFixed(2)}</b>${others.length ? ` · with ${esc(otherNames.join(', '))} (same family): <b>₹${famTotal.toFixed(2)}</b>` : ''}</span>
-    <button class="btn-small" onclick="generateFeeMessageForRequest('${famPending[0].id}')">Message${others.length ? ' (family)' : ''}</button>
+    <button class="btn-small" onclick="generateFeeMessageForRequest('${famPending[0].id}')">${familyView ? 'Preview Combined Fee Request' : 'Message' + (others.length ? ' (family)' : '')}</button>
     ${familyWaChips(student.id, familyFeeMessage(student.id))}
     ${familyReminderHtml(student.id)}
-    ${famPending.length > 1 ? `<button class="btn-small btn-primary" onclick="startMarkAllPaid('${student.id}')">Mark all paid${others.length ? ' (family)' : ''}</button>` : ''}
+    ${famPending.length > 1 || (familyView && others.length) ? `<button class="btn-small btn-primary" onclick="startMarkAllPaid('${student.id}')">${familyView ? 'Record Family Payment' : 'Mark all paid' + (others.length ? ' (family)' : '')}</button>` : ''}
   </div>
   ${showMsg ? `<div style="padding:8px 0">
           ${feeMessageShortToggleHtml()}
@@ -14752,7 +14816,7 @@ function studentFeeRequestsListHtml(student, enrolledSubjects, inlineMessage, sh
           <div class="hint">Parent mobile on file: <b>${esc(familyPhones(student.id).join(', ') || 'Not on file')}</b>${copyBtnHtml(familyPhones(student.id)[0])} — paste this message wherever you want to send it (WhatsApp, SMS, email).</div>
         </div>` : ''}`;
   if (!pending.length) return header + `<div class="empty">No pending fee requests for ${esc(student.name)}.</div>` + (showForms ? markAllPaidFormHtml(student.id) : '');
-  return header + `<div class="table-scroll"><table>
+  return header + `${familyView ? '<h4>Individual student fee requests</h4>' : ''}<div class="table-scroll"><table>
     <tr><th>Subject</th><th>Type</th><th>Classes</th><th>Amount</th><th>Requested</th><th>Reference</th><th></th></tr>
     ${pending.map(r => {
       const isMarking = markingPaidId === r.id;
@@ -14964,9 +15028,10 @@ function markPaidFormHtml(r) {
           </div>
         </div>`;
 }
-function startMarkPaid(id) { markingPaidId = id; markAllPaidStudentId = null; render(); }
+function startMarkPaid(id) { if (familyPaymentBusy) return; markingPaidId = id; markAllPaidStudentId = null; render(); }
 function cancelMarkPaid() { markingPaidId = null; render(); }
 async function confirmMarkPaid(id) {
+  if (familyPaymentBusy) return;
   const dateInput = document.getElementById('markPaidDate_'+id);
   const refInput = document.getElementById('markPaidReference_'+id);
   const remarksInput = document.getElementById('markPaidRemarks_'+id);
