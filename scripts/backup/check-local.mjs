@@ -78,3 +78,10 @@ if (process.platform === 'win32') {
  execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',fileURLToPath(new URL('./cloud-reporting/check-update-replacement.ps1',import.meta.url))],{stdio:'inherit'});
  execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',fileURLToPath(new URL('./cloud-reporting/check-inventory-metadata.ps1',import.meta.url))],{stdio:'inherit'});
 }
+
+// GUI launcher and native child probe: synthetic only, Windows PowerShell 5.1.
+if (process.platform === 'win32') {
+ const {execFileSync}=await import('node:child_process');
+ const {fileURLToPath}=await import('node:url');
+ execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',fileURLToPath(new URL('./silent-reporting/Install-MYLIBSilentReporting.ps1',import.meta.url)),'-SelfTest'],{stdio:'inherit'});
+}
