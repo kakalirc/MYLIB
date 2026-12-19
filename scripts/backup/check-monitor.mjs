@@ -40,12 +40,12 @@ class Element {
 }
 function locate(node,predicate){if(predicate(node))return node;for(const x of node.children){const found=locate(x,predicate);if(found)return found;}}
 const settle=()=>new Promise(r=>setImmediate(r));
-async function fixture({allowed=true,apiError=false,confirmManual=false}={}){
+async function fixture({allowed=true,apiError=false,confirmManual=false,maintenance=null}={}){
   const root=new Element('div'),calls=[],clipboard=[];
   const ctx={
     document:{body:new Element('body'),createElement:t=>new Element(t),createTextNode:t=>{let e=new Element('#text');e.textContent=t;return e;},getElementById:id=>id==='mylibBackupMonitor'?root:null},
     Node:Element,MutationObserver:class{observe(){}},isCurrentUserSuperuserAdmin:()=>allowed,
-    sb:{rpc:async(name,args)=>{calls.push({name,args});if(name==='mylib_backup_monitor_confirm_cloud')return {data:true};return apiError?{error:{message:'failed'}}:{data:{server_now:'2026-12-13T04:00:00Z',monitor_since:'2026-12-13T00:00:00Z',reported_point_count:0,points:[],attempts:[]}};}},
+    sb:{rpc:async(name,args)=>{calls.push({name,args});if(name==='mylib_backup_monitor_confirm_cloud')return {data:true};return apiError?{error:{message:'failed'}}:{data:{server_now:'2026-12-13T04:00:00Z',monitor_since:'2026-12-13T00:00:00Z',reported_point_count:0,points:[],attempts:[],maintenance}};}},
     navigator:{clipboard:{writeText:async x=>{clipboard.push(x);}}},URL,Intl,Date,window:{confirm:()=>{if(confirmManual)return true;throw Error('Guide must not request confirmation or run restore');}}
   };
   runInNewContext(script,ctx);await settle();return {root,calls,clipboard};
@@ -117,28 +117,36 @@ assert.equal(manual.calls[2].name,'mylib_backup_monitor_view');
 console.log('Collapsed optional manual fallback, copyable verification instructions and unchanged confirmed receipt submission passed.');
 
 
-// Retention installation is dated evidence, not a fabricated live heartbeat.
-// The optional status command is read-only and invokes no Supabase RPC.
-const retentionFixture=await fixture();
-const retentionPanel=locate(retentionFixture.root,e=>e.tag==='section'&&e.textContent.includes('Automatic retention · 30 recovery points'));
-assert(retentionPanel);
-assert.match(retentionPanel.textContent,/Installation acceptance passed on 19 December 2026/);
-assert.match(retentionPanel.textContent,/11:15 PM IST/);
-assert.match(retentionPanel.textContent,/Permanent archive purge is disabled/);
-assert.match(retentionPanel.textContent,/not a live retention heartbeat/);
-assert.match(retentionPanel.textContent,/no longer guaranteed cloud protection/);
-const statusCopy=locate(retentionPanel,e=>e.tag==='button'&&e.ownText==='Copy retention status commands');
-await statusCopy.handlers.click();
-assert.match(retentionFixture.clipboard[0],/Get-MYLIBAutomaticRetentionStatus\.ps1/);
-assert(!retentionFixture.clipboard[0].includes('Install-MYLIBAutomaticRetention'));
-assert.equal(retentionFixture.calls.length,1);
-const historyTab=locate(retentionFixture.root,e=>e.tag==='button'&&e.ownText==='Recovery points');historyTab.handlers.click();
-assert.match(retentionFixture.root.textContent,/historical evidence, not a live inventory/);
-const cloudTab=locate(retentionFixture.root,e=>e.tag==='button'&&e.ownText==='Cloud verification');cloudTab.handlers.click();
-assert.match(retentionFixture.root.textContent,/Historical cloud verification receipts/);
-assert.match(retentionFixture.root.textContent,/Permanent archive purge is disabled/);
-const guideTab=locate(retentionFixture.root,e=>e.tag==='button'&&e.ownText==='Recovery guide');guideTab.handlers.click();
-assert.match(retentionFixture.root.textContent,/Recover an older quarantined point/);
-assert.match(retentionFixture.root.textContent,/Recover-MYLIBRetiredPoint\.ps1 -List/);
-assert.equal(retentionFixture.calls.length,1);
-console.log('Retention policy, optional local status, historical cloud receipts and quarantined recovery instructions passed.');
+// Maintenance telemetry: no fabricated state, display partial historical evidence,
+ // and never trigger a retention/restore action from the dashboard.
+const {maintenanceHealth,diskHealth}=require('../../superadmin-backup-monitor.js');
+const {contract,maintenancePayload}=await import('./cloud-reporting/maintenance-telemetry.mjs');
+const empty={};
+for(const [k,v] of Object.entries(contract.enums))empty[k]=v[0];
+for(const k of [...contract.days,...contract.instants,...contract.numbers,...contract.bools])empty[k]=null;
+const now=new Date('2026-12-13T04:00:00Z').valueOf();
+const report={...empty,observedAt:new Date(now).toISOString(),inventoryState:'ok',archiveHealth:'private_directory_ok',retentionTask:'ready',retentionEnabled:true,activeCount:7,activeFirst:'2026-12-07',activeLast:'2026-12-13',archiveCount:0,archiveBytes:0,diskTotalBytes:1000*1073741824,diskFreeBytes:900*1073741824,retirementPending:false,cleanupPending:false,retentionState:'acceptance_passed',retentionCheckedAt:new Date(now).toISOString(),dataState:'passed',dataDay:'2026-12-13',dataCheckedAt:new Date(now).toISOString()};
+assert.deepEqual(maintenancePayload(report,now),report);
+for(const bad of [{secret:'do not send'},{activeCount:'7'},{archiveHealth:'D:/private/path'},{diskFreeBytes:report.diskTotalBytes+1},{activeFirst:null},{archiveCount:2},{appState:'passed'},{observedAt:'bad'},{inventoryState:'busy'},{retentionTask:'disabled'}])assert.throws(()=>maintenancePayload({...report,...bad},now));
+assert.equal(maintenanceHealth({server_now:new Date(now).toISOString()}).tone,'neutral');
+assert.equal(maintenanceHealth({server_now:new Date(now+91*60000).toISOString(),maintenance:{observed_at:report.observedAt,payload:report}}).tone,'warn');
+assert.equal(diskHealth({diskFreeBytes:19*1073741824}).tone,'bad');
+assert.equal(diskHealth({diskFreeBytes:49*1073741824}).tone,'warn');
+assert.equal(diskHealth({diskFreeBytes:null}).tone,'neutral');
+const initial=await fixture();
+const click=(f,label)=>locate(f.root,e=>e.tag==='button'&&e.ownText===label).handlers.click();
+click(initial,'Archive & retention');assert.match(initial.root.textContent,/No maintenance report received/);
+const maintenance={observed_at:report.observedAt,reported_at:report.observedAt,payload:report};
+const f=await fixture({maintenance});
+click(f,'Archive & retention');
+assert.match(f.root.textContent,/900.00 GiB/);assert.match(f.root.textContent,/Private directory exists/);
+assert.match(f.root.textContent,/11:15 PM IST/);assert.match(f.root.textContent,/manifest filenames/);
+click(f,'Recovery tests');assert.match(f.root.textContent,/Independent recovery key & data/);assert.match(f.root.textContent,/Passed/);assert.match(f.root.textContent,/Not reported/);
+click(f,'Recovery points');assert.match(f.root.textContent,/historical evidence, not a live inventory/);
+click(f,'Cloud verification');assert.match(f.root.textContent,/Historical cloud verification receipts/);
+click(f,'Recovery guide');assert.match(f.root.textContent,/Recover an older quarantined point/);assert.match(f.root.textContent,/Repair-MYLIBArchive/);
+assert.equal(f.calls.length,1);assert.equal(f.calls[0].name,'mylib_backup_monitor_view');
+const warning=await fixture({maintenance:{...maintenance,observed_at:'2026-12-12T00:00:00Z',payload:{...report,archiveHealth:'missing',archiveCount:null,archiveBytes:null,inventoryState:'unavailable',diskFreeBytes:10*1073741824,retirementPending:true}}});
+click(warning,'Archive & retention');assert.match(warning.root.textContent,/stale/);assert.match(warning.root.textContent,/Critical D: space/);assert.match(warning.root.textContent,/Archive directory missing/);assert.match(warning.root.textContent,/Do not recreate/);
+assert.equal(warning.calls.length,1);
+console.log('Maintenance: validated payload, freshness, disk limits, archive health, historical tests and read-only UI passed.');
