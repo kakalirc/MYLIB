@@ -36,7 +36,7 @@ reset role;
 select 'Cloud telemetry: receipt match, idempotence, scope, failure, separate manual proof, and retention isolation passed.' as result;
 
 
-\ir maintenance-candidate.sql
+\ir ../../supabase/migrations/20261219160147_backup_maintenance_dashboard.sql
 set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000003',false);
 do $$
