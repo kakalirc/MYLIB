@@ -83,6 +83,9 @@ jobs:
       - name: Test complete Superadmin Excel export
         run: node scripts/check-superadmin-excel-export.mjs
 
+      - name: Test registration demo conversion selection
+        run: node scripts/check-registration-demo-conversion.mjs
+
       - name: Validate Cloudflare static-assets configuration without deploying
         run: npx --yes wrangler@4.161.0 deploy --dry-run
 
