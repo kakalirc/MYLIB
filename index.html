@@ -1172,6 +1172,7 @@ let frequencyTimingType = '';
 let frequencyTimingDraft = {};
 let frequencyTimingDirty = false;
 let frequencyEditorOpen = false;
+let frequencyEditorContext = 'setup';
 let frequencyConfirmPending = false;
 let frequencySaving = false;
 let frequencyNewPickerOpen = false;
@@ -2683,8 +2684,9 @@ let editingRequestId = null;
 let editRequestDraft = { subjectId: '', type: 'Group', classes: '', amountPaid: '', date: '' };
 let selectedStudentId = '';
 // Admin Students & Subscriptions: the student's record is split into tabs (one shows at a time).
-const STUDENT_MAINT_TABS = [['profile', 'Profile'], ['subjects', 'Subjects & Classes'], ['fees', 'Fees & Payments'], ['refunds', 'Refunds & Transfers'], ['journey', 'Journey & Notes']];
+const STUDENT_MAINT_TABS = [['profile', 'Profile'], ['subjects', 'Subjects & Classes'], ['schedule', 'Schedule & Frequency'], ['fees', 'Fees & Payments'], ['refunds', 'Refunds & Transfers'], ['journey', 'Journey & Notes']];
 let studentMaintTab = 'profile';
+let studentMaintScheduleState = null;
 // Return destination for a student opened from a report; retained while the record is reviewed.
 let studentReturnContext = null;
 // Embedded same-origin modules can request navigation to an authoritative student record.
@@ -2740,7 +2742,7 @@ function returnToStudentReport() {
   if (origin.hash && location.hash !== origin.hash) location.hash = origin.hash;
   setTimeout(() => window.scrollTo({ top: Math.max(0, Number(origin.scrollY) || 0), behavior: 'auto' }), 120);
 }
-function setStudentMaintTab(t) { studentMaintTab = t; render(); }
+function setStudentMaintTab(t) { if (!STUDENT_MAINT_TABS.some(([key])=>key===t)) return; if (studentMaintTab!==t) resetStudentMaintSchedule(); studentMaintTab = t; render(); }
 let contactMsg = '';
 let newSubjectCategory = '';
 let selectedSubjectNameId = '';
@@ -9644,6 +9646,7 @@ async function refreshAllData(silent, plan) {
 // Teacher rate fields, Fee Setup rates, discount tiers) without needing a specific
 // flag for every single one of them.
 function hasUnsavedEditInProgress() {
+  if (currentRole==='Admin' && currentTab==='students' && studentMaintTab==='schedule' && ((frequencyEditorContext==='student' && frequencyEditorOpen) || (studentMaintScheduleState && (studentMaintScheduleState.edit || studentMaintScheduleState.saving)))) return true;
   if (editingRequestId || markingPaidId || creatingLoginForTeacherId || creatingLoginForStudentId || resettingUserId || addingChildToParentId) return true;
   const active = document.activeElement;
   if (active && (active.tagName === 'TEXTAREA' || (active.tagName === 'INPUT' && ['text','number','tel','email','url','search'].includes(active.type)))) {
@@ -9847,6 +9850,7 @@ async function logout(options = {}) {
   teacherDailyTip = null; teacherDailyTipPending = null; teacherDailyTipCheckStarted = false; teacherDailyTipClaiming = false;
   teacherOnboardingLoaded = false; teacherOnboardingCompleted = false; teacherOnboardingDeferredThisSession = false; teacherOnboardingReplayActive = false; teacherOnboardingSaving = false; teacherOnboardingStep = 0;
   weeklyPatternTeacherId = ''; weeklyPatternAdminFreqLoaded = false;
+  resetStudentMaintSchedule(); studentMaintTab='profile';
   isLoggedIn = false; currentUsername = ''; currentRole = ''; currentLinkedId = ''; currentUserId = ''; parentSelectedChildId = ''; parentSection = 'home'; studentSection = 'home'; portalMenuOpen = false; studentMeSection = 'progress'; pwIsDefault = false; userMsg.changePw = ''; spAssignments = []; spPapers = {}; spOpen = null; spPhotoUrls = {};
   biometricOfferShown = false; // allow the enrollment banner on the next password login
   dangerZoneUnlocked = false; unlockPasswordAttempt = ''; unlockMsg = '';
@@ -11950,8 +11954,8 @@ async function removeStudentPhoneNumberAdmin(id) {
   data.studentPhoneNumbers = data.studentPhoneNumbers.filter(p=>p.id!==id);
   render();
 }
-function selectStudent(id) { if (selectedStudentId !== id) { journeyShowAllFor = ''; } journeyMsg = ''; selectedStudentId = id; studentGapMsg = ''; subDraft = newSubDraft(); subPayPendingWarning = null; refundDraft = { subjectId: '', type: 'Group', date: todayStr }; refundMsg = ''; requestDraft = { subjectId: '', type: 'Group', mode: '', classes: '', amountPaid: '', amountEdited: false, date: todayStr }; requestMsg = ''; enrollDraft = { teacherId: '', subjectId: '' }; enrollShowAllSubjects = false; addConfirmMsg.student = ''; contactMsg = ''; render(); loadStudentPhotoOnDemand(id); }
-function backToStudentList() { selectedStudentId = ''; addConfirmMsg.student = ''; contactMsg = ''; render(); }
+function selectStudent(id) { if (selectedStudentId !== id) { journeyShowAllFor = ''; resetStudentMaintSchedule(); } journeyMsg = ''; selectedStudentId = id; studentGapMsg = ''; subDraft = newSubDraft(); subPayPendingWarning = null; refundDraft = { subjectId: '', type: 'Group', date: todayStr }; refundMsg = ''; requestDraft = { subjectId: '', type: 'Group', mode: '', classes: '', amountPaid: '', amountEdited: false, date: todayStr }; requestMsg = ''; enrollDraft = { teacherId: '', subjectId: '' }; enrollShowAllSubjects = false; addConfirmMsg.student = ''; contactMsg = ''; render(); loadStudentPhotoOnDemand(id); }
+function backToStudentList() { resetStudentMaintSchedule(); selectedStudentId = ''; addConfirmMsg.student = ''; contactMsg = ''; render(); }
 function subDraftSet(field, val) {
   subDraft[field] = val;
   if (field === 'subjectId' || field === 'type') subDraft.mode = studentUsualMode(selectedStudentId, subDraft.subjectId, subDraft.type);
@@ -16056,7 +16060,7 @@ async function actuallySaveSessionEdit(id, count, date) {
 // so Teachers & Subjects (key 'setup') shows as #teachers-subjects. Old #users links still work.
 const TAB_HASH = { users: 'setup', setup: 'teachers-subjects', onboarding: 'student-onboarding' };
 function tabFromHash(h) { const k = Object.keys(TAB_HASH).find(k => TAB_HASH[k] === h); return k || h; }
-function setTab(t) { currentTab = t; if (t === 'setup' && setupSubTab === 'frequency') loadClassFrequencyRows().then(() => render()); trackUse('tab:' + t, true); location.hash = TAB_HASH[t] || t; window.scrollTo(0, 0); mobileTabMenuOpen = false; addConfirmMsg = { teacher: '', student: '' }; saveConfirmMsg = { teacher: '', subject: '' }; parentAddMsg = ''; addingChildToParentId = null; wixBookingsMsg = ''; wixBookingActionId = null; wixBookingEditId = null; wixBookingEditDraft = {}; if (t !== 'reports') { wixBookingFromId = null; } render(); if (t === 'audit') { loadAuditLog(); loadLoginLog(); } if (t === 'users') loadAllAnnouncementsAdmin(); if (t === 'wixbookings') loadWixBookings().then(() => render()); if (t === 'democontrol') loadDemoControlCentre(); if (t === 'registrations') { regMsg = ''; loadRegistrations().then(() => render()); } if (t === 'fees') { rzpFeeMsg = ''; loadRazorpayFeePayments().then(() => render()); } if (t === 'studyplans') { adminStudyPlanFilterTeacherId=''; adminStudyPlanFilterSubjectId=''; adminStudyPlanFilterStudent=''; tbAdminEditId=''; tbAdminMsg=''; Promise.all([loadStudyPlans(), loadTextbookLibrary()]).then(()=>render()); } if (t === 'homework') { adminHwFilterTeacherId=''; adminHwFilterStudentId=''; adminHwFilterStatus=''; adminHwFilterStudent=''; loadHomework().then(()=>render()); }
+function setTab(t) { if (currentTab==='students' && t!=='students') resetStudentMaintSchedule(); currentTab = t; if (t === 'setup' && setupSubTab === 'frequency') loadClassFrequencyRows().then(() => render()); trackUse('tab:' + t, true); location.hash = TAB_HASH[t] || t; window.scrollTo(0, 0); mobileTabMenuOpen = false; addConfirmMsg = { teacher: '', student: '' }; saveConfirmMsg = { teacher: '', subject: '' }; parentAddMsg = ''; addingChildToParentId = null; wixBookingsMsg = ''; wixBookingActionId = null; wixBookingEditId = null; wixBookingEditDraft = {}; if (t !== 'reports') { wixBookingFromId = null; } render(); if (t === 'audit') { loadAuditLog(); loadLoginLog(); } if (t === 'users') loadAllAnnouncementsAdmin(); if (t === 'wixbookings') loadWixBookings().then(() => render()); if (t === 'democontrol') loadDemoControlCentre(); if (t === 'registrations') { regMsg = ''; loadRegistrations().then(() => render()); } if (t === 'fees') { rzpFeeMsg = ''; loadRazorpayFeePayments().then(() => render()); } if (t === 'studyplans') { adminStudyPlanFilterTeacherId=''; adminStudyPlanFilterSubjectId=''; adminStudyPlanFilterStudent=''; tbAdminEditId=''; tbAdminMsg=''; Promise.all([loadStudyPlans(), loadTextbookLibrary()]).then(()=>render()); } if (t === 'homework') { adminHwFilterTeacherId=''; adminHwFilterStudentId=''; adminHwFilterStatus=''; adminHwFilterStudent=''; loadHomework().then(()=>render()); }
   if (t === 'questionbank') { qbSubTab='review'; qbFilterType=''; qbFilterDifficulty=''; qbFilterChapter=''; qbFilterSearch='';qbFilterDup=false;qbFilterZero=false;qbFilterOld=false;qbFilterTopic=''; qbFilterBoard=''; qbFilterSubject=''; qbFilterGrade=''; qbEditId=null; loadQBQuestions(); loadQbPapers(); }
   if (t === 'qbmonitoring') loadQuestionBankMonitoring();
   if (t === 'staradmin') { starAdminOpen = true; loadStarExtras(true); }
@@ -16654,8 +16658,7 @@ async function loadClassFrequencyRows() {
   try {
     // Expected table contract: student_subject_frequency, one row per student/subject pair,
     // with monday_count ... sunday_count integer columns and a unique (student_id, subject_id) constraint.
-    const { data: rows, error } = await sb.from('student_subject_frequency')
-      .select('id,student_id,subject_id,monday_count,tuesday_count,wednesday_count,thursday_count,friday_count,saturday_count,sunday_count,weekly_times,created_at,updated_at');
+    const { data: rows, error } = await selectAllPaged('student_subject_frequency', [], 'id,student_id,subject_id,monday_count,tuesday_count,wednesday_count,thursday_count,friday_count,saturday_count,sunday_count,weekly_times,created_at,updated_at');
     if (error) throw error;
     frequencyRows = (rows || []).map(r => ({
       ...r,
@@ -16781,6 +16784,8 @@ function frequencySuggestionPattern(result) {
     .map(([key, label]) => label.slice(0, 3) + ' ' + result.suggestedCounts[key]).join(', ');
 }
 function useFrequencyAttendanceSuggestion(studentId, subjectId, classType) {
+  if (frequencySaving) return;
+  frequencyEditorContext='setup';
   const analysis = analyseFrequencyAttendance(studentId, subjectId, buildFrequencyAttendanceIndex());
   const result = analysis.types.find(t => t.classType === classType && t.reliable);
   if (!result) {
@@ -16897,7 +16902,10 @@ function setFrequencyFilter(key, value) {
   if (key === 'max') frequencyMaxWeekly = value;
   render();
 }
-function startFrequencyEditor(studentId, subjectId) {
+function startFrequencyEditor(studentId, subjectId, context = 'setup') {
+  if (frequencySaving) return;
+  if (context==='student' && !studentMaintFrequencyAllowed(studentId,subjectId)) return;
+  frequencyEditorContext = context;
   frequencyEditStudentId = studentId;
   frequencyEditSubjectId = subjectId;
   frequencySuggestionContext = null;
@@ -16934,6 +16942,10 @@ function setFrequencyDraft(key, value) {
 }
 async function saveClassFrequency(includeTimings = false) {
   if (!frequencyEditStudentId || !frequencyEditSubjectId || frequencySaving) return;
+  if (frequencyEditorContext==='student'&&!studentMaintFrequencyAllowed(frequencyEditStudentId,frequencyEditSubjectId)) return;
+  const editingContext=frequencyEditorContext;
+  const editingStudent=frequencyEditStudentId, editingSubject=frequencyEditSubjectId;
+  const editorStillCurrent=()=>frequencyEditorContext===editingContext&&frequencyEditStudentId===editingStudent&&frequencyEditSubjectId===editingSubject;
   const teacher = data.subjects.find(s => s.id === frequencyEditSubjectId);
   const student = data.students.find(s => s.id === frequencyEditStudentId);
   if (!student || !teacher || !subjectsForStudent(student.id).some(s => s.id === frequencyEditSubjectId)) { frequencyMsg = 'This student is not currently enrolled in the selected subject.'; render(); return; }
@@ -16965,8 +16977,13 @@ async function saveClassFrequency(includeTimings = false) {
     }
     const { error } = await sb.from('student_subject_frequency').upsert(payload, { onConflict: 'student_id,subject_id' });
     if (error) throw error;
-    await loadClassFrequencyRows(); frequencyTimingDirty=false; frequencyEditorOpen = false; frequencyMsg = (includeTimings?'Frequency and '+timingType+' timings saved.':'Frequency saved.')+' Existing scheduled classes were not changed.';
-  } catch (e) { frequencyMsg = 'Could not save frequency: ' + ((e && e.message) ? e.message : 'Unknown database error'); }
+    await loadClassFrequencyRows();
+    if(editorStillCurrent()) {
+      frequencyTimingDirty=false; frequencyEditorOpen=false;
+      frequencyMsg=(includeTimings?'Frequency and '+timingType+' timings saved.':'Frequency saved.')+' Existing scheduled classes were not changed.'+(frequencyLoadError?' Could not refresh; use Refresh to verify the saved pattern.':'');
+      if(editingContext==='student' && studentMaintScheduleState?.studentId===editingStudent) studentMaintScheduleState.frequencyError=frequencyLoadError;
+    }
+  } catch(e) { if(editorStillCurrent()) frequencyMsg='Could not save frequency: '+(e?.message||'Unknown database error'); }
   finally { frequencySaving = false; }
   render();
 }
@@ -16981,8 +16998,8 @@ async function clearClassFrequency() {
   frequencyConfirmPending = false;
   await saveClassFrequency();
 }
-function renderFrequencyEditor(teacherId) {
-  if (!frequencyEditorOpen) return '';
+function renderFrequencyEditor(teacherId, context = 'setup') {
+  if (!frequencyEditorOpen || frequencyEditorContext!==context) return '';
   const student = data.students.find(s => s.id === frequencyEditStudentId);
   const subject = data.subjects.find(s => s.id === frequencyEditSubjectId);
   if (!student || !subject) return '';
@@ -17129,6 +17146,8 @@ function resetFrequencyFilters() {
   render();
 }
 function startNewFrequencyAdmin() {
+  if (frequencySaving) return;
+  frequencyEditorContext='setup';
   frequencyEditStudentId=''; frequencyEditSubjectId=''; frequencyEditorOpen=false; frequencySuggestionContext=null; frequencyMsg='';
   frequencyStudentId=''; frequencySubjectId=''; frequencyNewStudentSearch=''; frequencyNewPickerOpen=true;
   render();
@@ -17313,25 +17332,222 @@ function renderSetup() {
 }
 
 
-// ---------- Student page: shortcuts to the weekly schedule setup ----------
-// One button per class type the student has paid for in this subject. Opens Teachers & Subjects
-// with the subject's teacher chosen and the "Set up weekly schedule" card filled in.
-// No Class Frequency yet: the button opens the Class Frequency editor for this student and subject instead.
-let studentFreqLoadStarted = false;
-function studentScheduleButtonsHtml(student, subjectId) {
-  const subj = data.subjects.find(x => x.id === subjectId);
-  if (student.archived || !subj) return '';
-  // Keep Class Frequency editable from the student record, whether or not it already exists.
-  if (!studentFreqLoadStarted && !frequencyLoading) { studentFreqLoadStarted = true; loadClassFrequencyRows().then(() => render()); }
-  if (!subj.teacherId) return '<span class="hint" style="margin-right:6px">No teacher for this subject</span>';
-  const types = scheduleTypeOptionsFor(student.id, subjectId);
-  if (!types.length) return '<span class="hint" style="margin-right:6px">Record a payment first</span>';
-  const frequencyButton = `<button class="btn-small" style="margin-right:6px" onclick="studentOpenFrequency('${student.id}','${subjectId}')" title="View or edit how many classes this student has on each weekday">Set Class Frequency</button>`;
-  const hasFrequency = !!frequencyRowFor(student.id, subjectId);
-  const scheduleButtons = hasFrequency
-    ? types.map(ty => `<button class="btn-small btn-primary" style="margin-right:6px" onclick="studentOpenWeeklySetup('${student.id}','${subjectId}','${ty}')">Set up weekly schedule${types.length > 1 ? ' (' + ty + ')' : ''}</button>`).join('')
-    : '';
-  return frequencyButton + scheduleButtons;
+// ---------- Student Maintenance: Schedule & Frequency ----------
+function studentMaintScheduleActive(studentId) {
+  return currentRole==='Admin' && currentTab==='students' && studentMaintTab==='schedule' && selectedStudentId===studentId;
+}
+function resetStudentMaintSchedule() {
+  studentMaintScheduleState=null;
+  if (frequencyEditorContext==='student') {
+    frequencyEditorOpen=false; frequencyEditStudentId=''; frequencyEditSubjectId='';
+    frequencyTimingDirty=false; frequencyTimingType=''; frequencyTimingDraft={};
+    frequencySuggestionContext=null; frequencyMsg=''; frequencyEditorContext='setup';
+  }
+}
+function studentMaintFrequencyAllowed(studentId,subjectId) {
+  if (!studentMaintScheduleActive(studentId)) return false;
+  const student=data.students.find(s=>s.id===studentId);
+  const subj=data.subjects.find(s=>s.id===subjectId);
+  return !!(student && !student.archived && subj && !subj.archived && subj.teacherId && subjectsForStudent(studentId).some(s=>s.id===subjectId));
+}
+function ensureStudentMaintSchedule(studentId) {
+  if (!studentMaintScheduleState || studentMaintScheduleState.studentId!==studentId) {
+    const state={studentId,subjectId:'',loading:true,frequencyError:'',scheduleError:'',edit:null,saving:false,message:'',messageError:false,loadPromise:null};
+    studentMaintScheduleState=state;
+    state.loadPromise=loadStudentMaintScheduleData(state);
+  }
+  return studentMaintScheduleState;
+}
+async function loadStudentMaintScheduleData(state) {
+  state.loading=true;
+  const results=await Promise.allSettled([loadClassFrequencyRows(),loadScheduledClasses()]);
+  const fr=results[0], sc=results[1];
+  state.frequencyError=fr.status==='rejected' ? (fr.reason?.message||'Could not load frequency.') : frequencyLoadError;
+  state.scheduleError=sc.status==='rejected' ? (sc.reason?.message||'Could not load scheduled classes.') : sc.value?.ok ? '' : (sc.value?.error?.message||'Could not load scheduled classes.');
+  state.loading=false;
+  if (studentMaintScheduleState===state && studentMaintScheduleActive(state.studentId)) render();
+}
+function studentMaintScheduleRefresh(studentId) {
+  if (!studentMaintScheduleActive(studentId)) return;
+  const state=ensureStudentMaintSchedule(studentId);
+  if (state.loading||state.saving||state.edit||frequencySaving||(frequencyEditorContext==='student'&&frequencyEditorOpen)) return;
+  state.message=''; state.messageError=false;
+  state.loadPromise=loadStudentMaintScheduleData(state);
+  render();
+}
+function studentMaintFrequencyStart(studentId,subjectId) {
+  const state=studentMaintScheduleState;
+  if (!studentMaintFrequencyAllowed(studentId,subjectId) || !state || state.studentId!==studentId || state.loading || state.frequencyError || frequencySaving) return;
+  if (frequencyEditorContext==='student' && frequencyEditorOpen && frequencyEditSubjectId!==subjectId) {
+    const prior=frequencyRowFor(frequencyEditStudentId,frequencyEditSubjectId);
+    const changed=frequencyTimingDirty||FREQUENCY_DAYS.some(([key])=>Number(frequencyDraft[key]||0)!==Number(prior?.[key]||0));
+    if(changed&&!confirm('Discard unsaved frequency and timing changes?')) return;
+  }
+  startFrequencyEditor(studentId,subjectId,'student');
+}
+function studentMaintWeeklyRows(row,types) {
+  const saved=row?.weekly_times;
+  return FREQUENCY_DAYS.flatMap(([key,label],index)=>{
+    const count=Number(row?.[key])||0;
+    if(count<=0) return [];
+    const weekday=[1,2,3,4,5,6,0][index];
+    const timings={};
+    for(const type of types) {
+      const raw=Array.isArray(saved?.[type])?saved[type]:[];
+      const map=new Map(raw.filter(item=>Number(item.weekday)===weekday).map(item=>[Number(item.occurrence)||1,String(item.time||'').slice(0,5)]));
+      // Keep pathological legacy counts from expanding the UI. Counts remain visible.
+      timings[type]=Array.from({length:Math.min(count,24)},(_,i)=>{const time=map.get(i+1)||'';return /^([01]\d|2[0-3]):[0-5]\d$/.test(time)?time:'';});
+    }
+    return [{label,count,timings}];
+  });
+}
+function studentMaintSubjectTypes(studentId,subjectId,row) {
+  const paid=scheduleTypeOptionsFor(studentId,subjectId);
+  return TYPES.filter(type=>paid.includes(type)||Array.isArray(row?.weekly_times?.[type])&&row.weekly_times[type].length>0);
+}
+function studentMaintScheduleFilter(subjectId,scrollToList=false) {
+  const state=studentMaintScheduleState;
+  if(!state||!studentMaintScheduleActive(state.studentId)||state.saving) return;
+  if(subjectId && !subjectsForStudent(state.studentId).some(s=>s.id===subjectId) && !scheduledClasses.some(c=>c.studentId===state.studentId&&c.subjectId===subjectId)) return;
+  if(state.edit && state.subjectId!==subjectId) {
+    if(!confirm('Discard the unsaved class date and time change?')) { render(); return; }
+    state.edit=null;
+  }
+  state.subjectId=subjectId; state.message=''; state.messageError=false; render();
+  if(scrollToList) setTimeout(()=>document.getElementById('studentMaintUpcomingClasses')?.scrollIntoView({block:'start'}),0);
+}
+function studentMaintUpcomingRows(studentId,subjectId='') {
+  return scheduledClasses.filter(c=>c.studentId===studentId&&c.status==='Pending'&&c.date>=todayStr&&(!subjectId||c.subjectId===subjectId)).slice().sort((a,b)=>a.date.localeCompare(b.date)||String(a.time||'').localeCompare(String(b.time||'')));
+}
+function studentMaintPendingEntry(state,id) {
+  if (!state || !studentMaintScheduleActive(state.studentId) || state.loading || state.scheduleError) return null;
+  const student=data.students.find(s=>s.id===state.studentId);
+  if(!student||student.archived) return null;
+  return studentMaintUpcomingRows(state.studentId).find(c=>c.id===id)||null;
+}
+function studentMaintStartPendingEdit(id) {
+  const state=studentMaintScheduleState, entry=studentMaintPendingEntry(state,id);
+  if (!entry || state.saving) return;
+  if(state.edit&&state.edit.id!==id&&!confirm('Discard the unsaved class date and time change?')) return;
+  state.edit={id,date:entry.date,time:String(entry.time||'').slice(0,5)};
+  state.message=''; state.messageError=false; render();
+}
+function studentMaintSetPendingEdit(field,value) {
+  const state=studentMaintScheduleState;
+  if(!state||!studentMaintScheduleActive(state.studentId)||!state.edit||state.saving||!['date','time'].includes(field)) return;
+  state.edit[field]=value;
+}
+function studentMaintCancelPendingEdit() {
+  const state=studentMaintScheduleState;
+  if(!state||!studentMaintScheduleActive(state.studentId)||state.saving) return;
+  state.edit=null; state.message=''; state.messageError=false; render();
+}
+async function studentMaintSavePendingEdit(id) {
+  const state=studentMaintScheduleState, entry=studentMaintPendingEntry(state,id);
+  if (!entry || state.saving || state.edit?.id!==id) return;
+  const {date,time}=state.edit;
+  const validDate=/^\d{4}-\d{2}-\d{2}$/.test(date||'')&&Number.isFinite(Date.parse(date))&&new Date(date+'T00:00:00Z').toISOString().slice(0,10)===date;
+  if (!validDate || date<todayStr || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time||'')) {
+    state.message='Choose a valid date today or later and a valid start time.';state.messageError=true;render();return;
+  }
+  state.saving=true; state.message='Saving class change…';state.messageError=false;render();
+  try {
+    // Same conflict, leave, permission and schedule checks as the existing timetable editor.
+    const {data:result,error}=await sb.rpc('reschedule_scheduled_class',{p_schedule_id:id,p_date:date,p_time:time});
+    if (error || !result?.ok) throw new Error(error?.message||result?.message||result?.error||'Could not reschedule class.');
+    state.edit=null;
+    // Re-read the authoritative row instead of making an optimistic change.
+    let refreshed;
+    try { refreshed=await loadScheduledClasses(new Set([id])); }
+    catch(error) { refreshed={ok:false,error}; }
+    if (!refreshed?.ok) {
+      state.scheduleError=refreshed?.error?.message||'Could not refresh the timetable.';
+      state.message='Class change saved. Refresh to see the updated timetable.';state.messageError=false;
+    } else {
+      state.message='Class date and time updated. Recurring frequency and timings were not changed.';state.messageError=false;
+    }
+  } catch(e) {
+    state.message='Could not save class change: '+(e?.message||'Unknown error');state.messageError=true;
+  } finally {
+    state.saving=false;
+    if(studentMaintScheduleState===state&&studentMaintScheduleActive(state.studentId)) render();
+  }
+}
+function renderStudentMaintSchedule(student) {
+  if(!studentMaintScheduleActive(student.id)) return '';
+  const state=ensureStudentMaintSchedule(student.id);
+  const subjects=uniqueSubjectsForStudentFrequency(student.id);
+  const activeEditor=frequencyEditorOpen&&frequencyEditorContext==='student'&&frequencyEditStudentId===student.id;
+  const busy=state.loading||frequencySaving||state.saving;
+  const rows=studentMaintUpcomingRows(student.id,state.subjectId);
+  // Past or unenrolled subject rows can still be present on the existing timetable.
+  const filterSubjects=byName([...new Map([...subjects,...studentMaintUpcomingRows(student.id).map(c=>data.subjects.find(s=>s.id===c.subjectId)).filter(Boolean)].map(s=>[s.id,s])).values()]);
+  return `<div class="student-section" style="background:#edf5ff">
+    <div class="row-form" style="justify-content:space-between"><h3 style="margin:0">Weekly frequency &amp; class timings ${helpBtn('class-frequency')}</h3><button type="button" class="btn-small" onclick="studentMaintScheduleRefresh('${student.id}')" ${busy||activeEditor||state.edit?'disabled':''}>${state.loading?'Loading…':'Refresh'}</button></div>
+    <div class="hint">Manage the recurring weekly pattern for this student. Saving frequency or start times will not move classes already on the timetable.</div>
+    ${student.archived?'<div class="hint">Archived student: frequency and upcoming classes are read-only.</div>':''}
+    ${state.loading?'<div class="empty">Loading frequency and scheduled classes…</div>':''}
+    ${state.frequencyError?`<div class="hint" style="color:var(--brick)">Could not load recurring frequency: ${esc(state.frequencyError)}. Refresh before editing.</div>`:''}
+    ${!state.loading&&!state.frequencyError&&!subjects.length?'<div class="empty">No enrolled subjects. Enroll this student from Subjects &amp; Classes.</div>':''}
+    ${!state.loading&&!state.frequencyError?subjects.map(subj=>{
+      const row=frequencyRowFor(student.id,subj.id), total=frequencyCountTotal(row);
+      const types=studentMaintSubjectTypes(student.id,subj.id,row), pattern=studentMaintWeeklyRows(row,types);
+      const complete=total>0&&types.length>0&&pattern.every(day=>day.count<=24&&types.every(type=>day.timings[type].length===day.count&&day.timings[type].every(Boolean)));
+      const status=total>0?(complete?'Timings set':'Frequency set — timings missing'):'Not configured';
+      const editable=studentMaintFrequencyAllowed(student.id,subj.id);
+      const paidTypes=scheduleTypeOptionsFor(student.id,subj.id);
+      const isOpen=activeEditor&&frequencyEditSubjectId===subj.id;
+      return `<div class="card" style="margin:12px 0;padding:12px">
+        <div class="row-form" style="justify-content:space-between;margin:0"><h3 style="margin:0">${esc(subj.name)} <span class="hint">· ${esc(teacherName(subj.teacherId)||'No assigned teacher')}</span></h3><span class="tag ${complete?'':'absent'}">${esc(status)}</span></div>
+        <div class="hint" style="margin:6px 0">${total} class${total===1?'':'es'}/week${subj.archived?' · Archived subject':''}</div>
+        ${pattern.length?`<div class="table-scroll"><table><tr><th>Weekday</th><th>Classes</th>${types.map(ty=>`<th>${ty} start times</th>`).join('')}</tr>${pattern.map(day=>`<tr><td>${day.label}</td><td>${day.count}</td>${types.map(ty=>`<td>${day.timings[ty].map(time=>time?esc(time):'<span class="hint">Not set</span>').join(', ')}${day.count>24?' …':''}</td>`).join('')}</tr>`).join('')}</table></div>`:''}
+        ${total>0&&!types.length?'<div class="hint">No class type timings saved yet.</div>':''}
+        <div class="row-form" style="margin-top:8px">
+          ${editable?`<button class="btn-primary" onclick="studentMaintFrequencyStart('${student.id}','${subj.id}')" ${busy||isOpen?'disabled':''}>${total?'Edit frequency &amp; timings':'Set frequency &amp; timings'}</button>`:''}
+          <button class="btn-small" onclick="studentMaintScheduleFilter('${subj.id}',true)" ${state.saving?'disabled':''}>Weekly schedule</button>
+          ${editable&&total>0?paidTypes.map(ty=>`<button class="btn-small" onclick="studentOpenWeeklySetup('${student.id}','${subj.id}','${ty}')" ${busy||activeEditor||state.edit?'disabled':''} title="Open the existing preview and confirmation workflow to generate or replace future Pending classes">Generate timetable (${ty}) ↗</button>`).join(''):''}
+        </div>
+        ${isOpen?renderFrequencyEditor('','student'):''}
+      </div>`;
+    }).join(''):''}
+    ${frequencyEditorContext==='student'&&!activeEditor&&frequencyEditStudentId===student.id&&frequencyMsg?`<div class="hint" style="color:${/saved/i.test(frequencyMsg)?'var(--forest)':'var(--brick)'}">${esc(frequencyMsg)}</div>`:''}
+    <div class="hint">Generate timetable opens the existing teacher-specific preview and confirmation workflow. Individual class changes below stay in Student Maintenance.</div>
+  </div>
+  <div class="student-section" style="background:#f3f7f1" id="studentMaintUpcomingClasses">
+    <h3>Upcoming scheduled classes</h3>
+    <div class="hint">Pending classes from today onwards. Edit an individual date or time without changing the recurring weekly pattern.</div>
+    <div class="row-form"><label>Subject <select onchange="studentMaintScheduleFilter(this.value)" ${state.saving?'disabled':''}><option value="">All subjects</option>${filterSubjects.map(subj=>`<option value="${escAttr(subj.id)}" ${state.subjectId===subj.id?'selected':''}>${esc(subj.name)} · ${esc(teacherName(subj.teacherId))}</option>`).join('')}</select></label></div>
+    ${state.message?`<div role="status" class="hint" style="color:${state.messageError?'var(--brick)':'var(--forest)'}">${esc(state.message)}</div>`:''}
+    ${state.loading?'<div class="empty">Loading upcoming classes…</div>':state.scheduleError?`<div class="hint" style="color:var(--brick)">Could not load scheduled classes: ${esc(state.scheduleError)}. Refresh before editing.</div>`:rows.length?`<div class="hint">${rows.length} Pending class${rows.length===1?'':'es'}</div><div class="table-scroll"><table><tr><th>Date</th><th>Start time</th><th>Subject</th><th>Teacher</th><th>Type</th><th>Action</th></tr>${rows.map(c=>{
+      const editing=state.edit?.id===c.id;
+      return `<tr>
+        <td>${editing?`<input aria-label="Class date" type="date" min="${todayStr}" value="${escAttr(state.edit.date)}" onchange="studentMaintSetPendingEdit('date',this.value)" ${state.saving?'disabled':''}>`:esc(c.date)}</td>
+        <td>${editing?`<input aria-label="Class start time" type="time" value="${escAttr(state.edit.time)}" onchange="studentMaintSetPendingEdit('time',this.value)" ${state.saving?'disabled':''}>`:esc(c.time||'—')}</td>
+        <td>${esc(subjectName(c.subjectId))}</td><td>${esc(teacherName(c.teacherId))}</td><td>${esc(c.classType)}</td>
+        <td>${student.archived?'Read-only':editing?`<button class="btn-small btn-primary" onclick="studentMaintSavePendingEdit('${c.id}')" ${state.saving?'disabled':''}>${state.saving?'Saving…':'Save'}</button> <button class="btn-small" onclick="studentMaintCancelPendingEdit()" ${state.saving?'disabled':''}>Cancel</button>`:`<button class="btn-small" onclick="studentMaintStartPendingEdit('${c.id}')" ${state.saving?'disabled':''}>Edit date &amp; time</button>`}</td>
+      </tr>`;
+    }).join('')}</table></div>`:'<div class="empty">No upcoming Pending classes for this selection.</div>'}
+  </div>`;
+}
+// Enrollment shortcuts now open this student's own in-place editors. Frequency and
+// recurring timings can be configured before payment; generating dates still uses the
+// existing paid-class workflow.
+function studentScheduleButtonsHtml(student,subjectId) {
+  const subj=data.subjects.find(x=>x.id===subjectId);
+  if(student.archived||!subj||subj.archived) return '';
+  if(!subj.teacherId) return '<span class="hint" style="margin-right:6px">No teacher for this subject</span>';
+  return `<button class="btn-small" style="margin-right:6px" onclick="studentOpenFrequency('${student.id}','${subjectId}')">Frequency &amp; timings</button> <button class="btn-small" style="margin-right:6px" onclick="studentOpenSchedule('${student.id}','${subjectId}')">Weekly schedule</button>`;
+}
+async function studentOpenSchedule(studentId,subjectId,editFrequency=false) {
+  if(currentRole!=='Admin'||currentTab!=='students'||selectedStudentId!==studentId) return;
+  if(studentMaintTab!=='schedule') resetStudentMaintSchedule();
+  studentMaintTab='schedule';
+  const state=ensureStudentMaintSchedule(studentId);
+  state.subjectId=subjectId;render();
+  await state.loadPromise;
+  if(studentMaintScheduleState!==state||!studentMaintScheduleActive(studentId)) return;
+  if(editFrequency) studentMaintFrequencyStart(studentId,subjectId);
+  else setTimeout(()=>document.getElementById('studentMaintUpcomingClasses')?.scrollIntoView({block:'start'}),0);
 }
 async function studentOpenWeeklySetup(studentId, subjectId, classType) {
   const subj = data.subjects.find(x => x.id === subjectId);
@@ -17358,16 +17574,7 @@ function studentScrollToWeeklySetup() {
   setTimeout(() => { const el = document.getElementById('weeklySetupCard'); if (el) el.scrollIntoView({ block: 'start' }); }, 0);
 }
 async function studentOpenFrequency(studentId, subjectId) {
-  setTab('setup');
-  setupSubTab = 'frequency';
-  await refreshFrequencySetupData();
-  frequencySearch = '';
-  frequencyFilterSubjectId = frequencySubjectFilterKey(data.subjects.find(s=>s.id===subjectId));
-  frequencyFilterTeacherId = ''; frequencyMinWeekly=''; frequencyMaxWeekly='';
-  frequencyFilterStatus = 'all';
-  frequencyFilterDay = '';
-  frequencyFiltersApplied = true;
-  startFrequencyEditor(studentId, subjectId);
+  await studentOpenSchedule(studentId,subjectId,true);
 }
 
 // ---------- render: students ----------
@@ -17724,6 +17931,8 @@ function renderStudents() {
     })()}
   </div>
   ${studentScheduleCardHtml(student.id, '')}`;
+  } else if (smTab === 'schedule') {
+    smInCard = renderStudentMaintSchedule(student);
   } else if (smTab === 'fees') {
     smInCard = `
       <div class="student-section" style="background:#e8f8ee">
@@ -26440,7 +26649,7 @@ const HELP = {
   'student-journey': { t:'Student Journey', b:"<ul><li><b>Where they came from</b> is worked out by itself when the student is linked to a demo booking, a registration form or a Knowledge Arena lead. Students from before the app show <b>Before the app</b>; students added by admin with nothing linked show <b>Direct admission</b>. To be more exact, pick it in Student Maintenance (when adding the student, or on their page) and press Save.</li><li><b>Journey</b> lists every step in date order: enquiry, calls, demo, admission, first payment, renewals, new subjects, transfers, classes each month, and leaving.</li><li>When you <b>Archive</b> a student you are asked the date and the reason they left. You can change these later on the student's page. Unarchiving clears them.</li><li><b>Lapsed</b> = not archived, no classes left, and no class or payment in the last 30 days.</li><li>The <b>Student Journey</b> page (Analytics) shows the funnel, results by source and by month, days between steps and why students left. Tap any number to see the students behind it, then open their Journey or Student Maintenance. Nothing is typed on that page.</li><li>Payments of ₹0 marked Carry Forward are classes brought over from before the app; they are not counted as a first payment.</li></ul>" },
   'student-calls': { t:'Call log', b:"<ul><li>After phoning a student or parent, open the student and press <b>+ Add call note</b>: when, who you spoke to (Parent / Student), what happened, what was said, and an optional <b>Call again on</b> date.</li><li>Every call stays on the student page, newest first; notes can be edited, never deleted. Only admins see the call log (teachers do not).</li><li>Calls made while the student was still a demo booking also show here, with a <b>Demo booking</b> tag (edit those on the Demo Bookings card).</li><li>When the latest call says Call again on today or earlier, the student shows under <b>Student calls due</b> on the dashboard and at the top of the Students page.</li></ul>" },
   'special-rates': { t:'Special fee rates', b:"<ul><li>An agreed per-class rate for one student, subject and Group / Individual, from a date and optionally until a date.</li><li>While it is in use it replaces the Fee setup rate everywhere: Record payment, fee requests, Calculate, Raise fee requests, Fee calculator and the student's and parent's Applicable Rates.</li><li>Leave Offline rate empty if it is the same as Online. Discount tiers still apply on top.</li><li>Requests and payments already saved are not changed. Remove puts the student back on Fee setup rates.</li></ul>" },
-  'class-frequency': { t:'Class Frequency', b:"<ul><li>How many classes each student has on each weekday, per subject (each class is 60 minutes).</li><li>Filter by subject name across all teachers, or use the teacher filter to narrow the list.</li><li>+ New Frequency or Edit: tick the weekdays and set the classes on each day. Choose Group or Individual and enter start times for each occurrence. Save Frequency &amp; Timings, or Save Frequency Only if you do not want to change the saved times.</li><li>Raise fee requests uses the weekly counts, and Rebuild Pending Classes uses the saved pattern. Saving it does not change classes already scheduled; use Weekly Schedule to preview and apply a timetable to future Pending classes.</li><li>Pairs still Not configured are listed so you can fill them in. Teachers can set it for their own students too.</li></ul>" },
+  'class-frequency': { t:'Class Frequency', b:"<ul><li>How many classes each student has on each weekday, per subject (each class is 60 minutes).</li><li>For an individual student, open Student Maintenance → Schedule &amp; Frequency to edit the weekly pattern and reschedule upcoming individual classes without leaving their record. Use Teachers &amp; Subjects → Class Frequency to manage students across teachers.</li><li>Filter by subject name across all teachers, or use the teacher filter to narrow the list.</li><li>+ New Frequency or Edit: tick the weekdays and set the classes on each day. Choose Group or Individual and enter start times for each occurrence. Save Frequency &amp; Timings, or Save Frequency Only if you do not want to change the saved times.</li><li>Raise fee requests uses the weekly counts, and Rebuild Pending Classes uses the saved pattern. Saving it does not change classes already scheduled; use Weekly Schedule to preview and apply a timetable to future Pending classes.</li><li>Pairs still Not configured are listed so you can fill them in. Teachers can set it for their own students too.</li></ul>" },
   'class-frequency-teacher': { t:'Class Frequency', b:"<ul><li>How many classes each of your students has on each weekday, per subject (each class is 60 minutes).</li><li>Tap Set or Edit, tick the weekdays and set the classes on each day, then Save.</li><li>The office uses it to work out monthly fees and to build the class schedule, so keep it up to date when a student's timetable changes.</li><li>Saving it does not change classes already scheduled. A student with no frequency shows under Pending Action Items.</li></ul>" },
   'new-sub-classes': { t:'New subscriptions and renewals', b:"<ul><li>Puts paid classes that are not on the schedule yet onto it, for new students and renewals.</li><li>For each student, subject and class type: classes left minus Pending classes from today on = classes to add.</li><li>Adds them after the last class already scheduled, on the Class Frequency days, at the saved weekly timings (or placeholder times: Group 00:00, Individual 01:00 or 02:00, which the teacher corrects).</li><li>Never deletes, moves or changes a class. Teacher clashes and teacher leave days are skipped.</li><li>Runs by itself every night at 1 AM. Press <b>Preview</b> to see what it would add now, then <b>Confirm</b>. The list below shows what was added in the last 30 days.</li><li>Students with no Class Frequency or no teacher on the subject are listed under Needs setup.</li><li>A student's page also shows paid classes not on the schedule, with an Add button.</li></ul>" },
   'rebuild-classes': { t:'Rebuild Pending Classes', b:"<ul><li>Makes a fresh schedule of upcoming classes from each student's Class Frequency, for all active students or one student.</li><li>Always press <b>Preview Rebuild</b> first: it shows, per student and subject, the future Pending classes it will remove and how many it will make.</li><li>Only future Pending classes are removed. Done classes, overdue Pending classes and other statuses stay as they are. Subscription limits and teacher clashes are still checked.</li><li>New classes get placeholder times (Group 00:00, Individual 01:00 or 02:00). The teacher sees them under 'class timings to correct' and puts in the real time.</li></ul>" },
