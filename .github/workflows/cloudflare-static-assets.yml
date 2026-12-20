@@ -95,6 +95,9 @@ jobs:
       - name: Test the weekly timetable shortcut and cache refresh
         run: node scripts/check-weekly-timetable-shortcut.mjs
 
+      - name: Test student-specific schedule data loading and lightweight rendering
+        run: node scripts/check-student-schedule-data-scope.mjs
+
       - name: Validate Cloudflare static-assets configuration without deploying
         run: npx --yes wrangler@4.161.0 deploy --dry-run
 
