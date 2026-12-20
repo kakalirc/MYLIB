@@ -86,6 +86,9 @@ jobs:
       - name: Test registration demo conversion selection
         run: node scripts/check-registration-demo-conversion.mjs
 
+      - name: Test registration tabs and duplicate-aware acceptance
+        run: node scripts/check-registration-identity.mjs
+
       - name: Test admin Class Frequency subject filtering and timing saves
         run: node scripts/check-admin-frequency-timings.mjs
 
