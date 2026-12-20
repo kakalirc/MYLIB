@@ -20,7 +20,7 @@ const original={Group:[{weekday:'1',occurrence:1,time:'16:00:00'}],Individual:[{
 let upserts=[], reads=0, confirmResult=true;
 const context=vm.createContext({
   FREQUENCY_DAYS:days,TYPES:['Group','Individual'],
-  currentRole:'Admin',currentLinkedId:'',frequencyEditStudentId:'p1',frequencyEditSubjectId:'s1',
+  frequencyEditorContext:'setup',currentRole:'Admin',currentLinkedId:'',frequencyEditStudentId:'p1',frequencyEditSubjectId:'s1',
   frequencyTimingType:'',frequencyTimingDraft:{},frequencyTimingDirty:false,frequencyDraft:{monday_count:2,...Object.fromEntries(days.slice(1).map(([key])=>[key,0]))},
   frequencySaving:false,frequencyEditorOpen:true,frequencyConfirmPending:false,frequencyMsg:'',frequencyLoadError:'',
   frequencyFilterSubjectId:'hindi',frequencyFilterTeacherId:'',frequencyFilterStatus:'all',frequencyFilterDay:'',

@@ -89,6 +89,9 @@ jobs:
       - name: Test admin Class Frequency subject filtering and timing saves
         run: node scripts/check-admin-frequency-timings.mjs
 
+      - name: Test Student Maintenance schedule and frequency workspace
+        run: node scripts/check-student-maintenance-schedule.mjs
+
       - name: Validate Cloudflare static-assets configuration without deploying
         run: npx --yes wrangler@4.161.0 deploy --dry-run
 
