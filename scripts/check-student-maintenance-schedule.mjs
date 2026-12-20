@@ -39,14 +39,14 @@ const context=vm.createContext({
   startFrequencyEditor:(student,subject,source)=>{editorCalls.push([student,subject,source]);context.frequencyEditorContext=source;context.frequencyEditorOpen=true;context.frequencyEditStudentId=student;context.frequencyEditSubjectId=subject;},
   renderFrequencyEditor:(teacher,source)=>{assert.equal(source,'student');return '<div>Shared frequency editor</div>';},
   confirm:()=>confirmResult,setTimeout:()=>{},document:{getElementById:()=>null},
-  loadClassFrequencyRows:async()=>{},
+  loadClassFrequencyRows:async()=>({ok:true}),
   loadScheduledClasses:async(ids)=>{loadCalls.push(ids?[...ids]:null);return refreshResult;},
   sb:{rpc:async(name,args)=>{assert.equal(name,'reschedule_scheduled_class');rpcCalls.push(JSON.parse(JSON.stringify(args)));return {data:rpcResult,error:null};}}
 });
 vm.runInContext(section('function studentMaintScheduleActive(', 'async function studentOpenWeeklySetup(')+section('async function studentOpenFrequency(', '// ---------- render: students ----------'),context);
 const run=code=>vm.runInContext(code,context);
 assert(html.includes("['schedule', 'Schedule & Frequency']"));
-assert(html.includes('smInCard = renderStudentMaintSchedule(student);'));
+assert(html.includes("if(smTab==='schedule') return block1+block2+renderStudentMaintFrame(student,smTab,renderStudentMaintSchedule(student));"));
 assert(html.includes('if (currentTab===\'students\' && t!==\'students\') resetStudentMaintSchedule()'));
 const loading=run("renderStudentMaintSchedule(data.students[0])");
 assert(loading.includes('Loading frequency'));
