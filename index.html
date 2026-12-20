@@ -9849,7 +9849,7 @@ async function logout(options = {}) {
   teacherPortalTab = 'dashboard'; // the next login starts on the Dashboard, so a tab's data is loaded when it is opened
   teacherDailyTip = null; teacherDailyTipPending = null; teacherDailyTipCheckStarted = false; teacherDailyTipClaiming = false;
   teacherOnboardingLoaded = false; teacherOnboardingCompleted = false; teacherOnboardingDeferredThisSession = false; teacherOnboardingReplayActive = false; teacherOnboardingSaving = false; teacherOnboardingStep = 0;
-  weeklyPatternTeacherId = ''; weeklyPatternAdminFreqLoaded = false;
+  discardWeeklyPatternShortcut(); weeklyPatternTeacherId = ''; weeklyPatternAdminFreqLoaded = false;
   resetStudentMaintSchedule(); studentMaintTab='profile';
   isLoggedIn = false; currentUsername = ''; currentRole = ''; currentLinkedId = ''; currentUserId = ''; parentSelectedChildId = ''; parentSection = 'home'; studentSection = 'home'; portalMenuOpen = false; studentMeSection = 'progress'; pwIsDefault = false; userMsg.changePw = ''; spAssignments = []; spPapers = {}; spOpen = null; spPhotoUrls = {};
   biometricOfferShown = false; // allow the enrollment banner on the next password login
@@ -11479,8 +11479,8 @@ async function loadStudentPhotoOnDemand(id) {
   const { data: row, error } = await sb.from('students').select('photo').eq('id', id).single();
   if (!error && row && s) { s.photo = row.photo || ''; render(); }
 }
-function selectTeacher(id) { selectedTeacherId = id; addConfirmMsg.teacher = ''; saveConfirmMsg.teacher = ''; saveConfirmMsg.subject = ''; selectedSubjectId = ''; teacherScheduleFilterStudent = ''; teacherScheduleFilterSubject = ''; render(); loadTeacherPhotoOnDemand(id); }
-function backToTeacherList() { selectedTeacherId = ''; addConfirmMsg.teacher = ''; saveConfirmMsg.teacher = ''; saveConfirmMsg.subject = ''; selectedSubjectId = ''; render(); }
+function selectTeacher(id, deferRender = false) { if (weeklyPatternShortcutLoad && weeklyPatternShortcutLoad.teacherId!==id) discardWeeklyPatternShortcut(); selectedTeacherId = id; addConfirmMsg.teacher = ''; saveConfirmMsg.teacher = ''; saveConfirmMsg.subject = ''; selectedSubjectId = ''; teacherScheduleFilterStudent = ''; teacherScheduleFilterSubject = ''; if (!deferRender) render(); loadTeacherPhotoOnDemand(id); }
+function backToTeacherList() { discardWeeklyPatternShortcut(); selectedTeacherId = ''; addConfirmMsg.teacher = ''; saveConfirmMsg.teacher = ''; saveConfirmMsg.subject = ''; selectedSubjectId = ''; render(); }
 function handleTeacherPhotoUploadAdmin(event, teacherId) {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
@@ -16060,7 +16060,7 @@ async function actuallySaveSessionEdit(id, count, date) {
 // so Teachers & Subjects (key 'setup') shows as #teachers-subjects. Old #users links still work.
 const TAB_HASH = { users: 'setup', setup: 'teachers-subjects', onboarding: 'student-onboarding' };
 function tabFromHash(h) { const k = Object.keys(TAB_HASH).find(k => TAB_HASH[k] === h); return k || h; }
-function setTab(t) { if (currentTab==='students' && t!=='students') resetStudentMaintSchedule(); currentTab = t; if (t === 'setup' && setupSubTab === 'frequency') loadClassFrequencyRows().then(() => render()); trackUse('tab:' + t, true); location.hash = TAB_HASH[t] || t; window.scrollTo(0, 0); mobileTabMenuOpen = false; addConfirmMsg = { teacher: '', student: '' }; saveConfirmMsg = { teacher: '', subject: '' }; parentAddMsg = ''; addingChildToParentId = null; wixBookingsMsg = ''; wixBookingActionId = null; wixBookingEditId = null; wixBookingEditDraft = {}; if (t !== 'reports') { wixBookingFromId = null; } render(); if (t === 'audit') { loadAuditLog(); loadLoginLog(); } if (t === 'users') loadAllAnnouncementsAdmin(); if (t === 'wixbookings') loadWixBookings().then(() => render()); if (t === 'democontrol') loadDemoControlCentre(); if (t === 'registrations') { regMsg = ''; loadRegistrations().then(() => render()); } if (t === 'fees') { rzpFeeMsg = ''; loadRazorpayFeePayments().then(() => render()); } if (t === 'studyplans') { adminStudyPlanFilterTeacherId=''; adminStudyPlanFilterSubjectId=''; adminStudyPlanFilterStudent=''; tbAdminEditId=''; tbAdminMsg=''; Promise.all([loadStudyPlans(), loadTextbookLibrary()]).then(()=>render()); } if (t === 'homework') { adminHwFilterTeacherId=''; adminHwFilterStudentId=''; adminHwFilterStatus=''; adminHwFilterStudent=''; loadHomework().then(()=>render()); }
+function setTab(t) { if (currentTab==='students' && t!=='students') resetStudentMaintSchedule(); if (currentTab==='setup' && t!=='setup') discardWeeklyPatternShortcut(); currentTab = t; if (t === 'setup' && setupSubTab === 'frequency') loadClassFrequencyRows().then(() => render()); trackUse('tab:' + t, true); location.hash = TAB_HASH[t] || t; window.scrollTo(0, 0); mobileTabMenuOpen = false; addConfirmMsg = { teacher: '', student: '' }; saveConfirmMsg = { teacher: '', subject: '' }; parentAddMsg = ''; addingChildToParentId = null; wixBookingsMsg = ''; wixBookingActionId = null; wixBookingEditId = null; wixBookingEditDraft = {}; if (t !== 'reports') { wixBookingFromId = null; } render(); if (t === 'audit') { loadAuditLog(); loadLoginLog(); } if (t === 'users') loadAllAnnouncementsAdmin(); if (t === 'wixbookings') loadWixBookings().then(() => render()); if (t === 'democontrol') loadDemoControlCentre(); if (t === 'registrations') { regMsg = ''; loadRegistrations().then(() => render()); } if (t === 'fees') { rzpFeeMsg = ''; loadRazorpayFeePayments().then(() => render()); } if (t === 'studyplans') { adminStudyPlanFilterTeacherId=''; adminStudyPlanFilterSubjectId=''; adminStudyPlanFilterStudent=''; tbAdminEditId=''; tbAdminMsg=''; Promise.all([loadStudyPlans(), loadTextbookLibrary()]).then(()=>render()); } if (t === 'homework') { adminHwFilterTeacherId=''; adminHwFilterStudentId=''; adminHwFilterStatus=''; adminHwFilterStudent=''; loadHomework().then(()=>render()); }
   if (t === 'questionbank') { qbSubTab='review'; qbFilterType=''; qbFilterDifficulty=''; qbFilterChapter=''; qbFilterSearch='';qbFilterDup=false;qbFilterZero=false;qbFilterOld=false;qbFilterTopic=''; qbFilterBoard=''; qbFilterSubject=''; qbFilterGrade=''; qbEditId=null; loadQBQuestions(); loadQbPapers(); }
   if (t === 'qbmonitoring') loadQuestionBankMonitoring();
   if (t === 'staradmin') { starAdminOpen = true; loadStarExtras(true); }
@@ -16623,6 +16623,7 @@ function exportCentreStudents() {
 // ---------- render: setup ----------
 
 function setSetupSubTab(tab) {
+  if(tab==='frequency') discardWeeklyPatternShortcut();
   setupSubTab = tab === 'frequency' ? 'frequency' : 'teachers';
   frequencyMsg = '';
   if (setupSubTab === 'frequency') refreshFrequencySetupData().then(() => render());
@@ -17352,7 +17353,7 @@ function studentMaintFrequencyAllowed(studentId,subjectId) {
 }
 function ensureStudentMaintSchedule(studentId) {
   if (!studentMaintScheduleState || studentMaintScheduleState.studentId!==studentId) {
-    const state={studentId,subjectId:'',loading:true,frequencyError:'',scheduleError:'',edit:null,saving:false,message:'',messageError:false,loadPromise:null};
+    const state={studentId,subjectId:'',loading:true,loadedAt:0,frequencyError:'',scheduleError:'',edit:null,saving:false,message:'',messageError:false,loadPromise:null};
     studentMaintScheduleState=state;
     state.loadPromise=loadStudentMaintScheduleData(state);
   }
@@ -17364,6 +17365,7 @@ async function loadStudentMaintScheduleData(state) {
   const fr=results[0], sc=results[1];
   state.frequencyError=fr.status==='rejected' ? (fr.reason?.message||'Could not load frequency.') : frequencyLoadError;
   state.scheduleError=sc.status==='rejected' ? (sc.reason?.message||'Could not load scheduled classes.') : sc.value?.ok ? '' : (sc.value?.error?.message||'Could not load scheduled classes.');
+  state.loadedAt=(!state.frequencyError&&!state.scheduleError)?Date.now():0;
   state.loading=false;
   if (studentMaintScheduleState===state && studentMaintScheduleActive(state.studentId)) render();
 }
@@ -17549,26 +17551,84 @@ async function studentOpenSchedule(studentId,subjectId,editFrequency=false) {
   if(editFrequency) studentMaintFrequencyStart(studentId,subjectId);
   else setTimeout(()=>document.getElementById('studentMaintUpcomingClasses')?.scrollIntoView({block:'start'}),0);
 }
+// Student Maintenance already read these tables. Reuse a recent, successful
+// snapshot rather than re-downloading the entire roster and timetable on navigation.
+const WEEKLY_SHORTCUT_CACHE_MS = 60 * 1000;
+function weeklyShortcutHasFreshStudentCache(studentId,subjectId) {
+  const state=studentMaintScheduleState;
+  if(!studentMaintScheduleActive(studentId)||!state||state.studentId!==studentId||state.loading||state.saving||state.frequencyError||state.scheduleError||frequencyLoading||frequencyLoadError||frequencySaving||!frequencyRowFor(studentId,subjectId)) return false;
+  const age=Date.now()-Number(state.loadedAt||0);
+  return !!state.loadedAt&&age>=0&&age<=WEEKLY_SHORTCUT_CACHE_MS;
+}
+function discardWeeklyPatternShortcut() {
+  // Leaving a provisional shortcut must not expose it later as an unlocked,
+  // apparently authoritative schedule draft.
+  if(!weeklyPatternShortcutLoad) return;
+  weeklyPatternShortcutLoad=null; weeklyPatternMsg='';
+  weeklyPatternDraft={studentId:'all',subjectId:'all',classType:'all',startDate:todayStr,frequencyCounts:null,days:[]};
+  weeklyPatternPreview=null;weeklyGeneratedView=null;weeklyPatternAdminFreqLoaded=false;
+}
+function weeklyShortcutIsCurrent(load) {
+  return !!load&&weeklyPatternShortcutLoad===load&&currentRole==='Admin'&&currentTab==='setup'&&setupSubTab==='teachers'&&selectedTeacherId===load.teacherId&&weeklyPatternTeacherId===load.teacherId&&weeklyPatternDraft===load.draft;
+}
+function weeklyPatternShortcutBlocked(teacherId) {
+  const load=weeklyPatternShortcutLoad;
+  return !!(weeklyShortcutIsCurrent(load)&&load.teacherId===teacherId&&(load.refreshing||load.error));
+}
+async function refreshWeeklyShortcutData(load) {
+  if(!weeklyShortcutIsCurrent(load)) return;
+  // Display the cached draft immediately, but do not allow operations on a stale
+  // timetable before both authoritative refreshes have completed.
+  load.refreshing=true;load.error='';
+  weeklyPatternMsg='Refreshing saved frequency and scheduled classes…';
+  const [frequency,schedule]=await Promise.allSettled([loadClassFrequencyRows(),loadScheduledClasses()]);
+  if(!weeklyShortcutIsCurrent(load)) return;
+  const errors=[];
+  if(frequency.status==='rejected') errors.push(frequency.reason?.message||'Frequency refresh failed');
+  else if(frequencyLoadError) errors.push(frequencyLoadError);
+  if(schedule.status==='rejected') errors.push(schedule.reason?.message||'Timetable refresh failed');
+  else if(!schedule.value?.ok) errors.push(schedule.value?.error?.message||'Timetable refresh failed');
+  load.refreshing=false;
+  if(errors.length) {
+    load.error=errors.join('; ');
+    weeklyPatternMsg='Could not refresh the schedule: '+load.error+'. Retry before previewing or changing classes.';
+  } else {
+    // Force counts and times to be rebuilt from the latest saved row, not the
+    // provisional cached counts shown while the request was running.
+    weeklyPatternDraft.frequencyCounts=null;
+    weeklyPatternLoadDaysFromFrequency();
+    weeklyPatternShortcutLoad=null;weeklyPatternMsg='';
+  }
+  render();
+}
+function retryWeeklyShortcutRefresh() {
+  const load=weeklyPatternShortcutLoad;
+  if(!weeklyShortcutIsCurrent(load)||load.refreshing||!load.error) return;
+  refreshWeeklyShortcutData(load);
+  render();
+}
 async function studentOpenWeeklySetup(studentId, subjectId, classType) {
-  const subj = data.subjects.find(x => x.id === subjectId);
-  if (!subj || !subj.teacherId) return;
-  setTab('setup');
-  setupSubTab = 'teachers';
-  selectTeacher(subj.teacherId);
-  // Set the teacher on the weekly card first so renderTeacherSchedule keeps this draft.
-  weeklyPatternTeacherId = subj.teacherId;
-  weeklyPatternAdminFreqLoaded = true;
-  weeklyGeneratedView = null;
-  weeklyPatternPreview = null;
-  weeklyPatternDraft = { studentId: studentId, subjectId: subjectId, classType: classType, startDate: todayStr, days: [] };
-  weeklyPatternMsg = 'Loading saved Class Frequency…';
-  render();
-  studentScrollToWeeklySetup();
-  await Promise.all([loadClassFrequencyRows(), loadScheduledClasses()]);
+  const student=data.students.find(s=>s.id===studentId);
+  const subj=data.subjects.find(x=>x.id===subjectId);
+  if(currentRole!=='Admin'||submittingWeeklyPattern||frequencySaving||!student||student.archived||!subj||subj.archived||!subj.teacherId||!subjectsForStudent(studentId).some(s=>s.id===subjectId)||!scheduleTypeOptionsFor(studentId,subjectId).includes(classType)) return;
+  // Capture freshness before setTab resets Student Maintenance's local state.
+  const fresh=weeklyShortcutHasFreshStudentCache(studentId,subjectId);
+  // Prepare all destination state BEFORE the first render. This also prevents
+  // setTab/renderTeacherSchedule from starting an extra all-frequency download.
+  setupSubTab='teachers';
+  weeklyPatternTeacherId=subj.teacherId;
+  weeklyPatternAdminFreqLoaded=true;
+  weeklyGeneratedView=null;weeklyPatternPreview=null;weeklyPatternShortcutLoad=null;
+  weeklyPatternDraft={studentId,subjectId,classType,startDate:todayStr,frequencyCounts:null,days:[]};
   weeklyPatternLoadDaysFromFrequency();
-  weeklyPatternMsg = frequencyLoadError ? 'Could not load the saved Class Frequency. Refresh and try again.' : '';
-  render();
+  const load=fresh?null:{teacherId:subj.teacherId,draft:weeklyPatternDraft,refreshing:true,error:''};
+  weeklyPatternShortcutLoad=load;
+  weeklyPatternMsg=load?'Refreshing saved frequency and scheduled classes…':'';
+  // Select the teacher without a redundant render. setTab performs the intended render.
+  selectTeacher(subj.teacherId,true);
+  setTab('setup');
   studentScrollToWeeklySetup();
+  if(load) await refreshWeeklyShortcutData(load);
 }
 function studentScrollToWeeklySetup() {
   setTimeout(() => { const el = document.getElementById('weeklySetupCard'); if (el) el.scrollIntoView({ block: 'start' }); }, 0);
@@ -23173,6 +23233,7 @@ function teacherScheduleFilterStudentSet(studentId, teacherId) {
   render();
 }
 async function clearPendingSchedule(studentId, subjectId, classType) {
+  if(weeklyPatternShortcutBlocked(weeklyPatternTeacherId)) return;
   const toClear = scheduledClasses.filter(c=>c.studentId===studentId && c.subjectId===subjectId && c.classType===classType && c.status==='Pending');
   if (!toClear.length) { weeklyPatternMsg = 'No pending classes to clear.'; render(); return; }
   if (!confirm(`Remove ${toClear.length} pending class${toClear.length===1?'':'es'} for this student/subject/type?`)) return;
@@ -23183,6 +23244,8 @@ let submittingWeeklyPattern = false;
 // The teacher whose weekly card is on screen: the teacher themself, or the teacher an admin opened in Teachers & Subjects.
 let weeklyPatternTeacherId = '';
 let weeklyPatternAdminFreqLoaded = false;
+// A cold/stale shortcut refresh belongs to exactly one teacher and weekly draft.
+let weeklyPatternShortcutLoad = null;
 function weeklyPatternLoadDaysFromFrequency() {
   weeklyPatternDraft.days = [];
   if (weeklyPatternDraft.studentId === 'all' || weeklyPatternDraft.subjectId === 'all' || weeklyPatternDraft.classType === 'all') return;
@@ -23224,6 +23287,7 @@ function weeklyPatternSet(field, val) {
 }
 // weeklyPatternSet without the redraw.
 function weeklyPatternSetQuiet(field, val) {
+  if(weeklyPatternShortcutBlocked(weeklyPatternTeacherId)) return;
   const previousStudent=weeklyPatternDraft.studentId, previousSubject=weeklyPatternDraft.subjectId;
   weeklyPatternDraft[field] = val;
   if (field === 'studentId') teacherSetFocusStudent(val);
@@ -23245,6 +23309,7 @@ function weeklyPatternSetQuiet(field, val) {
   weeklyPatternLoadDaysFromFrequency();
 }
 function weeklyPatternSetFrequency(key,value) {
+  if(weeklyPatternShortcutBlocked(weeklyPatternTeacherId)) return;
   const count=Number(value);
   if(!Number.isInteger(count)||count<0){weeklyPatternMsg='Enter a whole number of classes (zero or more).';render();return;}
   const previousTimes=new Map(weeklyPatternDraft.days.map(item=>[String(item.weekday)+':'+(Number(item.occurrence)||1),item.time||'']));
@@ -23256,6 +23321,7 @@ function weeklyPatternSetFrequency(key,value) {
   weeklyPatternPreview=null;weeklyGeneratedView=null;weeklyPatternMsg='';render();
 }
 function weeklyPatternTimeSet(idx,value) {
+  if(weeklyPatternShortcutBlocked(weeklyPatternTeacherId)) return;
   if(weeklyPatternDraft.days[idx]) weeklyPatternDraft.days[idx].time=value;
   weeklyPatternPreview=null;weeklyPatternMsg='';
 }
@@ -23303,7 +23369,7 @@ function buildDateOccurrences(startDate, frequency, classType, existingRows, tim
   return out;
 }
 async function submitWeeklyPattern(teacherId) {
-  if (submittingWeeklyPattern) return;
+  if (submittingWeeklyPattern || weeklyPatternShortcutBlocked(teacherId)) return;
   const {studentId,subjectId,classType}=weeklyPatternDraft;
   if(!weeklyPatternDraft.startDate){weeklyPatternMsg='Select a start date.';render();return;}
   // Never replace or create classes before today: overdue Pending classes are always kept.
@@ -23418,6 +23484,7 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
   }
   // Admins don't load Class Frequency at login; load it once so the weekly card can find each student's saved frequency.
   if (isAdminCaller && !weeklyPatternAdminFreqLoaded && !frequencyLoading) { weeklyPatternAdminFreqLoaded = true; loadClassFrequencyRows().then(() => render()); }
+  const shortcutBlocked=weeklyPatternShortcutBlocked(teacher.id);
   const myStudents = byName(data.students.filter(s=>!s.archived && subjectsForStudentAndTeacher(s.id, teacher.id).length));
   const draftSubjects = scheduleDraft.studentId ? subjectsForStudentAndTeacher(scheduleDraft.studentId, teacher.id) : [];
   const draftTypes = scheduleTypeOptionsFor(scheduleDraft.studentId, scheduleDraft.subjectId);
@@ -23428,36 +23495,37 @@ function renderTeacherSchedule(teacher, isAdminCaller) {
   const weeklyPatternHtml = `
     <div class="card" id="weeklySetupCard">
       <h2>Set up weekly schedule <button class="help-btn" onclick="openHelp('weekly-setup',event)">?</button></h2>
-      ${weeklyPatternMsg ? `<div class="hint" style="color:${/^(Generated|Updated|Updating|Preview ready|Removed|Class date|Saving|Loading)/.test(weeklyPatternMsg)&&!/ failed:/.test(weeklyPatternMsg)?'var(--forest)':'var(--brick)'}">${esc(weeklyPatternMsg)}</div>` : ''}
+      ${weeklyPatternMsg ? `<div class="hint" style="color:${/^(Generated|Updated|Updating|Preview ready|Removed|Class date|Saving|Loading|Refreshing)/.test(weeklyPatternMsg)&&!/ failed:/.test(weeklyPatternMsg)?'var(--forest)':'var(--brick)'}">${esc(weeklyPatternMsg)}</div>` : ''}
+      ${shortcutBlocked&&weeklyPatternShortcutLoad?.error?'<button class="btn-small" onclick="retryWeeklyShortcutRefresh()">Retry refresh</button>':''}
       <div class="row-form">
-        <label>Student<select onchange="weeklyPatternSet('studentId', this.value)">
+        <label>Student<select ${shortcutBlocked?'disabled':''} onchange="weeklyPatternSet('studentId', this.value)">
           <option value="all" ${weeklyPatternDraft.studentId==='all'?'selected':''}>All Students</option>
           ${myStudents.map(s=>{const lb=subjectsForStudentAndTeacher(s.id,teacher.id).flatMap(subj=>TYPES.filter(ty=>data.subscriptions.some(p=>p.studentId===s.id&&p.subjectId===subj.id&&p.type===ty&&['Payment','TransferIn'].includes(p.kind))).map(ty=>studentRemaining(s.id,subj.id,ty))).reduce((a,v)=>Math.min(a,v),Infinity);const bal=isFinite(lb)?` [${lb<=0?'⚠ ':' '}${lb}]`:'';return `<option value="${s.id}" ${weeklyPatternDraft.studentId===s.id?'selected':''}>${esc(s.name)}${bal}</option>`;}).join('')}
         </select></label>
-        <label>Subject<select onchange="weeklyPatternSet('subjectId', this.value)">
+        <label>Subject<select ${shortcutBlocked?'disabled':''} onchange="weeklyPatternSet('subjectId', this.value)">
           ${weeklyPatternDraft.studentId==='all'||uniqueSubjectsForStudentAndTeacher(weeklyPatternDraft.studentId,teacher.id).length!==1 ? `<option value="all" ${weeklyPatternDraft.subjectId==='all'?'selected':''}>All Subjects</option>` : ''}
           ${(weeklyPatternDraft.studentId==='all' ? byName(subjectsForTeacher(teacher.id)) : uniqueSubjectsForStudentAndTeacher(weeklyPatternDraft.studentId, teacher.id)).map(s=>`<option value="${s.id}" ${weeklyPatternDraft.subjectId===s.id?'selected':''}>${esc(s.name)}</option>`).join('')}
         </select></label>
-        <label>Class Type<select onchange="weeklyPatternSet('classType', this.value)">
+        <label>Class Type<select ${shortcutBlocked?'disabled':''} onchange="weeklyPatternSet('classType', this.value)">
           ${weeklyPatternDraft.studentId==='all'||weeklyPatternDraft.subjectId==='all'||scheduleTypeOptionsFor(weeklyPatternDraft.studentId,weeklyPatternDraft.subjectId).length!==1 ? `<option value="all" ${weeklyPatternDraft.classType==='all'?'selected':''}>All Types</option>` : ''}
           ${TYPES.filter(ty=>{
             if(weeklyPatternDraft.studentId!=='all'&&weeklyPatternDraft.subjectId!=='all')return scheduleTypeOptionsFor(weeklyPatternDraft.studentId,weeklyPatternDraft.subjectId).includes(ty);
             return weeklyPatternTargetsForTeacher(teacher.id).some(t=>t.classType===ty);
           }).map(ty=>`<option value="${ty}" ${weeklyPatternDraft.classType===ty?'selected':''}>${ty}</option>`).join('')}
         </select></label>
-        <label>Start date <input type="date" min="${todayStr}" value="${weeklyPatternDraft.startDate}" onchange="weeklyPatternSet('startDate', this.value)"></label>
+        <label>Start date <input type="date" min="${todayStr}" value="${weeklyPatternDraft.startDate}" ${shortcutBlocked?'disabled':''} onchange="weeklyPatternSet('startDate', this.value)"></label>
       </div>
       <div class="hint">For one student, configure frequency and class timings together. Choose the weekly number of classes for each weekday, enter a time for every occurrence, preview the timetable and confirm. Bulk generation continues to use each student's saved pattern. Each class is 60 minutes.</div>
       ${weeklyPatternDraft.studentId!=='all' && weeklyPatternDraft.subjectId!=='all' && weeklyPatternDraft.classType!=='all' ? `
         <h3 style="margin:12px 0 6px">1. Weekly frequency</h3>
-        <div class="table-scroll"><table class="no-stack"><tr><th>Weekday</th><th>Classes</th></tr>${FREQUENCY_DAYS.map(([key,label])=>`<tr><td>${label}</td><td><input type="number" min="0" step="1" value="${Number((weeklyPatternDraft.frequencyCounts||{})[key])||0}" style="width:72px;max-width:100%" onchange="weeklyPatternSetFrequency('${key}',this.value)"></td></tr>`).join('')}</table></div>
+        <div class="table-scroll"><table class="no-stack"><tr><th>Weekday</th><th>Classes</th></tr>${FREQUENCY_DAYS.map(([key,label])=>`<tr><td>${label}</td><td><input type="number" min="0" step="1" value="${Number((weeklyPatternDraft.frequencyCounts||{})[key])||0}" style="width:72px;max-width:100%" ${shortcutBlocked?'disabled':''} onchange="weeklyPatternSetFrequency('${key}',this.value)"></td></tr>`).join('')}</table></div>
         <h3 style="margin:14px 0 6px">2. Class timings</h3>
-        ${weeklyPatternDraft.days.length ? weeklyPatternDraft.days.map((d,i)=>`<div class="row-form"><label>${WEEKDAY_LABELS[Number(d.weekday)]} · occurrence ${d.occurrence}<input type="time" value="${d.time}" required onchange="weeklyPatternTimeSet(${i},this.value)"></label></div>`).join('') : '<div class="hint" style="color:var(--brick)">Set at least one weekday count above to add class time fields.</div>'}
+        ${weeklyPatternDraft.days.length ? weeklyPatternDraft.days.map((d,i)=>`<div class="row-form"><label>${WEEKDAY_LABELS[Number(d.weekday)]} · occurrence ${d.occurrence}<input type="time" value="${d.time}" required ${shortcutBlocked?'disabled':''} onchange="weeklyPatternTimeSet(${i},this.value)"></label></div>`).join('') : '<div class="hint" style="color:var(--brick)">Set at least one weekday count above to add class time fields.</div>'}
       ` : '<div class="hint">Select one student, subject and class type to edit the weekly frequency and timings together. Bulk setup continues to use saved patterns.</div>'}
       ${weeklyPatternPreview ? `<div class="hint" style="border:1px solid var(--gold-dark);padding:10px;margin:8px 0"><b>Schedule preview</b><div>${weeklyPatternPreview.targets.length} combinations · ${weeklyPatternPreview.targets.reduce((sum,t)=>sum+t.pattern.length,0)} dated occurrences</div><div class="table-scroll"><table><tr><th>Student</th><th>Subject</th><th>Type</th><th>Date</th><th>Weekday</th><th>Time</th></tr>${weeklyPatternPreview.targets.slice(0,30).flatMap(t=>t.pattern.slice(0,14).map(c=>`<tr><td>${studentMaintenanceLink(t.studentId, t.studentName)}</td><td>${esc(t.subjectName)}</td><td>${esc(t.classType)}</td><td>${esc(c.date)}</td><td>${esc(WEEKDAY_LABELS[new Date(c.date+'T00:00:00').getDay()])}</td><td>${esc(c.time)}</td></tr>`)).join('')}</table></div>${weeklyPatternPreview.targets.length>30?`<div>Showing first 30 combinations.</div>`:''}<div>The recurring weekday and time pattern is saved independently, so it will load again even if generated Pending classes are cleared. Future Pending classes from the selected start date are replaced; completed and past classes are preserved.</div></div>` : ''}
       <div class="row-form">
-        <button class="btn-primary" onclick="submitWeeklyPattern('${teacher.id}')" ${submittingWeeklyPattern?'disabled':''}>${submittingWeeklyPattern?'Generating…':(weeklyPatternPreview?'Confirm & Generate':'Preview Schedule')}</button>
-        ${weeklyPatternDraft.studentId!=='all' && weeklyPatternDraft.subjectId!=='all' && weeklyPatternDraft.classType!=='all' ? `<button class="btn-small" onclick="clearPendingSchedule('${weeklyPatternDraft.studentId}','${weeklyPatternDraft.subjectId}','${weeklyPatternDraft.classType}')" title="Remove all pending classes for this student/subject/type so you can set a new pattern">Clear pending &amp; start over</button>` : ''}
+        <button class="btn-primary" onclick="submitWeeklyPattern('${teacher.id}')" ${submittingWeeklyPattern||shortcutBlocked?'disabled':''}>${submittingWeeklyPattern?'Generating…':(weeklyPatternPreview?'Confirm & Generate':'Preview Schedule')}</button>
+        ${weeklyPatternDraft.studentId!=='all' && weeklyPatternDraft.subjectId!=='all' && weeklyPatternDraft.classType!=='all' ? `<button class="btn-small" onclick="clearPendingSchedule('${weeklyPatternDraft.studentId}','${weeklyPatternDraft.subjectId}','${weeklyPatternDraft.classType}')" ${shortcutBlocked?'disabled':''} title="Remove all pending classes for this student/subject/type so you can set a new pattern">Clear pending &amp; start over</button>` : ''}
       </div>
       <div class="hint">Group classes may share a time with other Group classes. Individual classes cannot share a teacher time slot with any other class.</div>
     </div>

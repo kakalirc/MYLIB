@@ -92,6 +92,9 @@ jobs:
       - name: Test Student Maintenance schedule and frequency workspace
         run: node scripts/check-student-maintenance-schedule.mjs
 
+      - name: Test the weekly timetable shortcut and cache refresh
+        run: node scripts/check-weekly-timetable-shortcut.mjs
+
       - name: Validate Cloudflare static-assets configuration without deploying
         run: npx --yes wrangler@4.161.0 deploy --dry-run
 
