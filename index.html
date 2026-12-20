@@ -6247,22 +6247,41 @@ async function cancelDemoLog(id) {
   data.demoLogs = data.demoLogs.filter(d => d.id !== id);
   demoLogMsg = 'Demo log removed.' + (wb ? ' Wix booking marked Cancelled.' : ''); render();
 }
+const demoCreateInFlight = new Set();
 async function createAndLinkDemo(id, nameFromDemo) {
   const name = (nameFromDemo || '').trim();
+  if (currentRole !== 'Admin' || demoCreateInFlight.has(id)) return;
   if (!name) { demoLinkMsg = 'No student name on this demo log.'; render(); return; }
   const dl = data.demoLogs.find(d => d.id === id);
-  if (!dl || dl.status === 'Cancelled' || dl.linkedStudentId) { demoLinkMsg = 'This demo is no longer eligible for a new student link. Refresh and review it.'; render(); return; }
-  if (!confirm('Create a new student record for ' + name + ' and convert this demo?')) return;
-  demoLinkMsg = 'Creating student…'; render();
-  const { data: row, error } = await sb.from('students').insert({ name, archived: false, onboarding_source: 'demo_register_create_link' }).select().single();
-  if (error) { demoLinkMsg = 'Could not create student: ' + error.message; render(); return; }
-  data.students.push({ id: row.id, name: row.name, archived: false, code: row.student_code || '', parentName: '', mobileNumber: '', email: '', address: '', photo: '', gradeId: '', boardId: '', academicYear: '', modePreference: '', classTypePreference: '', billSeparately: false });
-  const result = await convertDemoForStudent(id, row.id, { navigate: false });
-  if (!result.ok) { demoLinkMsg = 'Student created, but demo conversion did not complete: ' + result.message + ' The student record was retained; refresh and resolve this demo before retrying.'; render(); return; }
-  demoLinkingId = ''; wixCardLinkingDemoId = ''; demoLinkStudentId = ''; demoLinkMsg = '';
-  wixLastCreatedStudentId = row.id;
-  demoLogMsg = '✓ Student "' + name + '" created and linked. Marked Converted — ₹100 bonus will appear in payroll.' + result.message;
-  setTab('students'); selectStudent(row.id); addConfirmMsg.student = 'Student created and demo converted. ₹100 bonus will appear in payroll.' + result.message; render();
+  if (!dl || dl.status === 'Cancelled' || dl.status === 'Converted' || dl.linkedStudentId) { demoLinkMsg = 'This demo is no longer eligible for a new student link. Refresh and review it.'; render(); return; }
+  demoCreateInFlight.add(id);
+  try {
+    demoLinkMsg = 'Checking for existing students…'; render();
+    const fresh = await regReadIdentityContext();
+    if (fresh.error) { demoLinkMsg = 'Could not check existing students. No student created. Refresh and try again.'; render(); return; }
+    const ctx = fresh.context, live = ctx.demoLogs.find(d=>d.id===id);
+    const bookings = ctx.wixBookings.filter(b=>b.demoLogId===id && regNameKey(b.status)!=='cancelled');
+    if (!live || live.status === 'Cancelled' || live.status === 'Converted' || live.linkedStudentId || regNameKey(live.studentName)!==regNameKey(name) || bookings.some(b=>b.convertedStudentId)) {
+      demoLinkMsg = 'The demo or its website booking has changed or already been converted. No student created. Refresh and review its existing student link.'; render(); return;
+    }
+    const review = regIdentityReview({student_name:name,parent_mobile:live.parentMobile,second_mobile:bookings[0]&&bookings[0].phone}, ctx);
+    if (review.hasWarning) {
+      const matches = review.students.map(m=>regReviewRowLabel(m.student)+' — '+m.reasons.join(', ')).concat(review.missing).join('\n');
+      if (!confirm('Possible existing student records:\n'+matches+'\n\nCancel to use Link & Convert with an existing student. Continue only if you have verified this is a different child. Create a separate student?')) { demoLinkMsg = 'No student created. Search for the existing student and link the demo instead.'; render(); return; }
+    } else if (!confirm('Create a new student record for ' + name + ' and convert this demo?')) { demoLinkMsg = ''; render(); return; }
+    demoLinkMsg = 'Creating student…'; render();
+    const { data: row, error } = await sb.from('students').insert({ name, archived: false, onboarding_source: 'demo_register_create_link' }).select().single();
+    if (error) { demoLinkMsg = 'Could not create student: ' + error.message; render(); return; }
+    data.students.push({ id: row.id, name: row.name, archived: false, code: row.student_code || '', parentName: '', mobileNumber: '', email: '', address: '', photo: '', gradeId: '', boardId: '', academicYear: '', modePreference: '', classTypePreference: '', billSeparately: false });
+    const result = await convertDemoForStudent(id, row.id, { navigate: false });
+    if (!result.ok) { demoLinkMsg = 'Student created, but demo conversion did not complete: ' + result.message + ' The student record was retained; refresh and resolve this demo before retrying.'; render(); return; }
+    demoLinkingId = ''; wixCardLinkingDemoId = ''; demoLinkStudentId = ''; demoLinkMsg = '';
+    wixLastCreatedStudentId = row.id;
+    demoLogMsg = '✓ Student "' + name + '" created and linked. Marked Converted — ₹100 bonus will appear in payroll.' + result.message;
+    setTab('students'); selectStudent(row.id); addConfirmMsg.student = 'Student created and demo converted. ₹100 bonus will appear in payroll.' + result.message; render();
+  } catch (e) {
+    demoLinkMsg = 'Could not complete demo onboarding. Refresh and review the student and demo link before retrying.'; render();
+  } finally { demoCreateInFlight.delete(id); }
 }
 // Search box only refills the dropdown; a full render() per keystroke lost focus and dropped letters.
 function demoLinkOptionsHtml() {
@@ -13860,7 +13879,7 @@ const SUPPORT_KB = {
 - Class Log (Daily work): record a class for a teacher. Pick the date and teacher, then student, subject, Group/Individual, Online/Offline and Present or Absent (Absent still uses a class). The list below shows the Selected day or the Whole month.
 - Communication (Daily work): chat with teachers, students and parents, and post announcements.
 - Demo Bookings (Daily work): demo bookings from the website arrive here (New → Scheduled → Done → Converted or Lost, or Cancelled). Teachers mark their own demos Done on their Dashboard; admins can set any status, mark Lost with an optional reason, and skip straight from Pending to Converted. A converted demo gives the teacher a demo bonus. The Demo Register shows Demo results per teacher (Converted %) and why demos were lost.
-- New registrations (Daily work): after Accept, Open student goes to the new student's Subjects & Classes tab to add the subject, payment and schedule. Forms families send from the public link app.libeducation.com/register.html (no login). Accept adds the student (or a brother/sister to a family with the same mobile) and makes the parent login (mobile) and student login (student code); Reject (Reopen undoes it) or Archive (Show archived, Unarchive); nothing is deleted. The student's page shows what the form said that isn't on the record (subjects wanted, school, how they heard, message). Copy or WhatsApp the link from this page.
+- New registrations (Daily work): review forms in New Registrations, Accepted, Rejected and Archived tabs. Send Registration Form, Prospect Fee Calculator and Saved Fee Quotes are separate tabs. Link an existing student (including a student already converted from a demo) without changing their profile or accounts, or explicitly create a new student after reviewing possible matches. New siblings can share an existing family login. Optionally convert one eligible unconverted demo on acceptance. Open student goes to Subjects & Classes to continue enrolment, payment and scheduling. Archive never deletes forms. The original form remains available.
 - Support (Daily work): view and resolve issues raised by teachers, students or parents.
 - New subscriptions and renewals (top of the Rebuild Pending Classes page): adds paid classes that are not on the schedule yet (new students, renewals) after the last scheduled class, from Class Frequency and saved timings. Only adds, never deletes. Runs by itself every night at 1 AM; Preview then Confirm to run it now. A student's page shows paid classes not on the schedule with an Add button. Students with no Class Frequency or no teacher are listed under Needs setup.
 - Rebuild Pending Classes (Daily work): rebuild the upcoming class schedule from each student's Class Frequency. Preview first. Only future Pending classes are removed; new classes get placeholder times (Group 00:00, Individual 01:00/02:00) that the teacher corrects.
@@ -26772,7 +26791,7 @@ const HELP = {
   'expenses': { t:'Expenses', b:"<ul><li>Money the institute spends other than teacher pay: rent, electricity, internet and so on.</li><li>Add an expense with date, category, amount and an optional note. Edit or delete it from the month list.</li><li>Expenses come off fee collection in Reports → Net profit. Don't enter teacher salary here; payroll is counted separately.</li></ul>" },
   'bulk-students': { t:'Create all student logins', b:"<ul><li>Preview lists every active student who has no student login yet. Nothing is saved until you press Create.</li><li>Login ID and password are the student code (the same rule as the old SQL). When the student logs in with it, the app asks them to change the password.</li><li>Untick anyone you don't want a login for yet.</li><li>Skipped: students with no student code, or whose code is already used as another login ID.</li><li>After Create, each row has 📤 WhatsApp buttons (student mobile and parent numbers) with the message ready: app link, login ID, password. Later, open the student and use the 📤 buttons next to Login to send it again.</li></ul>" },
   'parents': { t:'Parents', b:"<ul><li>One parent login per family. Pick a parent to see or change which children are linked.</li><li><b>Create all parent logins</b> makes the missing logins in one go: login ID and first password are the parent's 10-digit mobile.</li><li>📤 WhatsApp sends the family their login details; you can resend from the parent's page.</li><li>Parents are asked to change the password after their first login.</li></ul>" },
-  'registrations': { t:'New registrations', b:"<ul><li>Families fill in the public form (app.libeducation.com/register.html) without logging in. Send them the link with 📋 Copy link or 📤 Send link on WhatsApp.</li><li>New forms wait here. Nothing becomes a student until you press <b>Accept</b>.</li><li>⚑ flags help you spot junk or repeats: mobile already a family, had a demo, several forms from one mobile. Use 📞 Call or 💬 WhatsApp to check with the parent first.</li><li><b>Accept</b> lets you correct the name, grade, board and preferences, then adds the student. If the mobile already belongs to a family you can add the child as a brother/sister (same parent login). It also makes the parent login (mobile) and student login (student code) unless you untick them. Then send the details with the 📤 buttons.</li><li>Subjects are not enrolled automatically: open the student and enrol them with a teacher.</li><li><b>Reject</b> (with an optional reason) or tick several and Reject. A rejected form can be Reopened.</li><li>🗄 <b>Archive</b> hides forms you no longer need (junk, old ones). Nothing is deleted: tick <b>Show archived</b> to see them and Unarchive.</li><li>The student's page shows what the form said that isn't on the student record (subjects wanted, school, how they heard, message). <b>View original form</b> there shows the whole form exactly as the family sent it, with the date and their Terms consent.</li><li>The form allows at most 3 forms per mobile per day and 30 per day in total, and blocks bots.</li></ul>" },
+  'registrations': { t:'Registrations', b:"<ul><li>Use <b>Send Registration Form</b> to copy or WhatsApp the public form link. Families do not need to log in.</li><li><b>New Registrations</b> contains forms awaiting review. Search by student, parent, mobile or code, or filter by dates and possible duplicates.</li><li><b>Review &amp; accept</b> checks for existing students, including demo-created students. Confirm the identity before selecting <b>Link existing student &amp; accept</b>. Linking preserves the student profile, accounts, fees, balances and timetable.</li><li>If an eligible demo has not been converted, you can explicitly select it and accept with conversion. A converted demo is not converted again. If no demo is selected, leave its status unchanged.</li><li>For a new child, choose <b>Create new student</b>. If potential matches exist, confirm this is a different child. A new sibling can share the existing family login; check the login options. Subjects are enrolled later in Student Maintenance.</li><li>Accepted and Rejected forms have separate tabs. Reopen rejected forms if needed. Archive hides a form without deleting it; use the Archived tab to unarchive.</li><li>Use <b>Prospect Fee Calculator</b> and <b>Saved Fee Quotes</b> for fee quotes and requests. View the original form from the registration or linked student's page.</li><li>The public form allows at most 3 forms per mobile per day and 30 per day in total, and blocks bots.</li></ul>" },
   'support-inbox': { t:'Support Inbox', b:"<ul><li>Problems reported by teachers, students and parents with the Support button.</li><li>Filter by Open, In progress or Resolved. Open a ticket to reply and change its status.</li><li>The person sees your reply and the status in their own Support window.</li></ul>" },
   'announcements': { t:'Announcements', b:"<ul><li>A short notice shown above the menu bar for the people you pick: everyone, a whole role (all teachers, students, parents or admins) or one person.</li><li>It stays until they dismiss it, it expires, or you delete it.</li></ul>" },
   'chat': { t:'Chat', b:"<ul><li>New message starts a one-to-one chat with a teacher, student or parent. New group chats with several people at once.</li><li>Unread messages show as a number on the menu and the 💬 button.</li></ul>" },
@@ -32007,10 +32026,10 @@ function renderAdminSupport() {
 }
 
 // ===== New registrations (Daily work): forms sent from the public register.html (SQL 67). =====
-// Nothing on the form becomes a student until an admin presses Accept. Accept creates the student (or adds them
-// to a family with the same mobile), the parent login (mobile) and the student login (student code).
+// Admin reviews each form, explicitly links an existing student or creates a new student (and optional logins).
+// Demo conversion is a separate, explicit choice; an already converted demo must not be converted again.
 const REGISTER_URL = 'https://app.libeducation.com/register.html';
-let regReady = true, regShowArchived = false, regFilter = 'New', regMsg = '', regTicked = new Set(), regRejectId = '', regAcceptId = '', regAcceptDraft = {}, regBusy = false, regSendTo = '';
+let regReady = true, regFilter = 'New', regSearch = '', regDateFrom = '', regDateTo = '', regDuplicatesOnly = false, regMsg = '', regTicked = new Set(), regRejectId = '', regAcceptId = '', regAcceptDraft = {}, regBusy = false, regSendTo = '';
 let regFeeDrafts = {};
 const regDone = {};   // registration id -> { message, phones, studentId, notes } (this session only)
 async function loadRegistrations() {
@@ -32105,14 +32124,14 @@ function regGradeName(id) { if (id === 'NA') return 'Not applicable'; const g = 
 function regBoardName(id) { const b = boards.find(x => String(x.id) === String(id)); return b ? b.name : ''; }
 function regPhones(r) { return [phoneKey(r.parent_mobile), phoneKey(r.second_mobile)].filter(Boolean); }
 // Active students whose main mobile or a parent number matches the form's numbers.
-function regFamily(r) {
+function regFamily(r, ctx = data) {
   const keys = new Set(regPhones(r));
   if (!keys.size) return [];
   const ids = new Set();
-  data.students.filter(s => !s.archived).forEach(s => { if (keys.has(phoneKey(s.mobileNumber))) ids.add(s.id); });
-  data.studentPhoneNumbers.filter(p => p.type === 'parent' && keys.has(phoneKey(p.number))).forEach(p => ids.add(p.studentId));
-  const kids = data.students.filter(s => ids.has(s.id) && !s.archived);
-  return kids.length > FAMILY_MAX_CHILDREN ? [] : byName(kids);   // a number shared by many students is not a family
+  ctx.students.filter(s => !s.archived).forEach(s => { if (keys.has(phoneKey(s.mobileNumber))) ids.add(s.id); });
+  ctx.studentPhoneNumbers.filter(p => p.type === 'parent' && keys.has(phoneKey(p.number))).forEach(p => ids.add(p.studentId));
+  const kids = ctx.students.filter(s => ids.has(s.id) && !s.archived);
+  return kids.length > FAMILY_MAX_CHILDREN ? [] : byName(kids); // A number shared by many students is not a family.
 }
 function regFamilyLogin(kids) {
   const ids = new Set(kids.map(s => s.id));
@@ -32123,8 +32142,11 @@ function regFlags(r) {
   const flags = [];
   const kids = regFamily(r);
   if (kids.length) flags.push(`Mobile already a family: ${kids.map(s => s.name).join(', ')}`);
-  const same = data.students.find(s => !s.archived && s.name.trim().toLowerCase() === (r.student_name || '').trim().toLowerCase() && kids.includes(s));
-  if (same) flags.push(`${same.name} is already a student (${same.code || 'no code'})`);
+  if (r.status === 'New' && !r.archived) {
+    const review = regIdentityReview(r);
+    if (review.hasWarning) flags.push('Possible existing student — review before accepting');
+    review.students.filter(m=>m.reasons.some(reason=>reason.includes('demo'))).forEach(m=>flags.push(regReviewRowLabel(m.student)+' · '+m.reasons.filter(reason=>reason.includes('demo')).join(', ')));
+  }
   const keys = new Set(regPhones(r));
   (data.wixBookings || []).filter(b => keys.has(phoneKey(b.phone))).forEach(b => flags.push(`Had a demo booking on ${dayDate(b.scheduledDate || (b.submittedAt || '').slice(0, 10))} (${b.status})`));
   const n = (data.registrations || []).filter(x => x.parent_mobile === r.parent_mobile).length;
@@ -32134,11 +32156,12 @@ function regFlags(r) {
 function regLinkMessage() {
   return ['Hello from LIB Education!', '', 'Please fill in this short form to register your child for classes:', REGISTER_URL, '', 'We will call you after we get it.'].join('\n');
 }
-function regSetFilter(f) { regFilter = f; regTicked = new Set(); regRejectId = ''; regAcceptId = ''; render(); }
+function regSetFilter(f) { if (regBusy) return; regFilter = f; regTicked = new Set(); regRejectId = ''; regAcceptId = ''; render(); }
+function regSetListFilter(key, value) { if (regBusy) return; if (key === 'search') regSearch = value; if (key === 'from') regDateFrom = value; if (key === 'to') regDateTo = value; if (key === 'duplicates') regDuplicatesOnly = value; regTicked = new Set(); regAcceptId = ''; regRejectId = ''; render(); }
 function regToggle(id, on) { if (on) regTicked.add(id); else regTicked.delete(id); render(); }
 function regToggleAll(on, ids) { ids.split(',').filter(Boolean).forEach(id => on ? regTicked.add(id) : regTicked.delete(id)); render(); }
 async function regReject(ids, reason) {
-  if (!ids.length) return;
+  if (regBusy || !ids.length) return;
   const { error } = await sb.from('registrations').update({ status: 'Rejected', reject_reason: (reason || '').trim() || null, decided_at: new Date().toISOString(), decided_by: currentUserId }).in('id', ids);
   if (error) { regMsg = 'Could not reject: ' + error.message; render(); return; }
   regMsg = `${ids.length} form${ids.length === 1 ? '' : 's'} rejected. You can Reopen them from the Rejected list.`;
@@ -32154,75 +32177,180 @@ function regRejectTicked() {
   if (reason === null) return;
   regReject(ids, reason);
 }
-// Archive (SQL 68) instead of delete: archived forms are hidden unless "Show archived" is ticked, never removed.
+// Archive (SQL 68) instead of delete: archived forms appear in their own tab, never removed.
 async function regArchive(ids, on) {
-  if (!ids.length) return;
+  if (regBusy || !ids.length) return;
   const { error } = await sb.from('registrations').update({ archived: on, archived_at: on ? new Date().toISOString() : null }).in('id', ids);
   if (error) { regMsg = (on ? 'Could not archive: ' : 'Could not unarchive: ') + error.message + (/archived/.test(error.message) ? ' (run SQL 68 first)' : ''); render(); return; }
-  regMsg = `${ids.length} form${ids.length === 1 ? '' : 's'} ${on ? 'archived. Tick "Show archived" to see them again.' : 'unarchived.'}`;
+  regMsg = `${ids.length} form${ids.length === 1 ? '' : 's'} ${on ? 'archived. Open the Archived tab to see them again.' : 'unarchived.'}`;
   regTicked = new Set();
   await loadRegistrations(); render();
 }
 function regArchiveTicked() { regArchive([...regTicked], true); }
 async function regReopen(id) {
+  if (regBusy) return;
   const { error } = await sb.from('registrations').update({ status: 'New', reject_reason: null, decided_at: null, decided_by: null }).eq('id', id);
   if (error) { regMsg = 'Could not reopen: ' + error.message; render(); return; }
   await loadRegistrations(); render();
 }
-function regOpenAccept(id) {
+function regOpenAccept(id, mode = '') {
   const r = data.registrations.find(x => x.id === id);
-  if (!r) return;
-  const kids = regFamily(r);
-  regAcceptId = regAcceptId === id ? '' : id; regRejectId = '';
+  if (!r || r.archived || r.status !== 'New' || regBusy) return;
+  const kids = regFamily(r), review = regIdentityReview(r);
+  regAcceptId = id; regRejectId = ''; regMsg = '';
+  const suggested = review.students.filter(m => !m.student.archived && regNameKey(m.student.name) === regNameKey(r.student_name) && m.reasons.some(reason=>reason !== 'Same student name' && !reason.startsWith('Shared demo contact')));
+  const preferred = r.student_id || (review.students.filter(m=>!m.student.archived).length === 1 && suggested.length === 1 ? suggested[0].student.id : '');
   regAcceptDraft = { name: r.student_name || '', gradeId: r.grade_id === 'NA' ? '' : (r.grade_id || ''), boardId: r.board_id || (kids[0] && kids[0].boardId) || '',
     mode: r.mode_preference || '', ctype: r.class_type_preference || '', family: kids.length ? 'existing' : 'new', parentLogin: true, studentLogin: true,
-    existingStudentId: '', academicYear: regGuessAcademicYear(kids), demoConversionMode: 'without', demoId: '' };
+    existingStudentId: preferred, academicYear: regGuessAcademicYear(kids), demoId: '', studentSearch: '',
+    acceptanceMode: r.student_id ? 'link' : (mode || (review.hasWarning ? 'link' : '')), distinctConfirmed: false, reviewContext: null };
   render();
 }
-function regDraftSet(k, v) { regAcceptDraft[k] = v; }
-function regExistingStudentCandidates(r) {
-  const name = (r.student_name || '').trim().toLocaleLowerCase();
-  const studentMobile = phoneKey(r.student_mobile);
-  const familyIds = new Set(regFamily(r).map(s => s.id));
-  return byName(data.students.filter(s => {
-    if (s.archived || (s.name || '').trim().toLocaleLowerCase() !== name) return false;
-    const studentPhones = data.studentPhoneNumbers.filter(p => p.studentId === s.id && p.type === 'student').map(p => phoneKey(p.number));
-    const mobileMatch = !!studentMobile && (phoneKey(s.mobileNumber) === studentMobile || studentPhones.includes(studentMobile));
-    // Parent mobile identifies a family, not a child. It is only a child-match signal when the name also matches.
-    return mobileMatch || (!studentMobile && familyIds.has(s.id));
-  }));
+function regDraftSet(k, v) {
+  if (regBusy) return;
+  regAcceptDraft[k] = v;
+  if (k === 'name') { regAcceptDraft.distinctConfirmed = false; }
 }
-function regDemoCandidates(r, studentId) {
-  // A Wix booking's demo_log_id is the authoritative relationship to the demo log.
-  // The registration card already recognises bookings by any supplied contact number,
-  // so conversion must also follow that FK instead of re-matching the two records by
-  // exact name/mobile (which can differ after manual entry or formatting changes).
-  const name = String(r.student_name || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
+function regNameKey(s) { return String(s || '').trim().toLocaleLowerCase().replace(/\s+/g, ' '); }
+function regReviewRowLabel(s) { return s.name + (s.code ? ' (' + s.code + ')' : '') + (s.archived ? ' · Archived' : ''); }
+function regMatchingDemos(r, ctx = data) {
+  const name = regNameKey(r.student_name);
   const phones = new Set([r.parent_mobile, r.second_mobile, r.student_mobile].map(phoneKey).filter(Boolean));
-  const matchingBookings = (data.wixBookings || []).filter(b =>
-    phones.has(phoneKey(b.phone)) && String(b.status || '').toLocaleLowerCase() !== 'cancelled'
-  );
-  const bookingDemoIds = [...new Set(matchingBookings.map(b => b.demoLogId).filter(Boolean))];
-  // If a booking-linked demo has a different name, accept that FK as a secondary
-  // match only when the phone identifies exactly one booking/demo. With siblings or
-  // multiple bookings, retain the stricter name+contact match and require a choice.
-  const uniqueBookingDemoId = matchingBookings.length === 1 && bookingDemoIds.length === 1
-    ? bookingDemoIds[0] : '';
-  const linkedByBooking = new Set(bookingDemoIds);
-  return (data.demoLogs || []).filter(d => {
+  const bookings = (ctx.wixBookings || []).filter(b => phones.has(phoneKey(b.phone)) && regNameKey(b.status) !== 'cancelled');
+  const bookingIds = [...new Set(bookings.map(b => b.demoLogId).filter(Boolean))];
+  const uniqueBookingDemoId = bookings.length === 1 && bookingIds.length === 1 ? bookingIds[0] : '';
+  const logs = (ctx.demoLogs || []).filter(d => {
     if (d.status === 'Cancelled') return false;
-    if (d.linkedStudentId && d.linkedStudentId !== studentId) return false;
-    const demoName = String(d.studentName || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
-    const parentMatch = !!phoneKey(d.parentMobile) && phones.has(phoneKey(d.parentMobile));
-    const exactContactMatch = demoName === name && parentMatch;
-    const bookingForeignKeyMatch = linkedByBooking.has(d.id) &&
-      (demoName === name || d.id === uniqueBookingDemoId);
-    return exactContactMatch || bookingForeignKeyMatch;
+    const sameName = !!name && regNameKey(d.studentName) === name;
+    return (sameName && phones.has(phoneKey(d.parentMobile))) ||
+      (bookingIds.includes(d.id) && (sameName || d.id === uniqueBookingDemoId));
   }).sort((a,b) => String(b.date || '').localeCompare(String(a.date || '')));
+  return { logs, bookings };
 }
-function regDemoMatchHint(r, studentId) {
+function regDemoCandidates(r, studentId, ctx = data) {
+  return regMatchingDemos(r, ctx).logs.filter(d => !d.linkedStudentId || d.linkedStudentId === studentId);
+}
+function regEligibleConversionDemos(r, studentId, ctx = data) {
+  return regDemoCandidates(r, studentId, ctx).filter(d => d.status !== 'Converted' &&
+    !(ctx.wixBookings || []).some(b=>b.demoLogId===d.id && b.convertedStudentId && b.convertedStudentId!==studentId && regNameKey(b.status)!=='cancelled'));
+}
+// Suggestions are identity evidence, never automatic links. A shared parent number alone is
+// a family signal, not a child match. Include name-only and student-phone candidates for review.
+function regIdentityReview(r, ctx = data) {
+  const name = regNameKey(r.student_name), studentPhone = phoneKey(r.student_mobile);
+  const family = regFamily(r, ctx), familyIds = new Set(family.map(s => s.id));
+  const reasons = new Map(), missing = new Set();
+  const add = (id, reason) => { if (!id) return; if (!reasons.has(id)) reasons.set(id, new Set()); reasons.get(id).add(reason); };
+  if (r.student_id) add(r.student_id, 'Already linked to this registration');
+  const { logs, bookings } = regMatchingDemos(r, ctx);
+  const matchedLogIds = new Set(logs.map(d => d.id));
+  const registrationPhones = new Set([r.parent_mobile,r.second_mobile,r.student_mobile].map(phoneKey).filter(Boolean));
+  // A direct/manual demo may have a shortened name and the demo-created student may not yet
+  // have any contact information. Surface linked demos with the same contact even when the name
+  // differs, but mark them as ambiguous (often a sibling) and never preselect on this signal alone.
+  (ctx.demoLogs || []).filter(d=>d.status!=='Cancelled' && d.linkedStudentId && !matchedLogIds.has(d.id) && registrationPhones.has(phoneKey(d.parentMobile)))
+    .forEach(d=>add(d.linkedStudentId, 'Shared demo contact — different name; verify child'));
+  logs.forEach(d => {
+    if (d.linkedStudentId) add(d.linkedStudentId, d.status === 'Converted' ? 'Already converted from demo' : 'Already linked to demo');
+    else if (d.status === 'Converted') missing.add('Converted demo has no student link');
+  });
+  bookings.forEach(b => {
+    if (b.convertedStudentId && (matchedLogIds.has(b.demoLogId) || (name && regNameKey(b.studentName) === name) || bookings.length === 1)) {
+      add(b.convertedStudentId, 'Already converted from website demo');
+    } else if (b.status === 'Converted' && !b.convertedStudentId && (matchedLogIds.has(b.demoLogId) || (name && regNameKey(b.studentName) === name))) {
+      missing.add('Converted website demo has no student link');
+    }
+  });
+  const studentPhoneIds = new Set(studentPhone ? (ctx.studentPhoneNumbers || []).filter(p => p.type === 'student' && phoneKey(p.number) === studentPhone).map(p => p.studentId) : []);
+  ctx.students.forEach(s => {
+    const sameName = !!name && regNameKey(s.name) === name;
+    if (sameName) add(s.id, familyIds.has(s.id) ? 'Same name and family contact' : 'Same student name');
+    if (studentPhoneIds.has(s.id) || (studentPhone && phoneKey(s.mobileNumber) === studentPhone)) add(s.id, 'Matching student mobile');
+  });
+  const students = [];
+  reasons.forEach((why,id) => {
+    const student = ctx.students.find(s => s.id === id);
+    if (student) students.push({ student, reasons: [...why] });
+    else missing.add('Linked student ' + id + ' is unavailable');
+  });
+  students.sort((a,b) => Number(a.student.archived) - Number(b.student.archived) || a.student.name.localeCompare(b.student.name));
+  return { students, missing: [...missing], family, hasWarning: students.length > 0 || missing.size > 0 };
+}
+function regIdentityFingerprint(review) {
+  return JSON.stringify([review.students.map(m => [m.student.id, !!m.student.archived, m.reasons.slice().sort()]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))), review.missing.slice().sort(), review.family.map(s=>s.id).sort()]);
+}
+// Fetch small identity projections, fully paged, before accepting or creating from a demo.
+// Don't overwrite the main cache or reload fees, classes, photos, etc.
+async function regReadIdentityContext() {
+  const [students, phones, demos, wix] = await Promise.all([
+    selectAllPaged('students', [], 'id,name,student_code,parent_name,mobile_number,grade_id,board_id,archived'),
+    selectAllPaged('student_phone_numbers', [], 'id,student_id,phone_type,phone_number'),
+    selectAllPaged('demo_logs', [], 'id,student_name,parent_mobile,linked_student_id,status,date'),
+    selectAllPaged('wix_demo_bookings', [], 'id,student_name,phone,status,demo_log_id,converted_student_id')
+  ]);
+  const error = students.error || phones.error || demos.error || wix.error;
+  if (error) return { error };
+  return { context: {
+    students: students.data.map(s=>({id:s.id,name:s.name,code:s.student_code||'',parentName:s.parent_name||'',mobileNumber:s.mobile_number||'',gradeId:s.grade_id||'',boardId:s.board_id||'',archived:!!s.archived})),
+    studentPhoneNumbers: phones.data.map(p=>({studentId:p.student_id,type:p.phone_type,number:p.phone_number})),
+    demoLogs: demos.data.map(d=>({id:d.id,studentName:d.student_name,parentMobile:d.parent_mobile,linkedStudentId:d.linked_student_id,status:d.status,date:d.date})),
+    wixBookings: wix.data.map(b=>({id:b.id,studentName:b.student_name,phone:b.phone,status:b.status,demoLogId:b.demo_log_id,convertedStudentId:b.converted_student_id}))
+  } };
+}
+function regDraftReview(r) {
+  const ctx = regAcceptDraft.reviewContext || data;
+  const review = regIdentityReview(r, ctx);
+  const editedName = regNameKey(regAcceptDraft.name);
+  if (regAcceptDraft.acceptanceMode === 'create' && editedName && editedName !== regNameKey(r.student_name)) {
+    const edited = regIdentityReview({...r,student_name:regAcceptDraft.name},ctx);
+    for (const m of edited.students) {
+      if (!review.students.some(x=>x.student.id===m.student.id)) review.students.push(m);
+    }
+    review.missing = [...new Set([...review.missing,...edited.missing])];
+    review.hasWarning = review.students.length > 0 || review.missing.length > 0;
+  }
+  return review;
+}
+function regStudentSearchOptions(r) {
+  const d = regAcceptDraft, ctx = d.reviewContext || data, review = regDraftReview(r);
+  const q = regNameKey(d.studentSearch), qPhone = q.replace(/\D/g,'');
+  const phoneIds = new Set(qPhone.length >= 3 ? ctx.studentPhoneNumbers.filter(p=>phoneKey(p.number).includes(qPhone)).map(p=>p.studentId) : []);
+  const suggested = new Set(review.students.map(m=>m.student.id));
+  const list = byName(ctx.students.filter(s=>{
+    if (s.archived) return false;
+    if (s.id === d.existingStudentId) return true;
+    if (!q) return suggested.has(s.id);
+    return [s.name,s.code,s.parentName,s.id].some(v=>regNameKey(v).includes(q)) ||
+      (qPhone.length>=3 && (phoneKey(s.mobileNumber).includes(qPhone) || phoneIds.has(s.id)));
+  }));
+  return '<option value="">' + (q ? (list.length ? 'Select matching student…' : 'No matching students') : 'Select a suggested student or search…') + '</option>' +
+    list.map(s=>`<option value="${escAttr(s.id)}" ${s.id===d.existingStudentId?'selected':''}>${esc(regReviewRowLabel(s))}</option>`).join('');
+}
+function regStudentSearchInput(id, value) {
+  if (regBusy || regAcceptId !== id) return;
+  regAcceptDraft.studentSearch = value; regAcceptDraft.existingStudentId = ''; regAcceptDraft.demoId = '';
+  const r = data.registrations.find(x=>x.id===id);
+  const select = document.getElementById('regExistingStudentSelect'), preview = document.getElementById('regExistingStudentPreview'), submit = document.getElementById('regLinkExistingSubmit');
+  if (r && select) select.innerHTML = regStudentSearchOptions(r);
+  if (preview) preview.textContent = '';
+  if (submit) submit.disabled = true;
+  const convert = document.getElementById('regLinkExistingConvert');
+  if (convert) convert.disabled = true;
+}
+function regChooseExisting(id, studentId) {
+  if (regBusy || regAcceptId !== id) return;
+  regAcceptDraft.existingStudentId = studentId; regAcceptDraft.demoId = ''; render();
+}
+function regChooseMode(mode) {
+  if (regBusy) return;
+  regAcceptDraft.acceptanceMode = mode; regAcceptDraft.distinctConfirmed = false; regAcceptDraft.demoId = ''; regMsg = ''; render();
+}
+
+function regDemoMatchHint(r, studentId, ctx = data) {
+  const linked = regMatchingDemos(r,ctx).logs.some(d=>d.linkedStudentId || d.status==='Converted');
+  if (linked) return 'A matching demo already has a student link or was converted. Review the existing student instead of converting it again.';
   const phones = new Set([r.parent_mobile, r.second_mobile, r.student_mobile].map(phoneKey).filter(Boolean));
-  const bookings = (data.wixBookings || []).filter(b =>
+  const bookings = (ctx.wixBookings || []).filter(b =>
     phones.has(phoneKey(b.phone)) && String(b.status || '').toLocaleLowerCase() !== 'cancelled'
   );
   if (!bookings.length) return 'No matching demo found from the registration name and contact numbers. You can accept without conversion.';
@@ -32232,7 +32360,7 @@ function regDemoMatchHint(r, studentId) {
 async function regLinkDemo(registrationId, demoId) {
   const r = (data.registrations || []).find(x => x.id === registrationId);
   const d = (data.demoLogs || []).find(x => x.id === demoId);
-  if (!r || r.status !== 'Accepted' || !r.student_id) { regMsg = 'Accept the registration first.'; render(); return; }
+  if (!r || r.archived || r.status !== 'Accepted' || !r.student_id) { regMsg = 'Accept the registration first.'; render(); return; }
   if (!d) { regMsg = 'Demo record not found. Refresh and try again.'; render(); return; }
   if (d.linkedStudentId && d.linkedStudentId !== r.student_id) { regMsg = 'This demo is already linked to another student. It has not been changed.'; render(); return; }
   if (d.linkedStudentId === r.student_id) { regMsg = 'This demo is already linked to this student.'; render(); return; }
@@ -32326,33 +32454,75 @@ function regOriginalFormHtml(r) {
 }
 async function regAccept(id, conversionMode = 'without') {
   const r = data.registrations.find(x => x.id === id);
-  if (!r || regBusy) return;
+  if (currentRole !== 'Admin' || !r || r.status !== 'New' || r.archived || regBusy || regAcceptId !== id) return;
   const d = regAcceptDraft, name = (d.name || '').trim();
-  const demoCandidates = regDemoCandidates(r, r.student_id || d.existingStudentId || 'new-registration-student');
-  const selectedDemo = conversionMode === 'convert' ? demoCandidates.find(x => x.id === d.demoId) : null;
-  if (conversionMode === 'convert' && !selectedDemo) { regMsg = 'Select a valid matching demo, or choose Accept Without Conversion.'; render(); return; }
-  if (!name || !isValidPersonName(name)) { regMsg = "Type the student's name (no numbers)."; render(); return; }
-  const kids = d.family === 'existing' ? regFamily(r) : [];
-  const selectedExisting = d.existingStudentId ? data.students.find(s => s.id === d.existingStudentId && !s.archived) : null;
-  if (d.existingStudentId && !selectedExisting) { regMsg = 'The selected existing student is no longer available. Refresh and select again.'; render(); return; }
-  if (selectedExisting && (selectedExisting.name || '').trim().toLocaleLowerCase() !== name.toLocaleLowerCase()) {
-    regMsg = 'The selected existing student name does not match the registration name. Check the selection.'; render(); return;
+  const linking = conversionMode === 'link' || conversionMode === 'link-convert';
+  if (d.acceptanceMode !== (linking ? 'link' : 'create') || (r.student_id && !linking)) { regMsg = 'Choose how to accept this registration first.'; render(); return; }
+  if (!linking && (!name || !isValidPersonName(name))) { regMsg = "Type the student's name (no numbers)."; render(); return; }
+  // Capture the evidence the admin reviewed; a changed match requires a new decision.
+  const previousReview = regIdentityFingerprint(regDraftReview(r));
+  regBusy = true; regMsg = 'Checking the latest student and demo records…'; render();
+  const stop = msg => { regBusy = false; regMsg = msg; render(); };
+  let fresh, currentReg;
+  try {
+    [fresh, currentReg] = await Promise.all([regReadIdentityContext(), sb.from('registrations').select('*').eq('id', id).maybeSingle()]);
+  } catch (e) { stop('Could not check existing student records. No changes made. Try again.'); return; }
+  if (fresh.error || currentReg.error || !currentReg.data) { stop('Could not check existing student records. No changes made. Refresh and try again.'); return; }
+  const live = currentReg.data;
+  if (live.status !== 'New' || live.archived || ['student_id','student_name','parent_mobile','second_mobile','student_mobile','parent_name','grade_id','board_id'].some(k => (live[k] || '') !== (r[k] || ''))) {
+    await loadRegistrations(); regAcceptId = ''; stop('This registration changed while you were working. Review the latest form before accepting. No changes made.'); return;
   }
-  regBusy = true; regMsg = ''; render();
+  d.reviewContext = fresh.context;
+  const review = regDraftReview(r);
+  if (linking) {
+    if (previousReview !== regIdentityFingerprint(review)) { stop('Student or family matches changed. Review the latest matches before linking.'); return; }
+    const selected = fresh.context.students.find(s=>s.id===d.existingStudentId && !s.archived);
+    if (!selected || (r.student_id && r.student_id !== selected.id)) { stop('Select an available existing student. An existing registration link cannot be replaced here.'); return; }
+    const convertExisting = conversionMode === 'link-convert';
+    const chosenDemo = convertExisting ? regEligibleConversionDemos(r,selected.id,fresh.context).find(dl=>dl.id===d.demoId) : null;
+    if (convertExisting && !chosenDemo) { stop('The selected demo is no longer eligible for conversion. Review the latest matches or accept without conversion.'); return; }
+    const confirmMessage = 'Link the registration for ' + (r.student_name || 'this student') + ' to ' + regReviewRowLabel(selected) + '?\n\nConfirm that these are the same child. No new student, account, fee or schedule will be created or changed.' +
+      (chosenDemo ? '\n\nAlso convert the selected demo: '+chosenDemo.studentName+' · '+chosenDemo.date+'? The normal conversion bonus applies once.' : '\n\nDemo records will remain unchanged.');
+    if (!confirm(confirmMessage)) { stop('No changes made.'); return; }
+    // Link + status in one conditional write. Never provision accounts; only convert a demo on explicit request.
+    let query = sb.from('registrations').update({student_id:selected.id,status:'Accepted',decided_at:new Date().toISOString(),decided_by:currentUserId}).eq('id',id).eq('status','New').eq('archived',false);
+    query = r.student_id ? query.eq('student_id',r.student_id) : query.is('student_id',null);
+    const {data:saved,error} = await query.select('id').maybeSingle();
+    if (error || !saved) { stop('Could not link and accept the registration. It may have changed elsewhere. Refresh and review before retrying.'); return; }
+    const notes = [];
+    let result = null;
+    if (chosenDemo) {
+      try { await loadDemoLogs(); result = await convertDemoForStudent(chosenDemo.id, selected.id, {navigate:false}); }
+      catch (e) { result = {ok:false,message:'Could not complete demo conversion. Review the demo before retrying.'}; }
+      if (!result.ok) notes.push('Registration accepted; demo conversion needs attention: '+result.message);
+    }
+    regDone[id] = { studentId:selected.id, phones:[], notes, linkedOnly:true };
+    regAcceptId = ''; regLastAcceptedId = selected.id;
+    regMsg = regReviewRowLabel(selected) + ' linked. Registration accepted. Existing student details and accounts were unchanged.' +
+      (chosenDemo ? (result && result.ok ? ' Selected demo converted or already converted to this student.' + (result.message||'') : ' Demo conversion did not complete; review the demo.') : ' No demo conversion performed.');
+    trackUse('registration-accept');
+    await loadRegistrations();
+    const refreshed = await regRefreshStudentCache(selected.id);
+    if (!refreshed.ok) regMsg += ' Refresh Student Maintenance to load the linked record.';
+    regBusy = false; render(); return;
+  }
+  if (review.hasWarning && (!d.distinctConfirmed || previousReview !== regIdentityFingerprint(review))) {
+    d.distinctConfirmed = false;
+    stop('Possible existing student detected. Review the matches and link the existing student, or explicitly confirm this is a different child before creating.'); return;
+  }
+  if (previousReview !== regIdentityFingerprint(review)) {
+    d.distinctConfirmed = false;
+    stop('Student or family matches changed. Review the latest matches before creating a student.'); return;
+  }
+  const kids = d.family === 'existing' ? review.family : [];
+  const demoCandidates = regEligibleConversionDemos(r, 'new-registration-student', fresh.context).filter(x=>!x.linkedStudentId);
+  const selectedDemo = conversionMode === 'convert' ? demoCandidates.find(x => x.id === d.demoId) : null;
+  if (conversionMode === 'convert' && !selectedDemo) { stop('The selected demo is no longer available for conversion. Review the latest matches before creating a student.'); return; }
+  // The standard onboarding path below is for genuinely new students only.
+  // Keep the existing registration link persistence and welcome/account workflow.
   const notes = [];
   let row = null, isNewStudent = false;
-  if (r.student_id) {
-    // Retry-safe recovery: if a prior attempt created the student but did not finish onboarding, reuse this link.
-    row = data.students.find(s => s.id === r.student_id) || null;
-    if (!row) {
-      const { data: fetched, error: fe } = await sb.from('students').select('*').eq('id', r.student_id).maybeSingle();
-      if (fe || !fetched) { regBusy = false; regMsg = 'This registration already has a student link, but that student could not be loaded. Please investigate before retrying.'; render(); return; }
-      row = fetched;
-      data.students.push({ id: row.id, name: row.name, archived: !!row.archived, code: row.student_code || '', parentName: row.parent_name || '', mobileNumber: row.mobile_number || '', email: row.email || '', address: row.address || '', photo: row.photo_url || '', gradeId: row.grade_id || '', boardId: row.board_id || '', academicYear: row.academic_year || '', modePreference: row.mode_preference || '', classTypePreference: row.class_type_preference || '', billSeparately: !!row.bill_separately });
-    }
-  } else if (selectedExisting) {
-    row = selectedExisting;
-  } else {
+  {
     const payload = { name, archived: false, onboarding_source: 'registration_accept', parent_name: r.parent_name || null, mobile_number: r.parent_mobile || null, email: r.email || null, address: r.address || null,
       grade_id: d.gradeId || null, board_id: d.boardId || null, academic_year: (d.academicYear || '').trim() || null,
       mode_preference: d.mode || null, class_type_preference: d.ctype || null };
@@ -32365,11 +32535,11 @@ async function regAccept(id, conversionMode = 'without') {
   // Persist the registration-to-student link before creating logins or phone links. If a later step fails,
   // a retry resumes with this same student instead of inserting a duplicate.
   if (r.student_id !== studentId) {
-    const { data: savedLink, error: linkErr } = await sb.from('registrations').update({ student_id: studentId }).eq('id', id).is('student_id', null).select('student_id').maybeSingle();
+    const { data: savedLink, error: linkErr } = await sb.from('registrations').update({ student_id: studentId }).eq('id', id).eq('status','New').eq('archived',false).is('student_id', null).select('student_id').maybeSingle();
     if (linkErr) { regBusy = false; regMsg = `Student ${row.name} exists, but its registration link could not be saved: ${linkErr.message}. Do not create another student; refresh and investigate before retrying.`; render(); return; }
     if (!savedLink) {
       const { data: currentReg, error: readErr } = await sb.from('registrations').select('student_id').eq('id', id).maybeSingle();
-      if (readErr || !currentReg || currentReg.student_id !== studentId) { regBusy = false; regMsg = 'This registration was linked to a different student while you were working. No further changes were made; refresh and review it.'; render(); return; }
+      if (readErr || !currentReg || currentReg.student_id !== studentId) { regBusy = false; regMsg = 'This registration changed while you were working. A new student may have been created but no accounts were provisioned. Refresh and investigate before retrying.'; render(); return; }
     }
     r.student_id = studentId;
   }
@@ -32424,12 +32594,13 @@ async function regAccept(id, conversionMode = 'without') {
       else { data.users.push({ id: res.userId, username: code, role: 'Student', linkedId: studentId }); studentLine = code; }
     }
   }
-  const { error: ue } = await sb.from('registrations').update({ status: 'Accepted', decided_at: new Date().toISOString(), decided_by: currentUserId }).eq('id', id);
-  if (ue) {
-    regBusy = false; regMsg = `Student ${row.name} is available${isNewStudent ? ' (newly created)' : ' (existing record reused)'}, but the registration could not be marked Accepted: ${ue.message}. Do not create another student; refresh and retry after checking the registration.`; render(); return;
+  const { data: accepted, error: ue } = await sb.from('registrations').update({ status: 'Accepted', decided_at: new Date().toISOString(), decided_by: currentUserId }).eq('id', id).eq('status','New').eq('student_id',studentId).eq('archived',false).select('id').maybeSingle();
+  if (ue || !accepted) {
+    regBusy = false; regMsg = `Student ${row.name} is available${isNewStudent ? ' (newly created)' : ' (existing record reused)'}, but the registration could not be marked Accepted: ${ue ? ue.message : 'the registration changed elsewhere'}. Do not create another student; refresh and retry after checking the registration.`; render(); return;
   }
   let conversionResult = null;
   if (conversionMode === 'convert' && selectedDemo) {
+    await loadDemoLogs();
     conversionResult = await convertDemoForStudent(selectedDemo.id, studentId, { navigate: false });
     if (!conversionResult.ok) notes.push('Registration accepted and student linked, but demo conversion needs attention: ' + conversionResult.message);
   }
@@ -32450,12 +32621,14 @@ async function regRefreshStudentCache(studentId) {
   if (error || !fresh) return { ok: false, error: error ? error.message : 'Student record was not returned.' };
   const existing = data.students.find(s => s.id === fresh.id);
   const cached = {
+    ...(existing || {}),
     id: fresh.id, name: fresh.name, archived: !!fresh.archived, code: fresh.student_code || '',
     parentName: fresh.parent_name || '', mobileNumber: fresh.mobile_number || '',
     email: fresh.email || '', address: fresh.address || '', photo: existing ? existing.photo : '',
     gradeId: fresh.grade_id || '', boardId: fresh.board_id || '', academicYear: fresh.academic_year || '',
     modePreference: fresh.mode_preference || '', classTypePreference: fresh.class_type_preference || '',
-    billSeparately: !!fresh.bill_separately, noBulkDiscount: !!fresh.no_bulk_discount
+    billSeparately: !!fresh.bill_separately, noBulkDiscount: !!fresh.no_bulk_discount,
+    createdAt: fresh.created_at || '', onboardingSource: fresh.onboarding_source || '', leadSource: fresh.lead_source || '', leadSourceNote: fresh.lead_source_note || '', leftOn: fresh.left_on || '', leftReason: fresh.left_reason || '', leftNote: fresh.left_note || ''
   };
   const index = data.students.findIndex(s => s.id === fresh.id);
   if (index >= 0) data.students[index] = cached;
@@ -32487,41 +32660,66 @@ function regCardHtml(r) {
   const originalOpen = regProspectOriginalOpenFor === r.id;
   const line = (label, v) => v ? `<div><span class="hint">${label}:</span> ${v}</div>` : '';
   let action = '';
-  if (r.status === 'New' && regAcceptId === r.id) {
-    const d = regAcceptDraft;
-    const demoStudentId = r.student_id || d.existingStudentId || 'new-registration-student';
-    const demoCandidates = regDemoCandidates(r, demoStudentId);
+  if (!r.archived && r.status === 'New' && regAcceptId === r.id) {
+    const d = regAcceptDraft, ctx = d.reviewContext || data, review = regDraftReview(r);
+    const demoStudentId = 'new-registration-student';
+    const demoCandidates = regEligibleConversionDemos(r, demoStudentId, ctx).filter(dl => !dl.linkedStudentId);
     const selectedDemo = demoCandidates.find(dl => dl.id === d.demoId);
+    const existing = ctx.students.find(s=>s.id === d.existingStudentId && !s.archived);
+    const blocked = regBusy || (review.hasWarning && !d.distinctConfirmed);
+    const existingDemos = existing ? regEligibleConversionDemos(r,existing.id,ctx) : [];
+    const existingDemoSelected = existingDemos.some(dl=>dl.id===d.demoId);
     const opt = (list, val) => list.filter(x => !x.archived || String(x.id) === String(val)).map(x => `<option value="${escAttr(x.id)}" ${String(x.id) === String(val) ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
     const sel = (key, vals, val) => `<select onchange="regDraftSet('${key}',this.value)"><option value="">—</option>${vals.map(([v, t]) => `<option value="${v}" ${v === val ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
-    const login = kids.length ? regFamilyLogin(kids) : null;
+    const login = review.family.length ? regFamilyLogin(review.family) : null;
     action = `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)">
+      <div class="row-form"><b>Accept registration</b>
+        <button class="btn-small ${d.acceptanceMode==='link'?'btn-primary':''}" ${regBusy?'disabled':''} onclick="regChooseMode('link')">Link existing student</button>
+        ${r.student_id?'':`<button class="btn-small ${d.acceptanceMode==='create'?'btn-primary':''}" ${regBusy?'disabled':''} onclick="regChooseMode('create')">Create new student</button>`}
+        <button class="btn-small" ${regBusy?'disabled':''} onclick="regAcceptId='';render()">Cancel</button></div>
+      ${review.hasWarning ? `<div style="margin:8px 0;padding:10px;background:#fff8e6;border:1px solid var(--line);border-radius:6px">
+        <b>Possible existing student — review before creating</b>
+        ${review.students.map(m=>`<div class="row-form" style="margin-top:5px"><span><b>${esc(regReviewRowLabel(m.student))}</b> · ${esc(m.reasons.join(' · '))}</span>${!m.student.archived && (!r.student_id || r.student_id===m.student.id)?`<button class="btn-small" ${regBusy?'disabled':''} onclick="regChooseMode('link');regChooseExisting('${r.id}','${escAttr(m.student.id)}')">Select</button>`:''}</div>`).join('')}
+        ${review.missing.map(m=>`<div class="hint" style="color:var(--brick)">${esc(m)}</div>`).join('')}
+        <div class="hint">A matching name or phone is only a suggestion. Confirm the child’s identity.</div>
+      </div>`:''}
+      ${d.acceptanceMode==='link' ? `<div style="margin-top:8px;padding:10px;background:var(--soft);border:1px solid var(--line);border-radius:7px">
+        ${r.student_id?`<div class="hint">This form is already linked to a student. Only that link can be accepted. If a prior onboarding was incomplete, review the student's login and contact details in Student Maintenance afterwards.</div>`:`<label>Find existing student <input type="search" value="${escAttr(d.studentSearch)}" placeholder="Name, student code, parent name or mobile" style="min-width:220px;max-width:100%" ${regBusy?'disabled':''} oninput="regStudentSearchInput('${r.id}',this.value)"></label>
+        <select id="regExistingStudentSelect" ${regBusy?'disabled':''} onchange="regChooseExisting('${r.id}',this.value)" style="max-width:100%">${regStudentSearchOptions(r)}</select>`}
+        <div id="regExistingStudentPreview" style="margin:8px 0">${existing?`<b>${esc(regReviewRowLabel(existing))}</b><div class="hint">Current profile: ${esc(regGradeName(existing.gradeId)||'Grade not set')} · ${esc(regBoardName(existing.boardId)||'Board not set')} · Parent: ${esc(existing.parentName||'—')} · Mobile: ${esc(existing.mobileNumber||'—')}</div>`:'Select the correct existing student to continue.'}</div>
+        <div class="hint">Existing student details, logins, fees, class balances and schedules remain unchanged. Demo conversion is optional, never automatic.</div>
+        ${existingDemos.length?`<div style="margin:8px 0"><label>Optional: select an unconverted demo <select ${regBusy?'disabled':''} onchange="regDraftSet('demoId',this.value);render()" style="max-width:100%"><option value="">Leave demo unchanged</option>${existingDemos.map(dl=>`<option value="${escAttr(dl.id)}" ${d.demoId===dl.id?'selected':''}>${esc(dayDate(dl.date))} · ${esc(dl.studentName)} · ${esc(dl.status)}</option>`).join('')}</select></label><div class="hint">Convert only if this demo belongs to the selected student and conversion is confirmed.</div></div>`:''}
+        <div class="row-form"><button id="regLinkExistingSubmit" class="btn-primary" ${!existing||regBusy?'disabled':''} onclick="regAccept('${r.id}','link')">${regBusy?'Checking…':'Link existing student &amp; accept'}</button>
+        ${existingDemos.length?`<button id="regLinkExistingConvert" class="btn-small" ${!existingDemoSelected||regBusy?'disabled':''} onclick="regAccept('${r.id}','link-convert')">Link existing student, accept &amp; convert demo</button>`:''}</div>
+      </div>` : d.acceptanceMode==='create' ? `
       <div class="row-form"><input type="text" value="${escAttr(d.name)}" oninput="regDraftSet('name',this.value)" placeholder="Student name" style="min-width:180px">
         <select onchange="regDraftSet('gradeId',this.value)"><option value="">Grade</option>${opt(grades, d.gradeId)}</select>
         <select onchange="regDraftSet('boardId',this.value)"><option value="">Board</option>${opt(boards, d.boardId)}</select>
         ${sel('mode', [['Online', 'Online'], ['Offline', 'Offline'], ['Both', 'Both']], d.mode)}
         ${sel('ctype', [['Group', 'Group'], ['Individual', 'Individual'], ['Both', 'Both']], d.ctype)}
         <input type="text" value="${escAttr(d.academicYear || '')}" oninput="regDraftSet('academicYear',this.value)" placeholder="Academic year e.g. 2026-27" title="Academic year" style="width:150px"></div>
-      ${regExistingStudentCandidates(r).length ? `<div style="margin:8px 0;padding:8px;background:#fff8e6;border:1px solid var(--line);border-radius:6px">
-        <b style="font-size:12px">Possible existing student match</b><div class="hint" style="font-size:11px">Confirm the identity before reusing a record. Parent mobile alone is not treated as a child match.</div>
-        <select onchange="regDraftSet('existingStudentId',this.value);regDraftSet('demoId','');render()" style="margin-top:5px;max-width:100%"><option value="">Create a new student record</option>${regExistingStudentCandidates(r).map(s=>`<option value="${escAttr(s.id)}" ${d.existingStudentId===s.id?'selected':''}>Reuse ${esc(s.name)}${s.code?' ('+esc(s.code)+')':''}</option>`).join('')}</select>
-      </div>` : ''}
-      ${kids.length ? `<div class="row-form" style="flex-direction:column;align-items:flex-start;gap:2px">
-        <label><input type="radio" name="regFam" ${d.family === 'existing' ? 'checked' : ''} onchange="regDraftSet('family','existing')"> Link to existing family: ${esc(kids.map(s => s.name).join(', '))}${login ? ` (uses parent login ${esc(login.username)})` : ''}</label>
+
+      ${review.family.length ? `<div class="row-form" style="flex-direction:column;align-items:flex-start;gap:2px">
+        <label><input type="radio" name="regFam" ${d.family === 'existing' ? 'checked' : ''} onchange="regDraftSet('family','existing')"> Link to existing family: ${esc(review.family.map(s => s.name).join(', '))}${login ? ` (uses parent login ${esc(login.username)})` : ''}</label>
         <label><input type="radio" name="regFam" ${d.family === 'new' ? 'checked' : ''} onchange="regDraftSet('family','new')"> A new family</label></div>` : ''}
-      <div class="row-form"><label><input type="checkbox" ${d.parentLogin ? 'checked' : ''} onchange="regDraftSet('parentLogin',this.checked)"> Parent login (ID and password = parent mobile${kids.length ? ', or the family\'s login' : ''})</label>
+      <div class="row-form"><label><input type="checkbox" ${d.parentLogin ? 'checked' : ''} onchange="regDraftSet('parentLogin',this.checked)"> Parent login (ID and password = parent mobile${review.family.length ? ', or the family\'s login' : ''})</label>
         <label><input type="checkbox" ${d.studentLogin ? 'checked' : ''} onchange="regDraftSet('studentLogin',this.checked)"> Student login (ID and password = student code)</label></div>
+
+      ${review.hasWarning?`<label style="display:block;margin:8px 0"><input type="checkbox" ${d.distinctConfirmed?'checked':''} ${regBusy?'disabled':''} onchange="regDraftSet('distinctConfirmed',this.checked);render()"> I reviewed the possible matches and confirm this is a different child; create a new student record.</label>`:''}
       ${demoCandidates.length ? `<div style="margin:8px 0;padding:9px;background:#fff8e6;border:1px solid var(--line);border-radius:7px"><b style="font-size:12px">Matching demo records</b><div class="hint" style="font-size:11px">Choose one exact demo to convert with this acceptance, or accept without conversion. Only one demo can be converted here.</div>
         <select onchange="regDraftSet('demoId',this.value);render()" style="max-width:100%;margin:6px 0"><option value="">Select a demo…</option>${demoCandidates.map(dl=>`<option value="${escAttr(dl.id)}" ${d.demoId===dl.id?'selected':''}>${esc(dayDate(dl.date))} · ${esc(dl.studentName)} · ${esc(dl.status)}</option>`).join('')}</select>
-        ${!selectedDemo ? `<div class="hint" role="status" style="font-size:11px">${d.demoId ? 'The selected demo is no longer eligible. Choose another matching demo.' : 'Select a matching demo to enable Accept &amp; Link &amp; Convert.'}</div>` : ''}</div>` : `<div class="hint" style="margin:8px 0">${esc(regDemoMatchHint(r, demoStudentId))}</div>`}
-      <div class="row-form"><button class="btn-primary" ${regBusy || !selectedDemo ? 'disabled' : ''} onclick="regAccept('${r.id}','convert')">${regBusy ? 'Adding…' : 'Accept &amp; Link &amp; Convert'}</button><button class="btn-small" ${regBusy ? 'disabled' : ''} onclick="regAccept('${r.id}','without')">${regBusy ? 'Adding…' : 'Accept Without Conversion'}</button><button class="btn-small" onclick="regAcceptId='';render()">Cancel</button></div>
-      <div class="hint">Subjects are not added here: enrol the student with a teacher on their page afterwards.</div></div>`;
-  } else if (r.status === 'New' && regRejectId === r.id) {
+        ${!selectedDemo ? `<div class="hint" role="status" style="font-size:11px">${d.demoId ? 'The selected demo is no longer eligible. Choose another matching demo.' : 'Select a matching demo to enable creating and converting.'}</div>` : ''}</div>` : `<div class="hint" style="margin:8px 0">${esc(regDemoMatchHint(r, demoStudentId, ctx))}</div>`}
+
+      <div class="row-form"><button class="btn-primary" ${blocked || !selectedDemo ? 'disabled' : ''} onclick="regAccept('${r.id}','convert')">${regBusy?'Checking…':'Create student, accept &amp; convert demo'}</button><button class="btn-small" ${blocked?'disabled':''} onclick="regAccept('${r.id}','without')">${regBusy?'Checking…':'Create student &amp; accept'}</button></div>
+      <div class="hint">Subjects are not added here: enrol the student with a teacher on their page afterwards.</div>
+      ` : '<div class="hint">Choose whether this registration is for an existing student or a new child.</div>'}
+    </div>`;
+  } else if (!r.archived && r.status === 'New' && regRejectId === r.id) {
     action = `<div class="row-form" style="margin-top:10px"><input type="text" id="regRejectReason" placeholder="Reason (optional), e.g. Junk, Not reachable" style="min-width:220px"><button class="btn-small btn-primary" onclick="regRejectOne('${r.id}')">Reject</button><button class="btn-small" onclick="regRejectId='';render()">Cancel</button></div>`;
-  } else if (r.status === 'New') {
+  } else if (!r.archived && r.status === 'New') {
     const fd = regFeeDraft(r), fee = regFeeAmount(fd);
     const rateExists = fd.categoryId && fd.type && fd.mode && Number(feeRates[rateKey(fd.categoryId, fd.type, fd.mode)]) > 0;
-    action = `<div class="row-form" style="margin-top:8px"><button class="btn-small btn-primary" onclick="regOpenAccept('${r.id}')">✓ Accept</button><button class="btn-small" onclick="regRejectId='${r.id}';render()">✗ Reject</button>
+    action = `<div class="row-form" style="margin-top:8px"><button class="btn-small btn-primary" ${regBusy?'disabled':''} onclick="regOpenAccept('${r.id}')">✓ Review &amp; accept</button><button class="btn-small" ${regBusy?'disabled':''} onclick="regOpenAccept('${r.id}','link')">Link existing student</button><button class="btn-small" ${regBusy?'disabled':''} onclick="regRejectId='${r.id}';render()">✗ Reject</button>
       <a class="btn-small" href="tel:+91${escAttr(phoneKey(r.parent_mobile))}" style="text-decoration:none">📞 Call</a>
       <button class="btn-small" onclick="const d=regFeeDraft(data.registrations.find(x=>x.id==='${r.id}'));d.open=!d.open;render()">${fd.open ? 'Hide fee request' : 'Prepare fee request'}</button></div>
       ${fd.open ? `<div style="margin-top:10px;padding:10px;background:var(--soft);border:1px solid var(--line);border-radius:8px">
@@ -32538,13 +32736,15 @@ function regCardHtml(r) {
       </div>` : ''}`;
   } else if (r.status === 'Accepted') {
     const demos = st ? regDemoCandidates(r, st.id) : [];
-    const demoBlock = demos.length ? `<div style="margin-top:8px;padding:8px;background:#f6f3ea;border:1px solid var(--line);border-radius:6px"><b style="font-size:12px">Possible demo records (${demos.length})</b><div class="hint" style="font-size:11px">Name and contact details suggest a match. Confirm each link individually. Linking does not convert the demo or trigger a bonus.</div>${demos.map(dl=>`<div class="row-form" style="margin-top:5px"><span style="font-size:12px">${esc(dayDate(dl.date))} · ${esc(dl.studentName)} · ${esc(dl.status)}${dl.linkedStudentId===st.id?' · Already linked': ''}</span>${dl.linkedStudentId===st.id?'<span class="hint">Linked</span>':`<button class="btn-small" onclick="regLinkDemo('${r.id}','${dl.id}')">Link this demo</button>`}</div>`).join('')}</div>` : (st ? '<div class="hint" style="margin-top:6px">No matching demo record found. This registration can proceed as a direct admission.</div>' : '');
+    const demoBlock = demos.length ? `<div style="margin-top:8px;padding:8px;background:#f6f3ea;border:1px solid var(--line);border-radius:6px"><b style="font-size:12px">Possible demo records (${demos.length})</b><div class="hint" style="font-size:11px">Name and contact details suggest a match. Confirm each link individually. Linking does not convert the demo or trigger a bonus.</div>${demos.map(dl=>`<div class="row-form" style="margin-top:5px"><span style="font-size:12px">${esc(dayDate(dl.date))} · ${esc(dl.studentName)} · ${esc(dl.status)}${dl.linkedStudentId===st.id?' · Already linked': ''}</span>${dl.linkedStudentId===st.id?'<span class="hint">Linked</span>':r.archived?'':`<button class="btn-small" onclick="regLinkDemo('${r.id}','${dl.id}')">Link this demo</button>`}</div>`).join('')}</div>` : (st ? '<div class="hint" style="margin-top:6px">No matching demo record found. This registration can proceed as a direct admission.</div>' : '');
     action = `<div class="row-form" style="margin-top:8px">${st ? `<button class="btn-small btn-primary" onclick="regOpenStudent('${st.id}','subjects')" title="Opens the student's Subjects &amp; Classes tab">Open ${esc(st.name)}${st.code ? ' (' + esc(st.code) + ')' : ''}</button>` : '<span class="hint">Student no longer found.</span>'}
       ${done ? done.phones.map(n => waButtonHtml(n, '📤 ' + esc(n), done.message)).join(' ') : ''}</div>
       ${demoBlock}
       ${done && done.notes.length ? `<div class="hint" style="color:var(--brick)">${done.notes.map(esc).join('<br>')}</div>` : ''}
       ${st && !st.archived && !subjectsForStudent(st.id).length ? '<div class="hint">Next, to schedule classes: open the student, add the subject with its teacher, record the payment, then press <b>Set up weekly schedule</b> on the subject line.</div>' : ''}
-      ${!done && st ? '<div class="hint">To send the logins again, open the student (Login section) or the parent on the Parents page.</div>' : ''}`;
+      ${(!done || done.linkedOnly) && st ? '<div class="hint">To send the logins again, open the student (Login section) or the parent on the Parents page.</div>' : ''}`;
+  } else if (r.archived) {
+    action = `<div class="hint">Status: ${esc(r.status)} · Unarchive the form to take action.</div>`;
   } else {
     action = `<div class="row-form" style="margin-top:8px"><span class="hint">Rejected${r.reject_reason ? ': ' + esc(r.reject_reason) : ''}${r.decided_at ? ' · ' + esc(dayDate(r.decided_at.slice(0, 10))) : ''}</span><button class="btn-small" onclick="regReopen('${r.id}')">Reopen</button></div>`;
   }
@@ -32554,7 +32754,7 @@ function regCardHtml(r) {
       <div style="flex:1;min-width:0">
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:baseline"><b style="font-size:16px">${esc(r.student_name)}</b>
           <span class="tag">${esc(regGradeName(r.grade_id) || 'Grade ?')}</span>${r.board_id ? `<span class="tag">${esc(regBoardName(r.board_id))}</span>` : ''}
-          <span class="hint">${esc(when)}</span>${r.archived ? `<span class="tag cat">Archived</span><button class="btn-small" onclick="regArchive(['${r.id}'],false)">Unarchive</button>` : ''}</div>
+          <span class="hint">${esc(when)}</span>${r.archived ? `<span class="tag cat">Archived · ${esc(r.status)}</span><button class="btn-small" ${regBusy?'disabled':''} onclick="regArchive(['${r.id}'],false)">Unarchive</button>` : ''}</div>
         ${line('Parent', `${esc(r.parent_name)} · ${esc(r.parent_mobile)}${copyBtnHtml(r.parent_mobile)}${r.second_mobile ? ' · ' + esc(r.second_mobile) + copyBtnHtml(r.second_mobile) : ''}`)}
         ${line('Student mobile', r.student_mobile ? esc(r.student_mobile) + copyBtnHtml(r.student_mobile) : '')}
         ${line('Subjects', esc((r.subjects || []).join(', ')))}
@@ -32572,13 +32772,35 @@ function regCardHtml(r) {
     </div>
   </div>`;
 }
+function regListMatches(r) {
+  const q = regNameKey(regSearch), numbers = q.replace(/\D/g,'');
+  const st = r.student_id ? data.students.find(s=>s.id===r.student_id) : null;
+  if (q && ![r.student_name,r.parent_name,r.parent_mobile,r.second_mobile,r.student_mobile,r.email,st&&st.name,st&&st.code].some(v=>regNameKey(v).includes(q)) &&
+      !(numbers.length>=3 && [r.parent_mobile,r.second_mobile,r.student_mobile].some(v=>phoneKey(v).includes(numbers)))) return false;
+  const day = r.created_at ? new Date(new Date(r.created_at).getTime()+19800000).toISOString().slice(0,10) : '';
+  if ((regDateFrom && day < regDateFrom) || (regDateTo && day > regDateTo)) return false;
+  if (regFilter === 'New' && regDuplicatesOnly && !regIdentityReview(r).hasWarning) return false;
+  return true;
+}
 function renderRegistrations() {
-  const linkCard = `<div class="card">
-      <h2>New registrations ${helpBtn('registrations')}</h2>
-      <div class="hint">Families fill in the form without logging in. Nothing becomes a student until you press Accept.</div>
+  const all = data.registrations || [];
+  const counts = {New:0,Accepted:0,Rejected:0,Archived:0};
+  all.forEach(r=>{ if (r.archived) counts.Archived++; else if (r.status in counts) counts[r.status]++; });
+  const tabs = [['New','New Registrations'],['Accepted','Accepted'],['Rejected','Rejected'],['Archived','Archived'],['Send','Send Registration Form'],['Calculator','Prospect Fee Calculator'],['Quotes','Saved Fee Quotes']];
+  const header = `<div class="card">
+    <h2>Registrations ${helpBtn('registrations')}</h2>
+    <div class="row-form" aria-label="Registration sections">${tabs.map(([key,label])=>`<button class="btn-small ${regFilter===key?'btn-primary':''}" ${regBusy?'disabled':''} aria-pressed="${regFilter===key}" onclick="regSetFilter('${key}')">${label}${key in counts?' ('+counts[key]+')':key==='Quotes'?' ('+prospectQuotes.length+')':''}</button>`).join('')}
+      <button class="btn-small" style="margin-left:auto" ${regBusy?'disabled':''} onclick="loadRegistrations().then(()=>{regMsg='';render()})">↻ Refresh</button>
+    </div>
+    ${regMsg?`<div class="hint" role="status" style="color:${/Registration accepted\.|^Checking|^\d+ form/.test(regMsg)?'var(--forest)':'var(--brick)'}">${esc(regMsg)}${regLastAcceptedId && /Registration accepted\./.test(regMsg) && data.students.some(x=>x.id===regLastAcceptedId)?` <button class="btn-small btn-primary" onclick="regOpenStudent('${regLastAcceptedId}','subjects')">Open student</button>`:''}</div>`:''}
+  </div>`;
+  if (regFilter === 'Send') return header + `<div class="card">
+      <h3>Send registration form</h3>
+      <div class="hint">Families fill in the form without logging in. Review the form and link or create a student from New Registrations.</div>
       <div class="row-form"><input type="text" readonly value="${REGISTER_URL}" style="min-width:260px;flex:1" onclick="this.select()"><button class="btn-small" onclick="copyText('${REGISTER_URL}', this)">📋 Copy link</button><a class="btn-small" href="register.html" target="_blank" style="text-decoration:none">Open form</a></div>
       <div class="row-form"><input type="tel" placeholder="Parent's mobile" value="${escAttr(regSendTo)}" oninput="regSendTo=this.value" style="width:160px"><button class="btn-small btn-primary" onclick="regSendLink()">📤 Send link on WhatsApp</button></div>
-      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)"><h3 style="margin:0 0 8px">Prospect fee calculator</h3>
+    </div>`;
+  if (regFilter === 'Calculator') return header + `      <div class="card"><h3 style="margin:0 0 8px">Prospect fee calculator</h3>
         <div class="hint">Calculate a fee request for a new student, using the same fee rates and bulk discounts.</div>
         <div class="row-form"><input type="text" value="${esc(prospectName)}" placeholder="Student name" onchange="prospectName=this.value;render()"><input type="tel" value="${esc(prospectMobile)}" placeholder="Parent mobile" onchange="prospectMobile=this.value;render()">
           <select onchange="prospectCatId=this.value;render()"><option value="">Fee category…</option>${activeCategories().map(c=>`<option value="${escAttr(c.id)}" ${String(prospectCatId)===String(c.id)?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
@@ -32588,27 +32810,26 @@ function renderRegistrations() {
         ${prospectCatId && Number(prospectClasses)>0 ? `<div class="hint">Before discount: <b>₹${prospectBaseAmount().toFixed(2)}</b> · ${prospectAppliedTier()?`Discount: <b>${prospectAppliedTier().percent}%</b>`:'No bulk discount'} · Total: <b style="color:var(--forest)">₹${prospectFinalAmount().toFixed(2)}</b></div>` : '<div class="hint">Choose a category and enter the number of classes to calculate the fee.</div>'}
         <div class="row-form"><button class="btn-small btn-primary" ${prospectCatId&&Number(prospectClasses)>0?'':'disabled'} onclick="shareProspectQuote()">📤 Share quote</button>${!isMobileDevice()?`<button class="btn-small" ${prospectCatId&&Number(prospectClasses)>0?'':'disabled'} onclick="shareProspectQuote('web')">Web</button>`:''}<button class="btn-small" ${prospectCatId&&Number(prospectClasses)>0?'':'disabled'} onclick="copyProspectQuote()">Copy</button></div>
       </div>
-      ${prospectQuoteLogHtml()}
-    </div>`;
-  if (!regReady) return linkCard + `<div class="card"><div class="hint" style="color:var(--brick)">The registrations table is not set up yet. Run SQL 67 (67-student-registrations.sql) in Supabase → SQL Editor, then press ↻ Refresh.</div></div>`;
-  const all = data.registrations || [];
-  const counts = { New: 0, Accepted: 0, Rejected: 0 };
-  all.filter(r => regShowArchived || !r.archived).forEach(r => { counts[r.status] = (counts[r.status] || 0) + 1; });
-  const nArchived = all.filter(r => r.archived).length;
-  const list = all.filter(r => r.status === regFilter && (regShowArchived || !r.archived));
-  const tickable = list.filter(r => !r.archived).map(r => r.id);
-  const ticked = tickable.filter(id => regTicked.has(id));
-  const bulk = tickable.length ? `<div class="row-form"><label><input type="checkbox" ${ticked.length && ticked.length === tickable.length ? 'checked' : ''} onchange="regToggleAll(this.checked,'${tickable.join(',')}')"> Tick all</label>
-      ${regFilter === 'New' ? `<button class="btn-small" ${ticked.length ? '' : 'disabled'} onclick="regRejectTicked()">✗ Reject ticked (${ticked.length})</button>` : ''}
-      <button class="btn-small" ${ticked.length ? '' : 'disabled'} onclick="regArchiveTicked()">🗄 Archive ticked (${ticked.length})</button></div>` : '';
-  return linkCard + `<div class="card">
-      <div class="row-form">${['New', 'Accepted', 'Rejected'].map(f => `<button class="btn-small ${regFilter === f ? 'btn-primary' : ''}" onclick="regSetFilter('${f}')">${f} (${counts[f] || 0})</button>`).join('')}
-        <label class="hint" style="margin-left:8px"><input type="checkbox" ${regShowArchived ? 'checked' : ''} onchange="regShowArchived=this.checked;regTicked=new Set();render()"> Show archived (${nArchived})</label>
-        <button class="btn-small" style="margin-left:auto" onclick="loadRegistrations().then(()=>{regMsg='';render()})">↻ Refresh</button></div>
-      ${regMsg ? `<div class="hint" style="color:${/^Could not|not made|Type/.test(regMsg) ? 'var(--brick)' : 'var(--forest)'}">${esc(regMsg)}${regLastAcceptedId && /Registration accepted\./.test(regMsg) && data.students.some(x => x.id === regLastAcceptedId) ? ` <button class="btn-small btn-primary" onclick="regOpenStudent('${regLastAcceptedId}','subjects')">Open student</button>` : ''}</div>` : ''}
-      ${bulk}
-    </div>
-    ${list.length ? list.map(regCardHtml).join('') : `<div class="card"><div class="empty">No ${regFilter.toLowerCase()} forms.</div></div>`}`;
+`;
+  if (regFilter === 'Quotes') return header + `<div class="card"><h3>Saved fee quotes</h3>${prospectQuoteLogHtml()}</div>`;
+  if (!regReady) return header + `<div class="card"><div class="hint" style="color:var(--brick)">The registrations table is not set up yet. Run SQL 67 (67-student-registrations.sql) in Supabase → SQL Editor, then press ↻ Refresh.</div></div>`;
+  const list = all.filter(r => (regFilter === 'Archived' ? r.archived : !r.archived && r.status === regFilter) && regListMatches(r));
+  const tickable = list.filter(r=>!r.archived).map(r=>r.id);
+  const ticked = tickable.filter(id=>regTicked.has(id));
+  const bulk = tickable.length ? `<div class="row-form"><label><input type="checkbox" ${ticked.length && ticked.length===tickable.length?'checked':''} ${regBusy?'disabled':''} onchange="regToggleAll(this.checked,'${tickable.join(',')}')"> Tick all</label>
+    ${regFilter==='New'?`<button class="btn-small" ${ticked.length && !regBusy?'':'disabled'} onclick="regRejectTicked()">✗ Reject ticked (${ticked.length})</button>`:''}
+    <button class="btn-small" ${ticked.length && !regBusy?'':'disabled'} onclick="regArchiveTicked()">🗄 Archive ticked (${ticked.length})</button></div>`:'';
+  return header + `<div class="card">
+    <div class="row-form">
+      <input type="search" ${regBusy?'disabled':''} value="${escAttr(regSearch)}" placeholder="Student / parent / mobile / code" oninput="regSearch=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();regSetListFilter('search',this.value)}">
+      <button class="btn-small" ${regBusy?'disabled':''} onclick="regSetListFilter('search',regSearch)">Search</button>
+      <label>From <input type="date" value="${escAttr(regDateFrom)}" ${regBusy?'disabled':''} onchange="regSetListFilter('from',this.value)"></label>
+      <label>To <input type="date" value="${escAttr(regDateTo)}" ${regBusy?'disabled':''} onchange="regSetListFilter('to',this.value)"></label>
+      ${regFilter==='New'?`<label><input type="checkbox" ${regDuplicatesOnly?'checked':''} ${regBusy?'disabled':''} onchange="regSetListFilter('duplicates',this.checked)"> Possible duplicates only</label>`:''}
+      <button class="btn-small" ${regBusy?'disabled':''} onclick="regSearch='';regDateFrom='';regDateTo='';regDuplicatesOnly=false;regSetListFilter('search','')">Clear filters</button>
+      <span class="hint">${list.length} form${list.length===1?'':'s'}</span>
+    </div>${bulk}
+  </div>${list.length?list.map(regCardHtml).join(''):`<div class="card"><div class="empty">No ${regFilter.toLowerCase()} forms match the filters.</div></div>`}`;
 }
 
 function helpPanelHtml() {
