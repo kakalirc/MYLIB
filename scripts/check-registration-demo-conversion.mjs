@@ -15,17 +15,16 @@ const cancelled = { ...doneDemo, id: 'demo-cancelled', status: 'Cancelled' };
 const secondDemo = { ...doneDemo, id: 'demo-second', date: '2026-12-17' };
 let rendered = '';
 const context = vm.createContext({
-  data: { students: [], demoLogs: [doneDemo, otherDemo, cancelled, secondDemo], wixBookings: [] },
-  regAcceptId: registration.id, regAcceptDraft: { name: registration.student_name, demoId: '', academicYear: '2026-27', parentLogin: true, studentLogin: false },
+  data: { students: [], studentPhoneNumbers: [], demoLogs: [doneDemo, otherDemo, cancelled, secondDemo], wixBookings: [] },
+  regAcceptId: registration.id, regAcceptDraft: { name: registration.student_name, demoId: '', academicYear: '2026-27', parentLogin: true, studentLogin: false, acceptanceMode: 'create', distinctConfirmed: true },
   regDone: {}, regBusy: false, regProspectOriginalOpenFor: '', regTicked: new Set(),
-  grades: [], boards: [], regFlags: () => [], regFamily: () => [], regExistingStudentCandidates: () => [],
+  grades: [], boards: [], regFlags: () => [], regFamily: () => [], byName: xs=>xs.slice().sort((a,b)=>a.name.localeCompare(b.name)),
   esc: x => String(x ?? ''), escAttr: x => String(x ?? ''), dayDate: x => x, copyBtnHtml: () => '',
   regGradeName: () => '', regBoardName: () => '', phoneKey: x => String(x ?? '').replace(/\D/g, ''),
   registration, render() { rendered = vm.runInContext('regCardHtml(registration)', context); }
 });
-vm.runInContext(cut('function regDraftSet(', 'function regExistingStudentCandidates(') +
-  cut('function regDemoCandidates(', 'async function regLinkDemo(') +
-  cut('function regCardHtml(', 'function renderRegistrations('), context);
+vm.runInContext(cut('function regDraftSet(', 'async function regLinkDemo(') +
+  cut('function regCardHtml(', 'function regListMatches('), context);
 function button(mode) {
   return rendered.match(new RegExp('<button[^>]*onclick="regAccept\\(\'reg-1\',\'' + mode + '\'\\)"[^>]*>'))?.[0];
 }
