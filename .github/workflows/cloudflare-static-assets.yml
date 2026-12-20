@@ -86,6 +86,9 @@ jobs:
       - name: Test registration demo conversion selection
         run: node scripts/check-registration-demo-conversion.mjs
 
+      - name: Test admin Class Frequency subject filtering and timing saves
+        run: node scripts/check-admin-frequency-timings.mjs
+
       - name: Validate Cloudflare static-assets configuration without deploying
         run: npx --yes wrangler@4.161.0 deploy --dry-run
 
