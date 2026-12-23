@@ -1073,7 +1073,7 @@ const APP_VERSION = '2026.11.1';
 const APP_LINK_LINES = ['Stable Release: https://app.libeducation.com', 'Latest Release: https://app.kakali.workers.dev/', 'LIB Education Website: https://www.libeducation.com/'];
 // Demo messages go to families who have no app login yet, so they carry only the website link.
 const WEBSITE_LINK_LINE = APP_LINK_LINES.find(l => /Website/.test(l)) || 'LIB Education Website: https://www.libeducation.com/';
-const BUILD_TIMESTAMP = '2026-12-23 21:20 IST'; // Version + build date in app footer and login footer
+const BUILD_TIMESTAMP = '2026-12-23 21:25 IST'; // Version + build date in app footer and login footer
 const SUPABASE_URL = window.LIB_SUPABASE_CONFIG.url;
 const SUPABASE_ANON_KEY = window.LIB_SUPABASE_CONFIG.publishableKey;
 const EMAIL_DOMAIN = 'lib-education.local';
@@ -16569,7 +16569,7 @@ function exportZeroBalance() {
   const rows = renewalRows().map(r => ({
     Student: r.studentName, Subject: r.subjectName, Type: r.neverSubscribed ? '—' : r.type,
     Subscribed: r.subscribed, Used: r.used, Remaining: r.remaining,
-    Status: r.neverSubscribed ? 'Never subscribed' : 'Zero or negative balance'
+    Status: r.typeMismatch || (r.neverSubscribed ? 'Never subscribed' : 'Zero or negative balance')
   }));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length?rows:[{Student:'None'}]), 'Needing Renewal');
   XLSX.writeFile(wb, 'students-needing-renewal.xlsx');
@@ -18249,11 +18249,28 @@ function renewalRows(teacherId) {
         if (sub - used <= 0) rows.push({ studentId: st.id, studentName: studentNameWithCode(st.id), subjectId: subj.id, subjectName: subj.name, type: ty, subscribed: sub, used, remaining: sub - used, neverSubscribed: false });
       });
       if (!hadActivity) {
-        currentTypes.forEach(ty => rows.push({ studentId: st.id, studentName: studentNameWithCode(st.id), subjectId: subj.id, subjectName: subj.name, type: ty, subscribed: 0, used: 0, remaining: 0, neverSubscribed: true }));
+        // Nothing under the student's Class Type. If there are payments or classes under the OTHER type,
+        // say so ("Paid as Group, set as Individual") instead of "Never subscribed": the Class Type is wrong.
+        const mismatch = renewalTypeMismatch(st.id, subj.id, currentTypes);
+        currentTypes.forEach(ty => rows.push({ studentId: st.id, studentName: studentNameWithCode(st.id), subjectId: subj.id, subjectName: subj.name, type: ty, subscribed: 0, used: 0, remaining: 0, neverSubscribed: true, typeMismatch: mismatch ? mismatch.replace('{set}', ty) : '' }));
       }
     });
   });
   return rows.sort((a,b) => a.studentName.localeCompare(b.studentName) || a.subjectName.localeCompare(b.subjectName) || a.type.localeCompare(b.type));
+}
+function renewalTypeMismatch(studentId, subjectId, currentTypes) {
+  const other = TYPES.filter(t => !currentTypes.includes(t));
+  for (const ty of other) {
+    const sub = studentSubscribed(studentId, subjectId, ty), used = studentUsed(studentId, subjectId, ty);
+    if (sub > 0) return 'Paid as ' + ty + ' (' + sub + ' classes), set as {set}';
+    if (used > 0) return 'Classes taken as ' + ty + ' (' + used + '), set as {set}';
+  }
+  return '';
+}
+// Type cell text for the renewal lists: class type, a class-type mismatch warning, or "Never subscribed".
+function renewalTypeCellHtml(r) {
+  if (r.typeMismatch) return '<span class="low" title="Change Class Type on the student page, or correct the payment">' + esc(r.typeMismatch) + '</span>';
+  return r.neverSubscribed ? '<span class="hint">Never subscribed</span>' : esc(r.type);
 }
 function countStudentsNeedingRenewal(teacherId) {
   return new Set(renewalRows(teacherId).map(r => r.studentId)).size;
@@ -19035,7 +19052,7 @@ function renderFees() {
   const zeroBalanceHtml = zeroBalanceRows.length ? `
     <div class="table-scroll"><table>
       <tr><th>Student</th><th>Subject</th><th>Type</th><th>Subscribed</th><th>Used</th><th>Remaining</th><th></th></tr>
-      ${zeroBalanceRows.map(r=>`<tr><td><button type="button" class="btn-small" style="padding:0;border:0;background:none;color:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer;font:inherit" onclick="openStudentFromReport('${r.studentId}','Students Needing Renewal')" title="Open Student Maintenance for ${esc(r.studentName)}">${esc(r.studentName)}</button></td><td>${esc(r.subjectName)}</td><td>${r.neverSubscribed ? '<span class="hint">Never subscribed</span>' : r.type}</td><td>${r.subscribed}</td><td>${r.used}</td><td class="low">${r.remaining}</td><td><button class="btn-small btn-primary" onclick="goToFeeCalculator('${r.studentId}','${r.subjectId}','${r.type}')">Request Fees</button>${aiRenewalHtml(r.studentId)}  </td></tr>`).join('')}
+      ${zeroBalanceRows.map(r=>`<tr><td><button type="button" class="btn-small" style="padding:0;border:0;background:none;color:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer;font:inherit" onclick="openStudentFromReport('${r.studentId}','Students Needing Renewal')" title="Open Student Maintenance for ${esc(r.studentName)}">${esc(r.studentName)}</button></td><td>${esc(r.subjectName)}</td><td>${renewalTypeCellHtml(r)}</td><td>${r.subscribed}</td><td>${r.used}</td><td class="low">${r.remaining}</td><td><button class="btn-small btn-primary" onclick="goToFeeCalculator('${r.studentId}','${r.subjectId}','${r.type}')">Request Fees</button>${aiRenewalHtml(r.studentId)}  </td></tr>`).join('')}
     </table></div>` : '<div class="empty">No active students currently need renewal.</div>';
   const pendingRequestRows = data.subscriptions.filter(s=>s.kind==='Request')
     .slice().sort((a,b)=>(a.date||'').localeCompare(b.date||''));
@@ -25979,7 +25996,7 @@ function renderTeacherDashboard(teacher) {
       const tRenewalRows = renewalRows(teacher.id);
       if (!tRenewalRows.length) return '';
       return '<div class="card" id="teacherRenewalSection"><h2>Students needing renewal</h2><div class="hint">Your students whose remaining classes have reached zero, or who have never subscribed to a subject you teach.</div><div class="table-scroll"><table><tr><th>Student</th><th>Subject</th><th>Type</th><th>Subscribed</th><th>Used</th><th>Remaining</th></tr>'
-         + tRenewalRows.map(r=>'<tr><td>'+studentMaintenanceLink(r.studentId, r.studentName)+'</td><td>'+esc(r.subjectName)+'</td><td>'+(r.neverSubscribed?'<span class="hint">Never subscribed</span>':r.type)+'</td><td>'+r.subscribed+'</td><td>'+r.used+'</td><td class="low">'+r.remaining+'</td></tr>').join('')
+         + tRenewalRows.map(r=>'<tr><td>'+studentMaintenanceLink(r.studentId, r.studentName)+'</td><td>'+esc(r.subjectName)+'</td><td>'+renewalTypeCellHtml(r)+'</td><td>'+r.subscribed+'</td><td>'+r.used+'</td><td class="low">'+r.remaining+'</td></tr>').join('')
         + '</table></div></div>';
     })()}
     ${(()=>{
@@ -26758,7 +26775,7 @@ const HELP = {
   'fee-setup': { t:'Fee setup', b:'<ul><li>Per-class rates for each teacher, category, class type and mode.</li><li>Used to calculate teacher payroll in Reports.</li><li>A missing rate means those classes show as Rs 0 in payroll.</li></ul>' },
   'discount': { t:'Discount structure', b:'<ul><li>Bulk-class tiers, e.g. 30+ classes 6%, 50+ 10%. Tiers never add up: the single best one applies.</li><li>Fee requests count classes three ways: the one request, all of that child\'s pending requests (every subject), and the whole family\'s pending requests. The highest tier any of them reaches is given to every request in the family.</li><li>A <b>Bill separately</b> student gets only the discount each of their own requests reaches. <b>No bulk discount</b> on a student\'s page switches it off for the whole family.</li><li>Paying everything together keeps the discount. A part payment is worked out again on the classes paid for: the money buys as many whole classes as it can at the slab they reach, the rest becomes a new pending request, and any leftover money goes in Remarks.</li><li>Record payment and the Fee calculator below work per payment.</li><li>Requests raised before SQL 76 keep the amount they were raised with.</li></ul>' },
   'fee-calc': { t:'Fee calculator', b:"<ul><li>If the student has an agreed special rate (Student page → Special fee rates), that rate is used instead of Fee setup. Discount tiers still apply.</li><li>Calculates the expected fee based on a student's enrolled subjects and class type.</li><li>Click Push fee request to send the amount straight to the student's fee requests.</li></ul>" },
-  'renewal': { t:'Students needing renewal', b:'<ul><li>Active students with 0 or fewer classes remaining in any subject.</li><li>Also shows students enrolled in a subject who have never bought classes (Never subscribed).</li><li>Click Request Fees to jump to the Fee Calculator for that student.</li></ul>' },
+  'renewal': { t:'Students needing renewal', b:'<ul><li>Active students with 0 or fewer classes remaining in any subject.</li><li>Also shows students enrolled in a subject who have never bought classes (Never subscribed).</li><li>If they paid or took classes under the other class type, it says so instead (e.g. Paid as Group, set as Individual): fix the Class Type on the student page, or correct the payment.</li><li>Click Request Fees to jump to the Fee Calculator for that student.</li></ul>' },
   'bulk-parents': { t:'Create all parent logins', b:"<ul><li>Preview lists every active student's family that needs a parent login. Nothing is saved until you press Create.</li><li>Brothers and sisters with the same parent mobile or main mobile share one login with all of them linked.</li><li>Login ID and password are the parent's 10-digit mobile. When the parent logs in with it, the app asks them to change the password.</li><li>A family that already has a parent login is not given a second one; only children missing from it are linked.</li><li>Skipped: students with no phone number, or a number saved on more than 4 students.</li><li>After Create, each family's row has 📤 WhatsApp buttons with the message ready (app link, login ID, password). Later, open a parent from Manage parent logins to send it again.</li></ul>" },
   'razorpay-report': { t:'Razorpay payments', b:"<ul><li>Every payment Razorpay sent to the app in the month (India time), from 23 Oct 2026 when the webhook started.</li><li><b>Fee</b>: confirmed on the Fees page; shows the students, subjects and amounts recorded. <b>Demo</b>: linked to a website demo booking. <b>Set aside</b>: Not a fee / Not a demo. <b>Waiting</b>: still in Razorpay payments to confirm.</li><li>Fees difference = received minus recorded: Razorpay's charge added on top, or excess paid.</li><li>Refunds made in Razorpay are not shown; record them in the app as usual.</li></ul>" },
   'pending-fees': { t:'Pending fee requests', b:"<ul><li>All fee requests across all students not yet marked Paid, grouped by family.</li><li>Brothers and sisters are one family when they share a parent login or a parent mobile number (main Mobile or any Parent number). Tick <b>Bill separately</b> on a student's page to keep them out of the family.</li><li>Message makes one WhatsApp message for the whole family with every subject and the total.</li><li>Mark paid marks one request; Mark all paid marks every request of the family with one date and reference. Type the <b>Amount received</b>: when it is less than due, or only some of a family's discounted requests are paid, it is a part payment. The discount is worked out again on the classes paid for, the money buys whole classes, the rest becomes a new pending request and leftover money goes in Remarks. You see the changes and confirm first.</li><li><b>Razorpay payments to confirm</b> (above the list): payments from the Razorpay page, each with a suggested family from the paying phone or the student name typed, and the amount. Confirm marks those requests paid with the Razorpay payment ID as reference. Wrong family? Pick another one and tick the requests it covers. Not a fee sets it aside; Show set-aside payments brings it back.</li></ul>" },
