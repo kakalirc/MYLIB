@@ -1073,7 +1073,7 @@ const APP_VERSION = '2026.11.1';
 const APP_LINK_LINES = ['Stable Release: https://app.libeducation.com', 'Latest Release: https://app.kakali.workers.dev/', 'LIB Education Website: https://www.libeducation.com/'];
 // Demo messages go to families who have no app login yet, so they carry only the website link.
 const WEBSITE_LINK_LINE = APP_LINK_LINES.find(l => /Website/.test(l)) || 'LIB Education Website: https://www.libeducation.com/';
-const BUILD_TIMESTAMP = '2026-12-16 21:10 IST'; // Version + build date in app footer and login footer
+const BUILD_TIMESTAMP = '2026-12-23 21:20 IST'; // Version + build date in app footer and login footer
 const SUPABASE_URL = window.LIB_SUPABASE_CONFIG.url;
 const SUPABASE_ANON_KEY = window.LIB_SUPABASE_CONFIG.publishableKey;
 const EMAIL_DOMAIN = 'lib-education.local';
@@ -2599,6 +2599,13 @@ let stuCallEditId = '';            // call note being edited ('' = adding a new 
 let stuCallDraft = {};
 let stuCallsShowAll = '';          // student whose older calls are shown
 let stuCallMsg = '';
+let regCallsReady = false;         // SQL 83 run (wix_booking_calls has registration_id; registration calls live in wixCalls)
+let regCallFormId = '';            // registration whose Add call note box is open
+let regCallEditId = '';            // registration call note being edited ('' = adding a new one)
+let regCallDraft = {};
+let regCallsShowAll = '';          // registration whose older calls are shown
+let regCallMsg = '', regCallMsgFor = '';
+let regCallsDueOnly = false;       // New registrations list: only forms due a call back
 let rzpWaiting = [];               // razorpay_payments still unmatched / ambiguous
 // Fees page, suggest mode: recent Razorpay payments not yet used for a fee (payment_reference) nor set aside (SQL 62).
 let rzpFeePayments = [];
@@ -5215,8 +5222,12 @@ async function loadWixCalls() {
   wixCalls = error || !rows ? [] : rows.sort((a, b) => (b.called_at || '').localeCompare(a.called_at || ''));
 }
 async function loadStudentCalls() {
-  const { error } = await sb.from('wix_booking_calls').select('student_id').limit(1);
-  studentCallsReady = !error;   // column missing = SQL 74 not run yet
+  const [stu, reg] = await Promise.all([
+    sb.from('wix_booking_calls').select('student_id').limit(1),
+    sb.from('wix_booking_calls').select('registration_id').limit(1)
+  ]);
+  studentCallsReady = !stu.error;   // column missing = SQL 74 not run yet
+  regCallsReady = !reg.error;       // column missing = SQL 83 not run yet
 }
 async function loadRazorpayWaiting() {
   const { data: rows, error } = await sb.from('razorpay_payments')
@@ -19402,7 +19413,8 @@ function journeyLinks(studentId) {
   const regs = (data.registrations || []).filter(r => r.student_id === studentId);
   const ka = journeyKaLeads.filter(l => l.converted_student_id === studentId);
   const bookingIds = new Set(bookings.map(b => b.id));
-  const calls = wixCalls.filter(c => c.student_id === studentId || (c.booking_id && bookingIds.has(c.booking_id)));
+  const regIds = new Set(regs.map(r => r.id));
+  const calls = wixCalls.filter(c => c.student_id === studentId || (c.booking_id && bookingIds.has(c.booking_id)) || (c.registration_id && regIds.has(c.registration_id)));
   return { demos, bookings, regs, ka, calls };
 }
 // The source shown for a student: saved in Student Maintenance, else worked out from what it is linked to.
@@ -19779,6 +19791,11 @@ function renderStudentJourney() {
 }
 
 function studentCallsFor(studentId) { return wixCalls.filter(c => c.student_id === studentId); }
+// Calls made on a registration form; they show on the student's page once the form is accepted or linked.
+function studentRegCallsFor(studentId) {
+  const ids = new Set((data.registrations || []).filter(r => r.student_id === studentId).map(r => r.id));
+  return ids.size ? wixCalls.filter(c => c.registration_id && ids.has(c.registration_id)) : [];
+}
 // Calls made while the student was still a demo booking: Convert to Student links the booking,
 // Demo Register "Link & Convert" links the booking's demo log (older links only have that).
 function studentDemoCallsFor(studentId) {
@@ -19827,7 +19844,8 @@ function studentCallLogHtml(student) {
       <div class="hint" style="color:var(--brick)">Run SQL 74 (student-calls/74-student-calls.sql) in Supabase to turn this on.</div>
     </div>`;
   const own = studentCallsFor(student.id).map(c => ({ ...c, demo: false }));
-  const demo = studentDemoCallsFor(student.id).map(c => ({ ...c, demo: true }));
+  const demo = studentDemoCallsFor(student.id).map(c => ({ ...c, demo: 'Demo booking' }))
+    .concat(studentRegCallsFor(student.id).map(c => ({ ...c, demo: 'Registration form' })));
   const calls = own.concat(demo).sort((a, b) => (b.called_at || '').localeCompare(a.called_at || ''));
   const who = id => id ? ((data.users.find(u => u.id === id) || {}).username || '') : '';
   const lastOwn = own[0], due = studentCallDueOn(student.id);
@@ -19854,7 +19872,7 @@ function studentCallLogHtml(student) {
   const list = shown.map(c => `
     <div style="padding:6px 0;border-top:1px dashed var(--border)">
       <div style="font-size:12px"><b>${esc(c.outcome)}</b>${c.spoke_to ? ' · ' + esc(c.spoke_to) : ''} · ${esc(callWhenText(c.called_at))}${who(c.called_by) ? ' · ' + esc(who(c.called_by)) : ''}
-        ${c.demo ? `<span class="tag" style="font-size:10px;margin-left:4px">Demo booking</span>` : `<button class="btn-small" style="font-size:10px;margin-left:6px" onclick="stuCallOpenForm('${student.id}','${c.id}')">Edit</button>`}</div>
+        ${c.demo ? `<span class="tag" style="font-size:10px;margin-left:4px">${esc(c.demo)}</span>` : `<button class="btn-small" style="font-size:10px;margin-left:6px" onclick="stuCallOpenForm('${student.id}','${c.id}')">Edit</button>`}</div>
       ${c.comment ? `<div style="font-size:13px;white-space:pre-wrap">${esc(c.comment)}</div>` : ''}
       ${c.call_again_on ? `<div style="color:var(--muted);font-size:11px">Call again on ${esc(dayDate(c.call_again_on))}</div>` : ''}
       ${c.updated_at ? `<div style="color:var(--muted);font-size:10px">edited</div>` : ''}
@@ -26779,7 +26797,7 @@ const HELP = {
   'raise-fees': { t:'Raise fee requests', b:"<ul><li>Makes the month's fee requests for every active student in one go: one request per student, subject and Group / Individual.</li><li><b>Preview Fee Requests</b> works any day and saves nothing. <b>Confirm</b> works from the 25th of the month before to the 7th of the month (November's requests: 25 Oct to 7 Nov), once per month (Reset removes the run so you can do it again). Raised before the 1st, the classes still to be used this month are taken off what is left.</li><li>Classes come from the student's <b>Class Frequency</b> (each weekday counted in the month), minus clear teacher-leave days, against the classes they still have. Package students (30, 50, 60 or 100 classes) are asked for the same package again.</li><li>Amount = Fee setup rate (or the student's Special fee rate) × classes, less the bulk discount: the best tier reached by the request, the child's subjects added up, or the whole family added up (family's other pending requests count too). Tick <b>No discount</b> on a row or a family for this run only.</li><li>The preview is grouped by family. You can change classes or amount, or untick a row, before Confirm. The ticks in the headings (Raise, Ignore all, No discount (all)) do every row at once. Not raised shows who was left out and why.</li><li><b>Ignore classes left</b>: bills the full month without taking off the classes still left (per row, per student or whole family; Raise anyway in Not raised). The fee message then does not mention those classes. Owed classes are never ignored.</li><li>Every request keeps its working, so you can explain the amount to a parent.</li></ul>" },
   'fee-message': { t:'Fee message', b:"<ul><li>One WhatsApp message for the whole family: each child's subjects, classes and amount, the total, how it was worked out, any bulk discount (and what the family saves, with a line that a part payment loses it), UPI and Razorpay details and the parent's app login.</li><li>The first message starts 'Please find below the tuition fee details…'. Tick <b>Short reminder</b> for a follow-up; only the opening line changes to 'gentle reminder … still due'.</li><li>You can edit the text before sending. On a phone the WhatsApp button opens the app. On a computer use 📤 Desktop (WhatsApp app) or 📤 Web (WhatsApp Web).</li><li>Sending stamps the date, so you can see when the family was last reminded and how many times.</li></ul>" },
   'student-journey': { t:'Student Journey', b:"<ul><li><b>Where they came from</b> is worked out by itself when the student is linked to a demo booking, a registration form or a Knowledge Arena lead. Students from before the app show <b>Before the app</b>; students added by admin with nothing linked show <b>Direct admission</b>. To be more exact, pick it in Student Maintenance (when adding the student, or on their page) and press Save.</li><li><b>Journey</b> lists every step in date order: enquiry, calls, demo, admission, first payment, renewals, new subjects, transfers, classes each month, and leaving.</li><li>When you <b>Archive</b> a student you are asked the date and the reason they left. You can change these later on the student's page. Unarchiving clears them.</li><li><b>Lapsed</b> = not archived, no classes left, and no class or payment in the last 30 days.</li><li>The <b>Student Journey</b> page (Analytics) shows the funnel, results by source and by month, days between steps and why students left. Tap any number to see the students behind it, then open their Journey or Student Maintenance. Nothing is typed on that page.</li><li>Payments of ₹0 marked Carry Forward are classes brought over from before the app; they are not counted as a first payment.</li></ul>" },
-  'student-calls': { t:'Call log', b:"<ul><li>After phoning a student or parent, open the student and press <b>+ Add call note</b>: when, who you spoke to (Parent / Student), what happened, what was said, and an optional <b>Call again on</b> date.</li><li>Every call stays on the student page, newest first; notes can be edited, never deleted. Only admins see the call log (teachers do not).</li><li>Calls made while the student was still a demo booking also show here, with a <b>Demo booking</b> tag (edit those on the Demo Bookings card).</li><li>When the latest call says Call again on today or earlier, the student shows under <b>Student calls due</b> on the dashboard and at the top of the Students page.</li></ul>" },
+  'student-calls': { t:'Call log', b:"<ul><li>After phoning a student or parent, open the student and press <b>+ Add call note</b>: when, who you spoke to (Parent / Student), what happened, what was said, and an optional <b>Call again on</b> date.</li><li>Every call stays on the student page, newest first; notes can be edited, never deleted. Only admins see the call log (teachers do not).</li><li>Calls made while the student was still a demo booking also show here, with a <b>Demo booking</b> tag (edit those on the Demo Bookings card). Calls made on the registration form show with a <b>Registration form</b> tag (edit those on New registrations).</li><li>When the latest call says Call again on today or earlier, the student shows under <b>Student calls due</b> on the dashboard and at the top of the Students page.</li></ul>" },
   'special-rates': { t:'Special fee rates', b:"<ul><li>An agreed per-class rate for one student, subject and Group / Individual, from a date and optionally until a date.</li><li>While it is in use it replaces the Fee setup rate everywhere: Record payment, fee requests, Calculate, Raise fee requests, Fee calculator and the student's and parent's Applicable Rates.</li><li>Leave Offline rate empty if it is the same as Online. Discount tiers still apply on top.</li><li>Requests and payments already saved are not changed. Remove puts the student back on Fee setup rates.</li></ul>" },
   'class-frequency': { t:'Class Frequency', b:"<ul><li>How many classes each student has on each weekday, per subject (each class is 60 minutes).</li><li>For an individual student, open Student Maintenance → Schedule &amp; Frequency to edit the weekly pattern and reschedule upcoming individual classes without leaving their record. Use Teachers &amp; Subjects → Class Frequency to manage students across teachers.</li><li>Filter by subject name across all teachers, or use the teacher filter to narrow the list.</li><li>+ New Frequency or Edit: tick the weekdays and set the classes on each day. Choose Group or Individual and enter start times for each occurrence. Save Frequency &amp; Timings, or Save Frequency Only if you do not want to change the saved times.</li><li>Raise fee requests uses the weekly counts, and Rebuild Pending Classes uses the saved pattern. Saving it does not change classes already scheduled; use Weekly Schedule to preview and apply a timetable to future Pending classes.</li><li>Pairs still Not configured are listed so you can fill them in. Teachers can set it for their own students too.</li></ul>" },
   'class-frequency-teacher': { t:'Class Frequency', b:"<ul><li>How many classes each of your students has on each weekday, per subject (each class is 60 minutes).</li><li>Tap Set or Edit, tick the weekdays and set the classes on each day, then Save.</li><li>The office uses it to work out monthly fees and to build the class schedule, so keep it up to date when a student's timetable changes.</li><li>Saving it does not change classes already scheduled. A student with no frequency shows under Pending Action Items.</li></ul>" },
@@ -32651,6 +32669,85 @@ function regSendLink() {
   if (!n) { regMsg = 'Type a 10-digit mobile number.'; render(); return; }
   launchWhatsApp(n, regLinkMessage(), isMobileDevice() ? 'web' : 'app');
 }
+// ---- Call log on registration forms (SQL 83: wix_booking_calls.registration_id) ----
+const REG_CALL_OUTCOMES = ['Spoke', 'No answer', 'Call back later', 'Busy', 'Not interested', 'Fee follow-up'];
+function regCallsFor(regId) { return wixCalls.filter(c => c.registration_id === regId); }
+// Due when the LATEST call on the form says "call again on" today or earlier.
+function regCallDueOn(r) {
+  if (!regCallsReady || r.archived || r.status !== 'New') return '';
+  const last = regCallsFor(r.id)[0];
+  return last && last.call_again_on && last.call_again_on <= todayStr ? last.call_again_on : '';
+}
+function regCallOpenForm(regId, callId) {
+  const c = callId ? wixCalls.find(x => x.id === callId) : null;
+  regCallFormId = regId; regCallEditId = callId || ''; regCallMsg = ''; regCallMsgFor = '';
+  regCallDraft = c
+    ? { calledAt: localDateTimeValue(new Date(c.called_at)), spokeTo: c.spoke_to || STU_CALL_WHO[0], outcome: c.outcome, comment: c.comment || '', callAgainOn: c.call_again_on || '' }
+    : { calledAt: localDateTimeValue(new Date()), spokeTo: STU_CALL_WHO[0], outcome: REG_CALL_OUTCOMES[0], comment: '', callAgainOn: '' };
+  render();
+}
+function regCallCloseForm() { regCallFormId = ''; regCallEditId = ''; regCallDraft = {}; render(); }
+async function saveRegCall() {
+  const d = regCallDraft, regId = regCallFormId;
+  if (!regId) return;
+  const when = d.calledAt ? new Date(d.calledAt) : new Date();
+  regCallMsgFor = regId;
+  if (isNaN(when)) { regCallMsg = 'Please pick the date and time of the call.'; render(); return; }
+  const row = { called_at: when.toISOString(), spoke_to: d.spokeTo || STU_CALL_WHO[0], outcome: d.outcome || REG_CALL_OUTCOMES[0], comment: (d.comment || '').trim() || null, call_again_on: d.callAgainOn || null };
+  const res = regCallEditId
+    ? await sb.from('wix_booking_calls').update({ ...row, updated_at: new Date().toISOString() }).eq('id', regCallEditId)
+    : await sb.from('wix_booking_calls').insert({ ...row, registration_id: regId });
+  if (res.error) { regCallMsg = /registration_id|booking_or_student|spoke_to|outcome_check/.test(res.error.message || '') ? 'Run SQL 83 (registrations/83-registration-calls.sql) in Supabase first.' : 'Could not save the call note: ' + res.error.message; render(); return; }
+  trackUse('registration-call-note');
+  await loadWixCalls();
+  regCallMsg = regCallEditId ? 'Call note updated ✓' : 'Call note saved ✓';
+  regCallFormId = ''; regCallEditId = ''; regCallDraft = {};
+  render();
+}
+function regCallLogHtml(r) {
+  if (!regCallsReady) return `<div style="margin-top:10px;padding:8px 10px;background:#fdf2e9;border-radius:8px"><b style="font-size:13px">📞 Call log</b>
+      <div class="hint" style="color:var(--brick)">Run SQL 83 (registrations/83-registration-calls.sql) in Supabase to turn this on.</div></div>`;
+  const calls = regCallsFor(r.id);
+  const who = id => id ? ((data.users.find(u => u.id === id) || {}).username || '') : '';
+  const last = calls[0], due = regCallDueOn(r), open = regCallFormId === r.id, d = regCallDraft;
+  const summary = calls.length
+    ? `📞 ${calls.length} call${calls.length === 1 ? '' : 's'} · last ${esc(dayDate(localDateTimeValue(new Date(last.called_at)).slice(0, 10)))}${last.call_again_on ? ` · <span style="${due ? 'color:var(--brick);font-weight:600' : ''}">call again ${esc(dayDate(last.call_again_on))}${due ? ' (due)' : ''}</span>` : ''}`
+    : '📞 No calls yet';
+  const form = !open ? '' : `
+    <div style="margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:6px;background:#fff">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px;margin-bottom:6px">
+        <label style="font-size:11px" class="hint">When<input type="datetime-local" value="${escAttr(d.calledAt || '')}" onchange="regCallDraft.calledAt=this.value" style="width:100%"></label>
+        <label style="font-size:11px" class="hint">Spoke to<select onchange="regCallDraft.spokeTo=this.value" style="width:100%">${STU_CALL_WHO.map(o => `<option ${d.spokeTo === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
+        <label style="font-size:11px" class="hint">What happened<select onchange="regCallDraft.outcome=this.value" style="width:100%">${REG_CALL_OUTCOMES.concat(REG_CALL_OUTCOMES.includes(d.outcome) || !d.outcome ? [] : [d.outcome]).map(o => `<option ${d.outcome === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>
+      </div>
+      <textarea rows="3" placeholder="What was said?" oninput="regCallDraft.comment=this.value" style="width:100%;margin-bottom:6px">${esc(d.comment || '')}</textarea>
+      <label style="font-size:11px" class="hint">Call again on (optional) <input type="date" value="${escAttr(d.callAgainOn || '')}" onchange="regCallDraft.callAgainOn=this.value"></label>
+      <div class="row-form" style="gap:6px;margin:8px 0 0">
+        <button class="btn-small btn-primary" onclick="saveRegCall()">✓ Save</button>
+        <button class="btn-small" onclick="regCallCloseForm()">✕ Cancel</button>
+      </div>
+    </div>`;
+  const showAll = regCallsShowAll === r.id;
+  const list = (showAll ? calls : calls.slice(0, 3)).map(c => `
+    <div style="padding:6px 0;border-top:1px dashed var(--line)">
+      <div style="font-size:12px"><b>${esc(c.outcome)}</b>${c.spoke_to ? ' · ' + esc(c.spoke_to) : ''} · ${esc(callWhenText(c.called_at))}${who(c.called_by) ? ' · ' + esc(who(c.called_by)) : ''}
+        <button class="btn-small" style="font-size:10px;margin-left:6px" onclick="regCallOpenForm('${r.id}','${c.id}')">Edit</button></div>
+      ${c.comment ? `<div style="font-size:13px;white-space:pre-wrap">${esc(c.comment)}</div>` : ''}
+      ${c.call_again_on ? `<div style="color:var(--muted);font-size:11px">Call again on ${esc(dayDate(c.call_again_on))}</div>` : ''}
+      ${c.updated_at ? `<div style="color:var(--muted);font-size:10px">edited</div>` : ''}
+    </div>`).join('');
+  const msg = regCallMsgFor === r.id && regCallMsg ? `<div class="hint" style="color:${/✓/.test(regCallMsg) ? 'var(--forest)' : 'var(--brick)'}">${esc(regCallMsg)}</div>` : '';
+  return `<div style="margin-top:10px;padding:8px 10px;background:#fdf2e9;border-radius:8px">
+      ${msg}
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <span style="font-size:12px"><b>Call log</b> · ${summary}</span>
+        ${open ? '' : `<button class="btn-small" onclick="regCallOpenForm('${r.id}')">+ Add call note</button>`}
+      </div>
+      ${form}
+      ${list ? `<div style="margin-top:6px">${list}</div>` : ''}
+      ${calls.length > 3 ? `<button class="btn-small" style="font-size:11px;margin-top:4px" onclick="regCallsShowAll=regCallsShowAll==='${r.id}'?'':'${r.id}';render()">${showAll ? 'Show fewer' : 'Show all ' + calls.length + ' calls'}</button>` : ''}
+    </div>`;
+}
 let regLastAcceptedId = ''; // student from the last Accept, for the Open student button beside the message
 function regCardHtml(r) {
   const flags = regFlags(r), kids = regFamily(r), done = regDone[r.id];
@@ -32720,7 +32817,7 @@ function regCardHtml(r) {
     const fd = regFeeDraft(r), fee = regFeeAmount(fd);
     const rateExists = fd.categoryId && fd.type && fd.mode && Number(feeRates[rateKey(fd.categoryId, fd.type, fd.mode)]) > 0;
     action = `<div class="row-form" style="margin-top:8px"><button class="btn-small btn-primary" ${regBusy?'disabled':''} onclick="regOpenAccept('${r.id}')">✓ Review &amp; accept</button><button class="btn-small" ${regBusy?'disabled':''} onclick="regOpenAccept('${r.id}','link')">Link existing student</button><button class="btn-small" ${regBusy?'disabled':''} onclick="regRejectId='${r.id}';render()">✗ Reject</button>
-      <a class="btn-small" href="tel:+91${escAttr(phoneKey(r.parent_mobile))}" style="text-decoration:none">📞 Call</a>
+      <a class="btn-small" href="tel:+91${escAttr(phoneKey(r.parent_mobile))}" style="text-decoration:none" onclick="if(regCallsReady&&regCallFormId!=='${r.id}')setTimeout(()=>regCallOpenForm('${r.id}'),400)" title="Calls the parent and opens a call note">📞 Call</a>
       <button class="btn-small" onclick="const d=regFeeDraft(data.registrations.find(x=>x.id==='${r.id}'));d.open=!d.open;render()">${fd.open ? 'Hide fee request' : 'Prepare fee request'}</button></div>
       ${fd.open ? `<div style="margin-top:10px;padding:10px;background:var(--soft);border:1px solid var(--line);border-radius:8px">
         <b>Fee request calculator</b><div class="hint">Form grade and board are matched to a fee category only when the names match exactly. Check or change the fee details before sending. Sending a request does not record a payment.</div>
@@ -32768,6 +32865,7 @@ function regCardHtml(r) {
         ${originalOpen ? `<div style="margin-top:8px;padding:8px 10px;background:#f6f3ea;border:1px solid var(--line);border-radius:8px">${regOriginalFormHtml(r)}</div>` : ''}
         ${flags.length ? `<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:4px">${flags.map(f => `<span class="tag" style="background:#fdf3dc;color:#7a5a12">⚑ ${esc(f)}</span>`).join('')}</div>` : ''}
         ${action}
+        ${regCallLogHtml(r)}
       </div>
     </div>
   </div>`;
@@ -32780,6 +32878,7 @@ function regListMatches(r) {
   const day = r.created_at ? new Date(new Date(r.created_at).getTime()+19800000).toISOString().slice(0,10) : '';
   if ((regDateFrom && day < regDateFrom) || (regDateTo && day > regDateTo)) return false;
   if (regFilter === 'New' && regDuplicatesOnly && !regIdentityReview(r).hasWarning) return false;
+  if (regFilter === 'New' && regCallsDueOnly && !regCallDueOn(r)) return false;
   return true;
 }
 function renderRegistrations() {
@@ -32826,7 +32925,8 @@ function renderRegistrations() {
       <label>From <input type="date" value="${escAttr(regDateFrom)}" ${regBusy?'disabled':''} onchange="regSetListFilter('from',this.value)"></label>
       <label>To <input type="date" value="${escAttr(regDateTo)}" ${regBusy?'disabled':''} onchange="regSetListFilter('to',this.value)"></label>
       ${regFilter==='New'?`<label><input type="checkbox" ${regDuplicatesOnly?'checked':''} ${regBusy?'disabled':''} onchange="regSetListFilter('duplicates',this.checked)"> Possible duplicates only</label>`:''}
-      <button class="btn-small" ${regBusy?'disabled':''} onclick="regSearch='';regDateFrom='';regDateTo='';regDuplicatesOnly=false;regSetListFilter('search','')">Clear filters</button>
+      ${regFilter==='New'&&regCallsReady?`<label><input type="checkbox" ${regCallsDueOnly?'checked':''} ${regBusy?'disabled':''} onchange="regCallsDueOnly=this.checked;render()"> 📞 Call back due only (${all.filter(x=>regCallDueOn(x)).length})</label>`:''}
+      <button class="btn-small" ${regBusy?'disabled':''} onclick="regSearch='';regDateFrom='';regDateTo='';regDuplicatesOnly=false;regCallsDueOnly=false;regSetListFilter('search','')">Clear filters</button>
       <span class="hint">${list.length} form${list.length===1?'':'s'}</span>
     </div>${bulk}
   </div>${list.length?list.map(regCardHtml).join(''):`<div class="card"><div class="empty">No ${regFilter.toLowerCase()} forms match the filters.</div></div>`}`;

@@ -29,7 +29,7 @@ const mockQuery=(table)=>{
 };
 const context=vm.createContext({
   currentRole:'Admin',currentUserId:'admin',data:base(),regAcceptId:'',regRejectId:'',regAcceptDraft:{},regBusy:false,regMsg:'',regLastAcceptedId:'',regDone:{},
-  regFilter:'New',regSearch:'',regDateFrom:'',regDateTo:'',regDuplicatesOnly:false,regTicked:new Set(),regReady:true,regSendTo:'',
+  regFilter:'New',regSearch:'',regDateFrom:'',regDateTo:'',regDuplicatesOnly:false,regCallsReady:false,regCallsDueOnly:false,regCallDueOn:()=>'',regCallLogHtml:()=>'',regTicked:new Set(),regReady:true,regSendTo:'',
   prospectQuotes:[],regProspectOriginalOpenFor:'',grades:[],boards:[],FAMILY_MAX_CHILDREN:6,
   phoneKey:n=>{const x=String(n??'').replace(/\D/g,'');return x.length>=10?x.slice(-10):'';},
   byName:xs=>xs.slice().sort((a,b)=>a.name.localeCompare(b.name)),

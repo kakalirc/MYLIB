@@ -18,7 +18,7 @@ const context = vm.createContext({
   data: { students: [], studentPhoneNumbers: [], demoLogs: [doneDemo, otherDemo, cancelled, secondDemo], wixBookings: [] },
   regAcceptId: registration.id, regAcceptDraft: { name: registration.student_name, demoId: '', academicYear: '2026-27', parentLogin: true, studentLogin: false, acceptanceMode: 'create', distinctConfirmed: true },
   regDone: {}, regBusy: false, regProspectOriginalOpenFor: '', regTicked: new Set(),
-  grades: [], boards: [], regFlags: () => [], regFamily: () => [], byName: xs=>xs.slice().sort((a,b)=>a.name.localeCompare(b.name)),
+  grades: [], boards: [], regFlags: () => [], regFamily: () => [], regCallLogHtml: () => '', byName: xs=>xs.slice().sort((a,b)=>a.name.localeCompare(b.name)),
   esc: x => String(x ?? ''), escAttr: x => String(x ?? ''), dayDate: x => x, copyBtnHtml: () => '',
   regGradeName: () => '', regBoardName: () => '', phoneKey: x => String(x ?? '').replace(/\D/g, ''),
   registration, render() { rendered = vm.runInContext('regCardHtml(registration)', context); }
