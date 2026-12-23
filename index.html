@@ -1073,7 +1073,7 @@ const APP_VERSION = '2026.11.1';
 const APP_LINK_LINES = ['Stable Release: https://app.libeducation.com', 'Latest Release: https://app.kakali.workers.dev/', 'LIB Education Website: https://www.libeducation.com/'];
 // Demo messages go to families who have no app login yet, so they carry only the website link.
 const WEBSITE_LINK_LINE = APP_LINK_LINES.find(l => /Website/.test(l)) || 'LIB Education Website: https://www.libeducation.com/';
-const BUILD_TIMESTAMP = '2026-12-23 21:25 IST'; // Version + build date in app footer and login footer
+const BUILD_TIMESTAMP = '2026-12-23 22:30 IST'; // Version + build date in app footer and login footer
 const SUPABASE_URL = window.LIB_SUPABASE_CONFIG.url;
 const SUPABASE_ANON_KEY = window.LIB_SUPABASE_CONFIG.publishableKey;
 const EMAIL_DOMAIN = 'lib-education.local';
@@ -1223,7 +1223,7 @@ function desktopSidebarRailIcon(key) {
   const map = {
     dashboard:'⌂', pendingactions:'◷', starteacher:'★', myfrequency:'▤', schedule:'▤', frequency:'▤',
     students:'♙', studyplans:'▥', homework:'✓', questionbank:'?', research:'⌕', attendance:'✓', report:'▤',
-    availability:'◷', profile:'♙', setup:'⚙', log:'▤', registrations:'＋', chat:'✉', wixbookings:'▣',
+    availability:'◷', profile:'♙', setup:'⚙', log:'▤', registrations:'＋', chat:'✉', wixbookings:'▣', demoregister:'▤',
     support:'?', rebuildclasses:'↻', qbmonitoring:'▦', fees:'₹', payroll:'▦', expenses:'−', reports:'▥', onboarding:'✉',
     parents:'♧', users:'⚙', admins:'♙', ai:'✧', audit:'≡', superadmin:'★',
     'daily work':'☷', money:'₹', people:'♙', teaching:'▤', system:'⚙', superadmin_group:'★',
@@ -1576,7 +1576,7 @@ const APP_USAGE_ACTIONS = [
 const APP_USAGE_SCREENS = {
   schedule: 'Class Schedule', students: 'Students', studentworkspace: 'Student 360°', studyplans: 'Study Plans', homework: 'Homework', questionbank: 'Question Bank', qbmonitoring: 'Question Bank Monitoring',
   research: 'Research', researchmonitor: 'Research Monitoring', staradmin: 'Star Teacher Monitoring', appusage: 'App Usage', aiusage: 'AI Usage', attendance: 'Give Attendance', report: 'My Attendance Report', availability: 'My Availability', profile: 'My Profile',
-  setup: 'Setup / Teachers & Subjects', dashboard: 'Dashboard', log: 'Class Log', chat: 'Communication', wixbookings: 'Demo Bookings',
+  setup: 'Setup / Teachers & Subjects', dashboard: 'Dashboard', log: 'Class Log', chat: 'Communication', wixbookings: 'Demo Bookings', demoregister: 'Demo Register',
   fees: 'Fees', rebuildclasses: 'Rebuild Pending Classes', expenses: 'Expenses', reports: 'Reports & Export', payroll: 'Payroll', parents: 'Parents', admins: 'Manage Admins', users: 'Settings', superadmin: 'Superadmin tools',
   audit: 'Audit Log', support: 'Support', ai: 'AI',
   'student-portal': 'Student Portal', 'parent-portal': 'Parent Portal',
@@ -2577,6 +2577,9 @@ let demoLogDraft = { date: todayStr, teacherId: '', gradeId: '', subjectId: '', 
 let demoLogMsg = '';
 // ---- Wix Bookings ----
 let wixBookingsFilter = 'New';
+let wixBookingsSearch = '';   // Demo Bookings search box (looks through every booking, any status)
+let demoLogsSearch = '';       // Demo Register search box
+let demoSearchTimer = null;
 let wixBookingsMsg = '';
 let wixBookingActionId = null;
 let wixBookingScheduleDraft = {};
@@ -6550,10 +6553,10 @@ async function scheduleWixBooking() {
 // Wix bookings come from a public web form, so their text is never pasted into an onclick: the button passes only the id.
 function wixScheduleInDemoRegister(id) {
   const b = data.wixBookings.find(x => x.id === id); if (!b) return;
+  setTab('demoregister');
   wixBookingFromId = id;
   demoLogDraft = { ...demoLogDraft, studentName: b.studentName, parentMobile: b.phone, notes: 'Wix booking' };
   render();
-  setTimeout(() => { const el = document.getElementById('demo-register-heading'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 150);
 }
 // Demo Bookings uses the same Demo Register Link & Convert workflow. Resolve the
 // booking to one unambiguous, non-cancelled demo log before exposing that workflow.
@@ -9618,7 +9621,7 @@ async function refreshAllData(silent, plan) {
     run(should('teacher_resources') && ['Teacher','Student','Parent'].includes(currentRole), loadResources);
     run(should('demo_logs') && ['Admin','Teacher'].includes(currentRole), loadDemoLogs);
     run(should('registrations') && currentRole === 'Admin' && currentTab === 'registrations', loadRegistrations);
-    run(should('wix_demo_bookings','razorpay_payments','demo_logs') && currentRole === 'Admin' && currentTab === 'wixbookings', loadWixBookings);
+    run(should('wix_demo_bookings','razorpay_payments','demo_logs') && currentRole === 'Admin' && (currentTab === 'wixbookings' || currentTab === 'demoregister'), loadWixBookings);
     run(!full && should('razorpay_payments') && currentRole === 'Admin' && currentTab === 'fees', loadRazorpayFeePayments);
     run(full && currentRole === 'Admin', loadUsersAndParents);
     run(full && currentRole === 'Parent', loadMyParentLinks);
@@ -16099,7 +16102,7 @@ async function actuallySaveSessionEdit(id, count, date) {
 // so Teachers & Subjects (key 'setup') shows as #teachers-subjects. Old #users links still work.
 const TAB_HASH = { users: 'setup', setup: 'teachers-subjects', onboarding: 'student-onboarding' };
 function tabFromHash(h) { const k = Object.keys(TAB_HASH).find(k => TAB_HASH[k] === h); return k || h; }
-function setTab(t) { if (currentTab==='students' && t!=='students') resetStudentMaintSchedule(); if (currentTab==='setup' && t!=='setup') discardWeeklyPatternShortcut(); currentTab = t; if (t === 'setup' && setupSubTab === 'frequency') loadClassFrequencyRows().then(() => render()); trackUse('tab:' + t, true); location.hash = TAB_HASH[t] || t; window.scrollTo(0, 0); mobileTabMenuOpen = false; addConfirmMsg = { teacher: '', student: '' }; saveConfirmMsg = { teacher: '', subject: '' }; parentAddMsg = ''; addingChildToParentId = null; wixBookingsMsg = ''; wixBookingActionId = null; wixBookingEditId = null; wixBookingEditDraft = {}; if (t !== 'reports') { wixBookingFromId = null; } render(); if (t === 'audit') { loadAuditLog(); loadLoginLog(); } if (t === 'users') loadAllAnnouncementsAdmin(); if (t === 'wixbookings') loadWixBookings().then(() => render()); if (t === 'democontrol') loadDemoControlCentre(); if (t === 'registrations') { regMsg = ''; loadRegistrations().then(() => render()); } if (t === 'fees') { rzpFeeMsg = ''; loadRazorpayFeePayments().then(() => render()); } if (t === 'studyplans') { adminStudyPlanFilterTeacherId=''; adminStudyPlanFilterSubjectId=''; adminStudyPlanFilterStudent=''; tbAdminEditId=''; tbAdminMsg=''; Promise.all([loadStudyPlans(), loadTextbookLibrary()]).then(()=>render()); } if (t === 'homework') { adminHwFilterTeacherId=''; adminHwFilterStudentId=''; adminHwFilterStatus=''; adminHwFilterStudent=''; loadHomework().then(()=>render()); }
+function setTab(t) { if (currentTab==='students' && t!=='students') resetStudentMaintSchedule(); if (currentTab==='setup' && t!=='setup') discardWeeklyPatternShortcut(); currentTab = t; if (t === 'setup' && setupSubTab === 'frequency') loadClassFrequencyRows().then(() => render()); trackUse('tab:' + t, true); location.hash = TAB_HASH[t] || t; window.scrollTo(0, 0); mobileTabMenuOpen = false; addConfirmMsg = { teacher: '', student: '' }; saveConfirmMsg = { teacher: '', subject: '' }; parentAddMsg = ''; addingChildToParentId = null; wixBookingsMsg = ''; wixBookingActionId = null; wixBookingEditId = null; wixBookingEditDraft = {}; if (t !== 'demoregister') { wixBookingFromId = null; } render(); if (t === 'audit') { loadAuditLog(); loadLoginLog(); } if (t === 'users') loadAllAnnouncementsAdmin(); if (t === 'wixbookings' || t === 'demoregister') loadWixBookings().then(() => render()); if (t === 'democontrol') loadDemoControlCentre(); if (t === 'registrations') { regMsg = ''; loadRegistrations().then(() => render()); } if (t === 'fees') { rzpFeeMsg = ''; loadRazorpayFeePayments().then(() => render()); } if (t === 'studyplans') { adminStudyPlanFilterTeacherId=''; adminStudyPlanFilterSubjectId=''; adminStudyPlanFilterStudent=''; tbAdminEditId=''; tbAdminMsg=''; Promise.all([loadStudyPlans(), loadTextbookLibrary()]).then(()=>render()); } if (t === 'homework') { adminHwFilterTeacherId=''; adminHwFilterStudentId=''; adminHwFilterStatus=''; adminHwFilterStudent=''; loadHomework().then(()=>render()); }
   if (t === 'questionbank') { qbSubTab='review'; qbFilterType=''; qbFilterDifficulty=''; qbFilterChapter=''; qbFilterSearch='';qbFilterDup=false;qbFilterZero=false;qbFilterOld=false;qbFilterTopic=''; qbFilterBoard=''; qbFilterSubject=''; qbFilterGrade=''; qbEditId=null; loadQBQuestions(); loadQbPapers(); }
   if (t === 'qbmonitoring') loadQuestionBankMonitoring();
   if (t === 'staradmin') { starAdminOpen = true; loadStarExtras(true); }
@@ -18465,7 +18468,7 @@ function renderDashboard() {
   const stuCallsDue = studentCallsDueList().length;
   if (stuCallsDue) cards.push({ num: stuCallsDue, label: `Student call${stuCallsDue===1?'':'s'} due`, action: "selectedStudentId=''; setTab('students')" });
   const demosWaiting = data.demoLogs.filter(demoWaiting).length;
-  if (demosWaiting) cards.push({ num: demosWaiting, label: `Demo${demosWaiting===1?'':'s'} waiting for a result`, action: "demoLogsStatusFilter='Waiting'; setTab('wixbookings'); setTimeout(()=>{ const el=document.getElementById('demo-register-heading'); if(el) el.scrollIntoView({behavior:'smooth'}); },150)" });
+  if (demosWaiting) cards.push({ num: demosWaiting, label: `Demo${demosWaiting===1?'':'s'} waiting for a result`, action: "demoLogsStatusFilter='Waiting'; setTab('demoregister')" });
   const expiring = expiringSoon();
   // The card counts CLASSES (the unused classes that will be lost), not payments; the list below shows the payments.
   const expiringClasses = Math.round(expiring.reduce((a, r) => a + r.unused, 0) * 100) / 100;
@@ -19498,7 +19501,7 @@ function journeyUnlinkedPeople() {
       admitted: false, status: (d && d.status === 'Lost') || ['Lost', 'Cancelled'].includes(b.status) ? 'Lost' : 'Open', leftReason: d && d.lostReason ? d.lostReason : (b.status === 'Cancelled' ? 'Booking cancelled' : '') });
   });
   data.demoLogs.filter(d => !d.linkedStudentId && !usedDemo.has(d.id) && d.status !== 'Cancelled' && !data.wixBookings.some(b => b.demoLogId === d.id)).forEach(d => {
-    out.push({ key: 'd:' + d.id, name: d.studentName || '(no name)', kind: 'Demo (Demo Register)', openTab: 'wixbookings', source: 'Demo Register (no booking)', firstContact: jDate(d.date), hasEnquiry: true,
+    out.push({ key: 'd:' + d.id, name: d.studentName || '(no name)', kind: 'Demo (Demo Register)', openTab: 'demoregister', source: 'Demo Register (no booking)', firstContact: jDate(d.date), hasEnquiry: true,
       demoBooked: true, demoDate: d.date, demoDone: !!(d.doneAt || ['Done', 'Converted'].includes(d.status)), demoDoneDate: d.doneAt || ['Done', 'Converted'].includes(d.status) ? d.date : '', admitted: false, status: d.status === 'Lost' ? 'Lost' : 'Open', leftReason: d.lostReason || '' });
   });
   (data.registrations || []).filter(r => !r.student_id && !r.archived).forEach(r => {
@@ -19997,13 +20000,55 @@ async function wixUndoConversion(bookingId) {
   wixBookingsMsg = 'Conversion undone. The student record and other subject enrolments were preserved; the paid booking can be scheduled again.';
   await loadWixBookings(); render();
 }
+// Demo Bookings / Demo Register search. Words must all match; a number also matches mobiles typed with spaces or +91.
+function demoSearchHit(query, parts) {
+  const hay = parts.filter(Boolean).join(' ').toLowerCase();
+  const digits = hay.replace(/\D/g, '');
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every(w => {
+    const wd = w.replace(/\D/g, '');
+    return hay.includes(w) || (wd.length >= 3 && wd === w.replace(/[\s+-]/g, '') && digits.includes(wd));
+  });
+}
+function wixBookingSearchMatch(b) {
+  const q = wixBookingsSearch.trim(); if (!q) return true;
+  const t = b.scheduledTeacherId ? data.teachers.find(x => x.id === b.scheduledTeacherId) : null;
+  return demoSearchHit(q, [b.studentName, b.phone, b.email, b.subject, b.orderNumber, b.classMode, b.requirements, b.message, b.source, b.status, t && t.name]);
+}
+function demoLogSearchMatch(d) {
+  const q = demoLogsSearch.trim(); if (!q) return true;
+  const t = data.teachers.find(x => x.id === d.teacherId);
+  const st = d.linkedStudentId ? data.students.find(x => x.id === d.linkedStudentId) : null;
+  return demoSearchHit(q, [d.studentName, d.parentMobile, d.board, d.notes, d.status, t && t.name, t && t.code, d.subjectId ? subjectName(d.subjectId) : '', st && st.name]);
+}
+function demoSearchBoxHtml(key, value, placeholder, note) {
+  return `<div class="row-form" style="gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center">
+    <input type="search" id="${key}Box" value="${esc(value)}" placeholder="🔍 ${esc(placeholder)}" oninput="demoSearchInput(this,'${key}',event)" style="flex:1;min-width:220px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px">
+    ${value ? `<button class="btn-small" onclick="${key}='';render()">✕ Clear</button>` : ''}
+    ${note ? `<span class="hint" style="margin:0">${esc(note)}</span>` : ''}
+  </div>`;
+}
+function demoSearchInput(el, key, ev) {
+  if (key === 'wixBookingsSearch') wixBookingsSearch = el.value; else demoLogsSearch = el.value;
+  clearTimeout(demoSearchTimer);
+  if (ev && ev.isComposing) return;
+  demoSearchTimer = setTimeout(() => {
+    const box = document.getElementById(key + 'Box');
+    const focused = document.activeElement === box;
+    const pos = box ? box.selectionStart : null;
+    render();
+    const nb = document.getElementById(key + 'Box');
+    if (nb && focused) { nb.focus({ preventScroll: true }); if (pos != null) nb.setSelectionRange(pos, pos); }
+  }, 250);
+}
+
 function renderWixBookings() {
   const filters = ['Paid New', 'Not Paid New', 'Scheduled', 'Done', 'Converted', 'Lost', 'Cancelled', 'All'].concat(wixCallsReady ? ['Calls due'] : []);
   const newCount = data.wixBookings.filter(b => b.status === 'New').length;
   const paidNewCount = data.wixBookings.filter(b => b.status === 'New' && !!b.paid).length;
   const notPaidNewCount = data.wixBookings.filter(b => b.status === 'New' && !b.paid && Number(b.amount || 0) > 0).length;
   const wixFilterMatch = (b, f) => f === 'All' || (f === 'Calls due' ? !!wixCallDueOn(b) : f === 'Paid New' ? b.status === 'New' && !!b.paid : f === 'Not Paid New' ? b.status === 'New' && !b.paid && Number(b.amount || 0) > 0 : b.status === f);
-  const list = data.wixBookings.filter(b => wixFilterMatch(b, wixBookingsFilter));
+  const searching = !!wixBookingsSearch.trim();
+  const list = searching ? data.wixBookings.filter(wixBookingSearchMatch) : data.wixBookings.filter(b => wixFilterMatch(b, wixBookingsFilter));
   const d = wixBookingScheduleDraft;
   const ed = wixBookingEditDraft;
   const statusColor = s => s === 'New' ? 'var(--brick)' : s === 'Scheduled' ? 'var(--accent)' : s === 'Done' ? '#6b5ca5' : s === 'Converted' ? 'var(--forest)' : s === 'Lost' ? '#a0522d' : '#888';
@@ -20043,7 +20088,7 @@ function renderWixBookings() {
       } else {
         scheduleBlock = `
           <div style="margin-top:10px">
-            <button class="btn-small btn-primary" onclick="wixScheduleInDemoRegister('${b.id}')">📅 Schedule in Demo Register ↓</button>
+            <button class="btn-small btn-primary" onclick="wixScheduleInDemoRegister('${b.id}')">📅 Schedule in Demo Register</button>
             <div style="margin-top:14px;padding-top:10px;border-top:1px dashed var(--border)">
               <span class="hint" style="font-size:11px">Student won't be coming?</span>
               <button class="btn-small" style="color:var(--brick);border-color:var(--brick);margin-left:8px;font-size:11px" onclick="cancelWixBooking('${b.id}')">✕ Cancel Booking</button>
@@ -20165,13 +20210,19 @@ function renderWixBookings() {
       ${manualDemoFormHtml()}
       ${wixBookingsMsg ? `<div style="margin-bottom:10px;font-size:13px;font-weight:500;${wixBookingsMsg.includes('✓') ? 'color:var(--forest)' : 'color:var(--brick)'}">${esc(wixBookingsMsg)}</div>` : ''}
       <div class="row-form" style="gap:6px;flex-wrap:wrap;margin-bottom:14px">
-        ${filters.map(f => { const cnt = data.wixBookings.filter(b => wixFilterMatch(b, f)).length; return `<button class="btn-small ${wixBookingsFilter===f?'btn-primary':''}" onclick="wixBookingsFilter='${f}';wixBookingsMsg='';wixBookingActionId=null;wixBookingEditId=null;render()">${f}${cnt > 0 ? ` (${cnt})` : ''}</button>`; }).join('')}
+        ${filters.map(f => { const cnt = data.wixBookings.filter(b => wixFilterMatch(b, f)).length; return `<button class="btn-small ${wixBookingsFilter===f && !searching?'btn-primary':''}" onclick="wixBookingsFilter='${f}';wixBookingsSearch='';wixBookingsMsg='';wixBookingActionId=null;wixBookingEditId=null;render()">${f}${cnt > 0 ? ` (${cnt})` : ''}</button>`; }).join('')}
 
         <button class="btn-small" style="margin-left:auto" onclick="loadWixBookings().then(()=>{wixBookingsMsg='';render()})">↻ Refresh</button>
       </div>
+      ${demoSearchBoxHtml('wixBookingsSearch', wixBookingsSearch, 'Search bookings: parent name, mobile, email, subject, order no., teacher', searching ? list.length + ' booking' + (list.length === 1 ? '' : 's') + ' found in all statuses' : '')}
       ${razorpayWaitingHtml()}
-      ${list.length === 0 ? `<div class="empty">${wixBookingsFilter === 'Calls due' ? 'No calls due.' : `No ${wixBookingsFilter === 'All' ? '' : wixBookingsFilter.toLowerCase() + ' '}bookings.`}</div>` : cards}
-    </div>
+      ${searching && list.length === 0 ? '<div class="empty">No booking matches “' + esc(wixBookingsSearch.trim()) + '”.</div>' : list.length === 0 ? `<div class="empty">${wixBookingsFilter === 'Calls due' ? 'No calls due.' : `No ${wixBookingsFilter === 'All' ? '' : wixBookingsFilter.toLowerCase() + ' '}bookings.`}</div>` : cards}
+    </div>`;
+}
+
+// Demo Register (own menu tab since Dec 2026; it used to sit under Demo Bookings).
+function renderDemoRegister() {
+  return `
     <div class="card">
       <h2 id="demo-register-heading">Demo Register ${helpBtn('demo-register')}</h2>
       <div class="hint">Track demos given by teachers. When a student subscribes after a demo, link them here to trigger the ₹100 bonus in that teacher's payroll.</div>
@@ -20212,12 +20263,14 @@ function renderWixBookings() {
         <input type="month" value="${demoLogsMonthFilter}" onchange="demoLogsMonthFilter=this.value;render()" title="Demo month (empty = all months)" style="padding:4px 8px;border:1px solid var(--line);border-radius:6px;font-size:13px">
         ${demoLogsMonthFilter ? `<button class="btn-small" style="font-size:11px" onclick="demoLogsMonthFilter='';render()">All months</button>` : ''}
       </div>
+      ${demoSearchBoxHtml('demoLogsSearch', demoLogsSearch, 'Search demos: student, parent mobile, teacher, subject, board, notes', '')}
       ${demoOutcomeReady ? '' : '<div class="hint" style="color:var(--brick);margin-bottom:8px">Run SQL 64 (demos/64-demo-outcome.sql) in Supabase to turn on Done and Lost.</div>'}
       ${(()=>{
         const filtered = data.demoLogs
           .filter(d => (!demoLogsTeacherFilter || d.teacherId===demoLogsTeacherFilter) && (!demoLogsMonthFilter || (d.date || '').startsWith(demoLogsMonthFilter))
-            && (!demoLogsStatusFilter || (demoLogsStatusFilter === 'Waiting' ? demoWaiting(d) : d.status===demoLogsStatusFilter)));
-        if (!filtered.length) return '<div class="empty">No demo logs' + (demoLogsStatusFilter || demoLogsMonthFilter || demoLogsTeacherFilter ? ' match these filters.' : ' yet.') + '</div>';
+            && (!demoLogsStatusFilter || (demoLogsStatusFilter === 'Waiting' ? demoWaiting(d) : d.status===demoLogsStatusFilter))
+            && demoLogSearchMatch(d));
+        if (!filtered.length) return '<div class="empty">No demo logs' + (demoLogsStatusFilter || demoLogsMonthFilter || demoLogsTeacherFilter || demoLogsSearch.trim() ? ' match these filters.' : ' yet.') + '</div>';
         return '<div class="table-scroll"><table><tr><th>Date · Time</th><th>Teacher</th><th>Subject</th><th>Student · Board · Mobile</th><th>Linked Student</th><th>Status</th><th>Bonus</th><th></th></tr>'
           + filtered.map(d => {
             const tName = teacherLabel(data.teachers.find(t=>t.id===d.teacherId)||{name:'?',code:''});
@@ -26820,8 +26873,8 @@ const HELP = {
   'class-frequency-teacher': { t:'Class Frequency', b:"<ul><li>How many classes each of your students has on each weekday, per subject (each class is 60 minutes).</li><li>Tap Set or Edit, tick the weekdays and set the classes on each day, then Save.</li><li>The office uses it to work out monthly fees and to build the class schedule, so keep it up to date when a student's timetable changes.</li><li>Saving it does not change classes already scheduled. A student with no frequency shows under Pending Action Items.</li></ul>" },
   'new-sub-classes': { t:'New subscriptions and renewals', b:"<ul><li>Puts paid classes that are not on the schedule yet onto it, for new students and renewals.</li><li>For each student, subject and class type: classes left minus Pending classes from today on = classes to add.</li><li>Adds them after the last class already scheduled, on the Class Frequency days, at the saved weekly timings (or placeholder times: Group 00:00, Individual 01:00 or 02:00, which the teacher corrects).</li><li>Never deletes, moves or changes a class. Teacher clashes and teacher leave days are skipped.</li><li>Runs by itself every night at 1 AM. Press <b>Preview</b> to see what it would add now, then <b>Confirm</b>. The list below shows what was added in the last 30 days.</li><li>Students with no Class Frequency or no teacher on the subject are listed under Needs setup.</li><li>A student's page also shows paid classes not on the schedule, with an Add button.</li></ul>" },
   'rebuild-classes': { t:'Rebuild Pending Classes', b:"<ul><li>Makes a fresh schedule of upcoming classes from each student's Class Frequency, for all active students or one student.</li><li>Always press <b>Preview Rebuild</b> first: it shows, per student and subject, the future Pending classes it will remove and how many it will make.</li><li>Only future Pending classes are removed. Done classes, overdue Pending classes and other statuses stay as they are. Subscription limits and teacher clashes are still checked.</li><li>New classes get placeholder times (Group 00:00, Individual 01:00 or 02:00). The teacher sees them under 'class timings to correct' and puts in the real time.</li></ul>" },
-  'demo-bookings': { t:'Demo Bookings', b:"<ul><li>Demo bookings from the website. The tabs follow each booking: <b>New → Scheduled → Done → Converted</b> or <b>Lost</b> (or Cancelled).</li><li>New: call the family, then Confirm a teacher and time (or Schedule in Demo Register).</li><li>Scheduled: Mark done after the demo, Mark lost (with an optional reason), Reschedule or Cancel.</li><li>Done: Convert to Student creates the student record; Mark lost if they did not join. Lost cards have Reopen.</li><li><b>+ Manual Demo Booking</b>: for demos booked by phone, WhatsApp, walk-in or referral. Type the parent's name, mobile, subject and where it came from; <b>✏️ Edit</b> on its card changes the name, details or demo fee (incl. Free demo); it then works exactly like a Wix booking (ack, calls, schedule, Convert) and shows a purple <b>Manual</b> tag.</li><li>New booking: press <b>📤 Send acknowledgement</b> to thank the parent on WhatsApp (website link only). The card then shows <b>✓ Ack sent</b> with the time, so it is not sent twice.</li><li>Scheduled: <b>✏️ Change time</b> moves the same demo to a new date, time or teacher (the teacher gets a bell notification, a call note records the change, then send the new time on WhatsApp). <b>🔄 Reschedule</b> starts over from New.</li><li>Calls: after phoning a parent, press <b>+ Add call note</b> (when, what happened, what they said, and an optional <b>Call again on</b> date). Every call stays on the card, newest first; notes can be edited, never deleted. Bookings with a call due today or earlier show under <b>Calls due</b> and on the dashboard.</li><li>Booking form: each card shows what the parent filled in on the website (subject, Online / Offline, requirements, message) and the Wix order number. <b>View full form</b> shows every answer on the form (new bookings only).</li><li>Paid / Not paid: payments made on Razorpay mark the booking Paid by themselves. A payment the app could not match is shown at the top so you can pick the booking.</li></ul>" },
-  'demo-register': { t:'Demo Register', b:"<ul><li>Every demo a teacher gave, with its status: Pending, Done, Converted or Lost.</li><li>Teachers mark their own demos Done from their Dashboard. You can set any status, add a Lost reason, or go straight to Converted.</li><li><b>Link &amp; Convert</b> links the demo to the student who joined; the teacher gets a ₹100 demo bonus in that month's payroll.</li><li>Demo results shows each teacher's demos and Converted %, and why demos were lost.</li></ul>" },
+  'demo-bookings': { t:'Demo Bookings', b:"<ul><li>Demo bookings from the website. The tabs follow each booking: <b>New → Scheduled → Done → Converted</b> or <b>Lost</b> (or Cancelled).</li><li>New: call the family, then Confirm a teacher and time (or Schedule in Demo Register).</li><li>Scheduled: Mark done after the demo, Mark lost (with an optional reason), Reschedule or Cancel.</li><li>Done: Convert to Student creates the student record; Mark lost if they did not join. Lost cards have Reopen.</li><li><b>+ Manual Demo Booking</b>: for demos booked by phone, WhatsApp, walk-in or referral. Type the parent's name, mobile, subject and where it came from; <b>✏️ Edit</b> on its card changes the name, details or demo fee (incl. Free demo); it then works exactly like a Wix booking (ack, calls, schedule, Convert) and shows a purple <b>Manual</b> tag.</li><li>New booking: press <b>📤 Send acknowledgement</b> to thank the parent on WhatsApp (website link only). The card then shows <b>✓ Ack sent</b> with the time, so it is not sent twice.</li><li>Scheduled: <b>✏️ Change time</b> moves the same demo to a new date, time or teacher (the teacher gets a bell notification, a call note records the change, then send the new time on WhatsApp). <b>🔄 Reschedule</b> starts over from New.</li><li>Calls: after phoning a parent, press <b>+ Add call note</b> (when, what happened, what they said, and an optional <b>Call again on</b> date). Every call stays on the card, newest first; notes can be edited, never deleted. Bookings with a call due today or earlier show under <b>Calls due</b> and on the dashboard.</li><li>Booking form: each card shows what the parent filled in on the website (subject, Online / Offline, requirements, message) and the Wix order number. <b>View full form</b> shows every answer on the form (new bookings only).</li><li><b>Search</b>: type a parent name, mobile, email, subject, order number or teacher. Search looks through every booking, whatever its status; press a status button or ✕ Clear to go back.</li><li>The <b>Demo Register</b> is its own menu item under Daily work.</li><li>Paid / Not paid: payments made on Razorpay mark the booking Paid by themselves. A payment the app could not match is shown at the top so you can pick the booking.</li></ul>" },
+  'demo-register': { t:'Demo Register', b:"<ul><li>Every demo a teacher gave, with its status: Pending, Done, Converted or Lost.</li><li>Teachers mark their own demos Done from their Dashboard. You can set any status, add a Lost reason, or go straight to Converted.</li><li><b>Link &amp; Convert</b> links the demo to the student who joined; the teacher gets a ₹100 demo bonus in that month's payroll.</li><li><b>Search</b>: type a student name, parent mobile, teacher, subject, board or a word from the notes. It works together with the teacher, status and month filters.</li><li>Demo results shows each teacher's demos and Converted %, and why demos were lost.</li></ul>" },
   'class-log': { t:'Class Log', b:"<ul><li>Pick the date and the teacher whose class you are marking.</li><li>Choose student, subject, Group / Individual, Online / Offline and Present or Absent, then Log class. Absent still uses a class.</li><li>The student's classes left are shown, with a warning when they have none.</li><li>The list below shows the teacher's classes for the <b>Selected day</b> or the <b>Whole month</b> (with a month total).</li></ul>" },
   'expenses': { t:'Expenses', b:"<ul><li>Money the institute spends other than teacher pay: rent, electricity, internet and so on.</li><li>Add an expense with date, category, amount and an optional note. Edit or delete it from the month list.</li><li>Expenses come off fee collection in Reports → Net profit. Don't enter teacher salary here; payroll is counted separately.</li></ul>" },
   'bulk-students': { t:'Create all student logins', b:"<ul><li>Preview lists every active student who has no student login yet. Nothing is saved until you press Create.</li><li>Login ID and password are the student code (the same rule as the old SQL). When the student logs in with it, the app asks them to change the password.</li><li>Untick anyone you don't want a login for yet.</li><li>Skipped: students with no student code, or whose code is already used as another login ID.</li><li>After Create, each row has 📤 WhatsApp buttons (student mobile and parent numbers) with the message ready: app link, login ID, password. Later, open the student and use the 📤 buttons next to Login to send it again.</li></ul>" },
@@ -33007,6 +33060,7 @@ function render() {
       ['registrations', 'New registrations' + (regNewCount() ? ` (${regNewCount()})` : '')],
       ['chat', 'Communication' + (chatTotalUnread() ? ` (${chatTotalUnread()})` : '')],
       ['wixbookings', 'Demo Bookings' + (data.wixBookings.filter(b=>b.status==='New').length ? ` (${data.wixBookings.filter(b=>b.status==='New').length})` : '')],
+      ['demoregister', 'Demo Register'],
       ['democontrol', 'Demo Control Centre'],
       ['support', 'Support' + (data.supportTickets.filter(t=>t.status==='open').length ? ` (${data.supportTickets.filter(t=>t.status==='open').length})` : '')],
       ['rebuildclasses', 'Rebuild Pending Classes'],
@@ -33121,6 +33175,7 @@ function render() {
   else if (currentTab === 'audit') body = renderAuditLog();
   else if (currentTab === 'ai') body = renderAiAdmin();
   else if (currentTab === 'wixbookings') body = renderWixBookings();
+  else if (currentTab === 'demoregister') body = renderDemoRegister();
   else if (currentTab === 'democontrol') body = renderDemoControlCentre();
   else if (currentTab === 'support') body = renderAdminSupport();
   else if (currentTab === 'registrations') body = renderRegistrations();
@@ -33229,7 +33284,7 @@ async function initApp() {
   // Restore tab from URL hash (e.g. app.libeducation.com/#payroll)
   const hashTab = tabFromHash(location.hash.replace('#', ''));
   // Every Admin sidebar page must be deep-linkable. Keep this list aligned with tabGroups in render().
-  const validTabs = ['dashboard','log','registrations','chat','wixbookings','democontrol','support','rebuildclasses','questionbank',
+  const validTabs = ['dashboard','log','registrations','chat','wixbookings','demoregister','democontrol','support','rebuildclasses','questionbank',
     'fees','payroll','expenses','reports','students','attendancerewards','onboarding','setup','parents',
     'staradmin','researchmonitor','appusage','aiusage','studyplans','homework','qbmonitoring','teacherappraisal',
     'knowledgearena','users','admins','ai','audit','superadmin','admissionsintelligence','studentjourney','classdelivery',
@@ -33285,7 +33340,7 @@ setInterval(async () => {
 window.addEventListener('hashchange', function () {
   const requested = tabFromHash(location.hash.replace(/^#/, ''));
   if (!requested || !isLoggedIn) return;
-  if (currentRole === 'Admin' && ['dashboard','log','registrations','chat','wixbookings','democontrol','support','rebuildclasses','questionbank',
+  if (currentRole === 'Admin' && ['dashboard','log','registrations','chat','wixbookings','demoregister','democontrol','support','rebuildclasses','questionbank',
     'fees','payroll','expenses','reports','students','attendancerewards','onboarding','setup','parents','staradmin','researchmonitor',
     'appusage','aiusage','studyplans','homework','qbmonitoring','teacherappraisal','knowledgearena','users','admins','ai','audit',
     'superadmin','admissionsintelligence','studentjourney','classdelivery','studentengagement','revenueintelligence','teacherperformance',
@@ -33302,7 +33357,7 @@ window.addEventListener('hashchange', function () {
 
 // Load Admin Experience V2 before app startup so its dashboard/menu enhancements are ready.
 const adminV2Loader = document.createElement('script');
-adminV2Loader.src = 'admin-experience-v2.js?v=20261118-adminv2';
+adminV2Loader.src = 'admin-experience-v2.js?v=20261223-demoregister';
 adminV2Loader.onload = () => initApp();
 adminV2Loader.onerror = () => initApp(); // Existing app remains available if the enhancement asset fails.
 document.head.appendChild(adminV2Loader);
