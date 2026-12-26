@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const src=readFileSync(new URL('../index.html',import.meta.url),'utf8');
-const sql=readFileSync(new URL('../supabase/migrations/20261226133359_enrolment_status_controls.sql',import.meta.url),'utf8');
+const sql=readFileSync(new URL('../supabase/migrations/20261226191028_enrolment_status_controls.sql',import.meta.url),'utf8');
 const cut=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,a);return src.slice(i,j);};
 const student={id:'student',name:'Test',classTypePreference:'Group'}, kakali={id:'h1',name:'Hindi',teacherId:'t1'}, meghna={id:'h2',name:'Hindi',teacherId:'t2'};
 const data={students:[student],subjects:[kakali,meghna],studentSubjects:[
