@@ -9883,6 +9883,8 @@ async function logout(options = {}) {
     if (currentUserId) await logLoginEvent('logout', currentUsername);
     await sb.auth.signOut();
   }
+  regClearRecent();
+  for (const id of Object.keys(regDone)) delete regDone[id];
   resetResearchState();
   resetTeacherPendingExtra();
   resetStarState();
@@ -16102,7 +16104,7 @@ async function actuallySaveSessionEdit(id, count, date) {
 // so Teachers & Subjects (key 'setup') shows as #teachers-subjects. Old #users links still work.
 const TAB_HASH = { users: 'setup', setup: 'teachers-subjects', onboarding: 'student-onboarding' };
 function tabFromHash(h) { const k = Object.keys(TAB_HASH).find(k => TAB_HASH[k] === h); return k || h; }
-function setTab(t) { if (currentTab==='students' && t!=='students') resetStudentMaintSchedule(); if (currentTab==='setup' && t!=='setup') discardWeeklyPatternShortcut(); currentTab = t; if (t === 'setup' && setupSubTab === 'frequency') loadClassFrequencyRows().then(() => render()); trackUse('tab:' + t, true); location.hash = TAB_HASH[t] || t; window.scrollTo(0, 0); mobileTabMenuOpen = false; addConfirmMsg = { teacher: '', student: '' }; saveConfirmMsg = { teacher: '', subject: '' }; parentAddMsg = ''; addingChildToParentId = null; wixBookingsMsg = ''; wixBookingActionId = null; wixBookingEditId = null; wixBookingEditDraft = {}; if (t !== 'demoregister') { wixBookingFromId = null; } render(); if (t === 'audit') { loadAuditLog(); loadLoginLog(); } if (t === 'users') loadAllAnnouncementsAdmin(); if (t === 'wixbookings' || t === 'demoregister') loadWixBookings().then(() => render()); if (t === 'democontrol') loadDemoControlCentre(); if (t === 'registrations') { regMsg = ''; loadRegistrations().then(() => render()); } if (t === 'fees') { rzpFeeMsg = ''; loadRazorpayFeePayments().then(() => render()); } if (t === 'studyplans') { adminStudyPlanFilterTeacherId=''; adminStudyPlanFilterSubjectId=''; adminStudyPlanFilterStudent=''; tbAdminEditId=''; tbAdminMsg=''; Promise.all([loadStudyPlans(), loadTextbookLibrary()]).then(()=>render()); } if (t === 'homework') { adminHwFilterTeacherId=''; adminHwFilterStudentId=''; adminHwFilterStatus=''; adminHwFilterStudent=''; loadHomework().then(()=>render()); }
+function setTab(t) { if (currentTab==='registrations' && t!=='registrations') regClearRecent(); if (currentTab==='students' && t!=='students') resetStudentMaintSchedule(); if (currentTab==='setup' && t!=='setup') discardWeeklyPatternShortcut(); currentTab = t; if (t === 'setup' && setupSubTab === 'frequency') loadClassFrequencyRows().then(() => render()); trackUse('tab:' + t, true); location.hash = TAB_HASH[t] || t; window.scrollTo(0, 0); mobileTabMenuOpen = false; addConfirmMsg = { teacher: '', student: '' }; saveConfirmMsg = { teacher: '', subject: '' }; parentAddMsg = ''; addingChildToParentId = null; wixBookingsMsg = ''; wixBookingActionId = null; wixBookingEditId = null; wixBookingEditDraft = {}; if (t !== 'demoregister') { wixBookingFromId = null; } render(); if (t === 'audit') { loadAuditLog(); loadLoginLog(); } if (t === 'users') loadAllAnnouncementsAdmin(); if (t === 'wixbookings' || t === 'demoregister') loadWixBookings().then(() => render()); if (t === 'democontrol') loadDemoControlCentre(); if (t === 'registrations') { regMsg = ''; loadRegistrations().then(() => render()); } if (t === 'fees') { rzpFeeMsg = ''; loadRazorpayFeePayments().then(() => render()); } if (t === 'studyplans') { adminStudyPlanFilterTeacherId=''; adminStudyPlanFilterSubjectId=''; adminStudyPlanFilterStudent=''; tbAdminEditId=''; tbAdminMsg=''; Promise.all([loadStudyPlans(), loadTextbookLibrary()]).then(()=>render()); } if (t === 'homework') { adminHwFilterTeacherId=''; adminHwFilterStudentId=''; adminHwFilterStatus=''; adminHwFilterStudent=''; loadHomework().then(()=>render()); }
   if (t === 'questionbank') { qbSubTab='review'; qbFilterType=''; qbFilterDifficulty=''; qbFilterChapter=''; qbFilterSearch='';qbFilterDup=false;qbFilterZero=false;qbFilterOld=false;qbFilterTopic=''; qbFilterBoard=''; qbFilterSubject=''; qbFilterGrade=''; qbEditId=null; loadQBQuestions(); loadQbPapers(); }
   if (t === 'qbmonitoring') loadQuestionBankMonitoring();
   if (t === 'staradmin') { starAdminOpen = true; loadStarExtras(true); }
@@ -32119,7 +32121,31 @@ function renderAdminSupport() {
 const REGISTER_URL = 'https://app.libeducation.com/register.html';
 let regReady = true, regFilter = 'New', regSearch = '', regDateFrom = '', regDateTo = '', regDuplicatesOnly = false, regMsg = '', regTicked = new Set(), regRejectId = '', regAcceptId = '', regAcceptDraft = {}, regBusy = false, regSendTo = '';
 let regFeeDrafts = {};
-const regDone = {};   // registration id -> { message, phones, studentId, notes } (this session only)
+const regDone = {};   // registration id -> { message, phones, studentId, studentCode, notes, recent } (this session only)
+let regRecentEpoch = 0;
+function regClearRecent() {
+  regRecentEpoch++;
+  for (const done of Object.values(regDone)) delete done.recent;
+}
+function regRememberAccepted(r, studentId, studentCode, details, epoch) {
+  // Only a confirmed database acceptance reaches here; never present an actionable New form.
+  r.status = 'Accepted'; r.student_id = studentId;
+  regTicked.delete(r.id);
+  const done = regDone[r.id] = {...details, studentId, studentCode: studentCode || ''};
+  if (epoch === regRecentEpoch && currentTab === 'registrations' && regFilter === 'New') done.recent = { ...r };
+}
+function regRecentAcceptedHtml() {
+  const recent = Object.values(regDone).filter(d => d.recent);
+  if (!recent.length) return '';
+  return `<div class="card"><h3>Accepted just now</h3><div class="hint">These confirmations stay here until you switch tabs or refresh. The registrations are already accepted.</div>${recent.map(d => `<div style="padding:10px 0;border-top:1px solid var(--line)"><b>${esc(d.recent.student_name)}</b> <span class="tag">Accepted</span><div>${regStudentIdHtml(d.recent)}</div>${d.phones.map(n=>waButtonHtml(n, '📤 '+esc(n), d.message)).join(' ')}${d.notes.length ? `<div class="hint" style="color:var(--brick)">${d.notes.map(esc).join('<br>')}</div>` : ''}</div>`).join('')}</div>`;
+}
+function regStudentIdHtml(r) {
+  const st = r.student_id ? data.students.find(s=>s.id===r.student_id) : null;
+  const done = regDone[r.id];
+  const code = (st && st.code) || (done && done.studentId===r.student_id && done.studentCode) || '';
+  if (!code) return '<b>Student ID:</b> <span class="hint" style="color:var(--brick)">'+(r.student_id?'Not available — refresh or check Student Maintenance.':'No linked student.')+'</span>';
+  return `<b>Student ID:</b> ${st ? `<button class="btn-small btn-primary" onclick="regOpenStudent('${escAttr(st.id)}','subjects')" title="Open Student Maintenance">${esc(code)}</button>` : `<b>${esc(code)}</b> <span class="hint">Refresh to open student.</span>`}`;
+}
 async function loadRegistrations() {
   if (currentRole !== 'Admin') { data.registrations = []; return; }
   const { data: rows, error } = await sb.from('registrations').select('*').order('created_at', { ascending: false }).limit(500);
@@ -32244,7 +32270,7 @@ function regFlags(r) {
 function regLinkMessage() {
   return ['Hello from LIB Education!', '', 'Please fill in this short form to register your child for classes:', REGISTER_URL, '', 'We will call you after we get it.'].join('\n');
 }
-function regSetFilter(f) { if (regBusy) return; regFilter = f; regTicked = new Set(); regRejectId = ''; regAcceptId = ''; render(); }
+function regSetFilter(f) { if (regBusy) return; if (f !== regFilter) regClearRecent(); regFilter = f; regTicked = new Set(); regRejectId = ''; regAcceptId = ''; render(); }
 function regSetListFilter(key, value) { if (regBusy) return; if (key === 'search') regSearch = value; if (key === 'from') regDateFrom = value; if (key === 'to') regDateTo = value; if (key === 'duplicates') regDuplicatesOnly = value; regTicked = new Set(); regAcceptId = ''; regRejectId = ''; render(); }
 function regToggle(id, on) { if (on) regTicked.add(id); else regTicked.delete(id); render(); }
 function regToggleAll(on, ids) { ids.split(',').filter(Boolean).forEach(id => on ? regTicked.add(id) : regTicked.delete(id)); render(); }
@@ -32543,7 +32569,7 @@ function regOriginalFormHtml(r) {
 async function regAccept(id, conversionMode = 'without') {
   const r = data.registrations.find(x => x.id === id);
   if (currentRole !== 'Admin' || !r || r.status !== 'New' || r.archived || regBusy || regAcceptId !== id) return;
-  const d = regAcceptDraft, name = (d.name || '').trim();
+  const d = regAcceptDraft, name = (d.name || '').trim(), recentEpoch = regRecentEpoch;
   const linking = conversionMode === 'link' || conversionMode === 'link-convert';
   if (d.acceptanceMode !== (linking ? 'link' : 'create') || (r.student_id && !linking)) { regMsg = 'Choose how to accept this registration first.'; render(); return; }
   if (!linking && (!name || !isValidPersonName(name))) { regMsg = "Type the student's name (no numbers)."; render(); return; }
@@ -32584,7 +32610,7 @@ async function regAccept(id, conversionMode = 'without') {
       catch (e) { result = {ok:false,message:'Could not complete demo conversion. Review the demo before retrying.'}; }
       if (!result.ok) notes.push('Registration accepted; demo conversion needs attention: '+result.message);
     }
-    regDone[id] = { studentId:selected.id, phones:[], notes, linkedOnly:true };
+    regRememberAccepted(r, selected.id, selected.code, { phones:[], notes, linkedOnly:true }, recentEpoch);
     regAcceptId = ''; regLastAcceptedId = selected.id;
     regMsg = regReviewRowLabel(selected) + ' linked. Registration accepted. Existing student details and accounts were unchanged.' +
       (chosenDemo ? (result && result.ok ? ' Selected demo converted or already converted to this student.' + (result.message||'') : ' Demo conversion did not complete; review the demo.') : ' No demo conversion performed.');
@@ -32692,14 +32718,14 @@ async function regAccept(id, conversionMode = 'without') {
     conversionResult = await convertDemoForStudent(selectedDemo.id, studentId, { navigate: false });
     if (!conversionResult.ok) notes.push('Registration accepted and student linked, but demo conversion needs attention: ' + conversionResult.message);
   }
-  regDone[id] = { studentId, phones, notes, message: regWelcomeMessage(r, row.name, parentLine, studentLine) };
-  regBusy = false; regAcceptId = ''; regLastAcceptedId = studentId;
+  regRememberAccepted(r, studentId, row.student_code || row.code, { phones, notes, message: regWelcomeMessage(r, row.name, parentLine, studentLine) }, recentEpoch);
+  regAcceptId = ''; regLastAcceptedId = studentId;
   regMsg = row.name + (row.student_code || row.code ? ' (' + (row.student_code || row.code) + ')' : '') + (isNewStudent ? ' created' : ' linked to the existing student record') + '. Registration accepted.' + (conversionMode === 'convert' ? (conversionResult && conversionResult.ok ? ' Demo converted; ₹100 bonus will appear in payroll.' + conversionResult.message : ' Demo conversion did not complete; see the note on this registration and retry after review.') : ' No demo conversion was performed.');
   trackUse('registration-accept');
   await loadRegistrations();
   const cacheRefresh = await regRefreshStudentCache(studentId);
   if (!cacheRefresh.ok) notes.push('Student created/linked, but the local student list could not be refreshed: ' + cacheRefresh.error + '. Refresh the page to verify.');
-  if (conversionResult && conversionResult.ok) { regOpenStudent(studentId); addConfirmMsg.student = 'Registration accepted and matching demo converted. ₹100 bonus will appear in payroll.' + conversionResult.message; render(); } else render();
+  regBusy = false; render();
 }
 async function regRefreshStudentCache(studentId) {
   // Acceptance can complete while the page's student list is stale. Fetch this linked
@@ -32904,7 +32930,7 @@ function regCardHtml(r) {
   } else if (r.status === 'Accepted') {
     const demos = st ? regDemoCandidates(r, st.id) : [];
     const demoBlock = demos.length ? `<div style="margin-top:8px;padding:8px;background:#f6f3ea;border:1px solid var(--line);border-radius:6px"><b style="font-size:12px">Possible demo records (${demos.length})</b><div class="hint" style="font-size:11px">Name and contact details suggest a match. Confirm each link individually. Linking does not convert the demo or trigger a bonus.</div>${demos.map(dl=>`<div class="row-form" style="margin-top:5px"><span style="font-size:12px">${esc(dayDate(dl.date))} · ${esc(dl.studentName)} · ${esc(dl.status)}${dl.linkedStudentId===st.id?' · Already linked': ''}</span>${dl.linkedStudentId===st.id?'<span class="hint">Linked</span>':r.archived?'':`<button class="btn-small" onclick="regLinkDemo('${r.id}','${dl.id}')">Link this demo</button>`}</div>`).join('')}</div>` : (st ? '<div class="hint" style="margin-top:6px">No matching demo record found. This registration can proceed as a direct admission.</div>' : '');
-    action = `<div class="row-form" style="margin-top:8px">${st ? `<button class="btn-small btn-primary" onclick="regOpenStudent('${st.id}','subjects')" title="Opens the student's Subjects &amp; Classes tab">Open ${esc(st.name)}${st.code ? ' (' + esc(st.code) + ')' : ''}</button>` : '<span class="hint">Student no longer found.</span>'}
+    action = `<div class="row-form" style="margin-top:8px">${regStudentIdHtml(r)}${st && !st.code ? ` <button class="btn-small" onclick="regOpenStudent('${st.id}','subjects')">Open student</button>` : ''}
       ${done ? done.phones.map(n => waButtonHtml(n, '📤 ' + esc(n), done.message)).join(' ') : ''}</div>
       ${demoBlock}
       ${done && done.notes.length ? `<div class="hint" style="color:var(--brick)">${done.notes.map(esc).join('<br>')}</div>` : ''}
@@ -32959,7 +32985,7 @@ function renderRegistrations() {
   const header = `<div class="card">
     <h2>Registrations ${helpBtn('registrations')}</h2>
     <div class="row-form" aria-label="Registration sections">${tabs.map(([key,label])=>`<button class="btn-small ${regFilter===key?'btn-primary':''}" ${regBusy?'disabled':''} aria-pressed="${regFilter===key}" onclick="regSetFilter('${key}')">${label}${key in counts?' ('+counts[key]+')':key==='Quotes'?' ('+prospectQuotes.length+')':''}</button>`).join('')}
-      <button class="btn-small" style="margin-left:auto" ${regBusy?'disabled':''} onclick="loadRegistrations().then(()=>{regMsg='';render()})">↻ Refresh</button>
+      <button class="btn-small" style="margin-left:auto" ${regBusy?'disabled':''} onclick="regClearRecent();loadRegistrations().then(()=>{regMsg='';render()})">↻ Refresh</button>
     </div>
     ${regMsg?`<div class="hint" role="status" style="color:${/Registration accepted\.|^Checking|^\d+ form/.test(regMsg)?'var(--forest)':'var(--brick)'}">${esc(regMsg)}${regLastAcceptedId && /Registration accepted\./.test(regMsg) && data.students.some(x=>x.id===regLastAcceptedId)?` <button class="btn-small btn-primary" onclick="regOpenStudent('${regLastAcceptedId}','subjects')">Open student</button>`:''}</div>`:''}
   </div>`;
@@ -32982,13 +33008,14 @@ function renderRegistrations() {
 `;
   if (regFilter === 'Quotes') return header + `<div class="card"><h3>Saved fee quotes</h3>${prospectQuoteLogHtml()}</div>`;
   if (!regReady) return header + `<div class="card"><div class="hint" style="color:var(--brick)">The registrations table is not set up yet. Run SQL 67 (67-student-registrations.sql) in Supabase → SQL Editor, then press ↻ Refresh.</div></div>`;
-  const list = all.filter(r => (regFilter === 'Archived' ? r.archived : !r.archived && r.status === regFilter) && regListMatches(r));
+  const recentHtml = regFilter === 'New' ? regRecentAcceptedHtml() : '';
+  const list = all.filter(r => (regFilter === 'Archived' ? r.archived : !r.archived && r.status === regFilter) && !(regFilter === 'New' && regDone[r.id]?.recent) && regListMatches(r));
   const tickable = list.filter(r=>!r.archived).map(r=>r.id);
   const ticked = tickable.filter(id=>regTicked.has(id));
   const bulk = tickable.length ? `<div class="row-form"><label><input type="checkbox" ${ticked.length && ticked.length===tickable.length?'checked':''} ${regBusy?'disabled':''} onchange="regToggleAll(this.checked,'${tickable.join(',')}')"> Tick all</label>
     ${regFilter==='New'?`<button class="btn-small" ${ticked.length && !regBusy?'':'disabled'} onclick="regRejectTicked()">✗ Reject ticked (${ticked.length})</button>`:''}
     <button class="btn-small" ${ticked.length && !regBusy?'':'disabled'} onclick="regArchiveTicked()">🗄 Archive ticked (${ticked.length})</button></div>`:'';
-  return header + `<div class="card">
+  return header + recentHtml + `<div class="card">
     <div class="row-form">
       <input type="search" ${regBusy?'disabled':''} value="${escAttr(regSearch)}" placeholder="Student / parent / mobile / code" oninput="regSearch=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();regSetListFilter('search',this.value)}">
       <button class="btn-small" ${regBusy?'disabled':''} onclick="regSetListFilter('search',regSearch)">Search</button>
