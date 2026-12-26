@@ -3,7 +3,7 @@ on:
   pull_request:
     paths:
       - index.html
-      - 'supabase/migrations/20261226133359_enrolment_status_controls.sql'
+      - 'supabase/migrations/20261226191028_enrolment_status_controls.sql'
       - scripts/check-enrolment-status.mjs
       - scripts/check-enrolment-status.sql
       - .github/workflows/enrolment-status.yml
@@ -11,7 +11,7 @@ on:
     branches: [main]
     paths:
       - index.html
-      - 'supabase/migrations/20261226133359_enrolment_status_controls.sql'
+      - 'supabase/migrations/20261226191028_enrolment_status_controls.sql'
       - scripts/check-enrolment-status.mjs
       - scripts/check-enrolment-status.sql
       - .github/workflows/enrolment-status.yml
