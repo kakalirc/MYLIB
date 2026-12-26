@@ -20,7 +20,7 @@ insert into subjects values ('00000000-0000-0000-0000-000000000021','Hindi','000
 insert into student_subjects(student_id,subject_id) select '00000000-0000-0000-0000-000000000001',id from subjects;
 insert into student_subject_frequency(id,student_id,subject_id,weekly_times,monday_count,tuesday_count,wednesday_count,thursday_count,friday_count,saturday_count,sunday_count) select gen_random_uuid(),'00000000-0000-0000-0000-000000000001',id,'{}'::jsonb,1,0,0,0,0,0,0 from subjects;
 insert into subscriptions(student_id,subject_id,type,kind,classes) select '00000000-0000-0000-0000-000000000001',id,'Group','Payment',1 from subjects;
-\ir ../supabase/migrations/20261226133359_enrolment_status_controls.sql
+\ir ../supabase/migrations/20261226191028_enrolment_status_controls.sql
 grant usage on schema public,auth to authenticated;
 grant select,insert,update on all tables in schema public to authenticated;
 set role authenticated;
