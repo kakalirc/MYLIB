@@ -28,26 +28,26 @@ const mockQuery=(table)=>{
   };return query;
 };
 const context=vm.createContext({
-  currentRole:'Admin',currentUserId:'admin',data:base(),regAcceptId:'',regRejectId:'',regAcceptDraft:{},regBusy:false,regMsg:'',regLastAcceptedId:'',regDone:{},
+  currentRole:'Admin',currentUserId:'admin',currentTab:'registrations',regRecentEpoch:0,data:base(),regAcceptId:'',regRejectId:'',regAcceptDraft:{},regBusy:false,regMsg:'',regLastAcceptedId:'',regDone:{},
   regFilter:'New',regSearch:'',regDateFrom:'',regDateTo:'',regDuplicatesOnly:false,regCallsReady:false,regCallsDueOnly:false,regCallDueOn:()=>'',regCallLogHtml:()=>'',regTicked:new Set(),regReady:true,regSendTo:'',
   prospectQuotes:[],regProspectOriginalOpenFor:'',grades:[],boards:[],FAMILY_MAX_CHILDREN:6,
   phoneKey:n=>{const x=String(n??'').replace(/\D/g,'');return x.length>=10?x.slice(-10):'';},
   byName:xs=>xs.slice().sort((a,b)=>a.name.localeCompare(b.name)),
   isValidPersonName:n=>!!n&&!/\d/.test(n),regGuessAcademicYear:()=>'',regGradeName:()=>'',regBoardName:()=>'',dayDate:x=>x,
   esc:x=>String(x??''),escAttr:x=>String(x??''),render(){},trackUse(){},
-  helpBtn:()=>'',prospectQuoteLogHtml:()=>'<div>Quote history</div>',REGISTER_URL:'https://example.test/register',
+  helpBtn:()=>'',regFlags:()=>[],copyBtnHtml:()=>'',waButtonHtml:()=>'',subjectsForStudent:()=>[],prospectQuoteLogHtml:()=>'<div>Quote history</div>',REGISTER_URL:'https://example.test/register',
   regWelcomeMessage:()=>'',regRefreshStudentCache:async()=>({ok:true}),
   loadRegistrations:async()=>{},loadDemoLogs:async()=>{},convertDemoForStudent:async()=>{writes.push({table:'DEMO_CONVERSION'});return {ok:true,message:''};},
   regOpenStudent(){},addConfirmMsg:{},callAdminFunction:async()=>{writes.push({table:'LOGIN'});return {data:{userId:'login'},error:null};},
   sb:{from:mockQuery},confirm:s=>{confirms.push(s);return confirmAnswer;},
   demoLinkMsg:''
 });
-vm.runInContext(cut('function regPhones(', 'function regFamilyLogin(')+cut('function regOpenAccept(', 'async function regLinkDemo(')+cut('async function regAccept(', 'async function regRefreshStudentCache(')+cut('function regListMatches(', 'function helpPanelHtml(')+cut('const demoCreateInFlight', '// Search box only refills'),context);
+vm.runInContext(cut('function regClearRecent(', 'async function loadRegistrations(')+cut('function regSetFilter(', 'function regSetListFilter(')+cut('function regPhones(', 'function regFamilyLogin(')+cut('function regOpenAccept(', 'async function regLinkDemo(')+cut('async function regAccept(', 'async function regRefreshStudentCache(')+cut('function regCardHtml(', 'function helpPanelHtml(')+cut('const demoCreateInFlight', '// Search box only refills'),context);
 // Replace the real read helper with a controlled server snapshot only in the test sandbox.
 context.regReadIdentityContext=async()=>refreshError?{error:{message:refreshError}}:{context:fresh};
 function reset(cached,server=cached) {
   context.data=cached;fresh=server;live={...cached.registrations[0]};writes=[];confirms=[];confirmAnswer=true;refreshError=null;conflict=false;
-  context.regAcceptId='';context.regBusy=false;context.regMsg='';context.regAcceptDraft={};context.regDone={};context.regFilter='New';
+  context.regAcceptId='';context.regBusy=false;context.regMsg='';context.regAcceptDraft={};context.regDone={};context.regTicked=new Set();context.regFilter='New';context.currentTab='registrations';
 }
 function open(mode=''){context.regOpenAccept('reg1',mode);return context.regAcceptDraft;}
 let d=base();d.students=[student];d.demoLogs=[demo];reset(d);
@@ -64,6 +64,14 @@ assert.equal(writes[0].payload.student_id,'s1');
 assert.equal(writes[0].payload.status,'Accepted');
 assert(writes[0].filters.some(x=>x[0]==='student_id'&&x[1]===null));
 assert.equal(confirms.length,1);
+// Accepted confirmation is retained but cannot be bulk rejected, and the accepted tab resolves its saved ID.
+let acceptedHtml=context.renderRegistrations();
+assert.match(acceptedHtml,/Accepted just now/);assert.match(acceptedHtml,/Student ID:.*STU0001/);
+assert(!acceptedHtml.includes("regOpenAccept('reg1'"));assert(!acceptedHtml.includes('Reject ticked'));
+assert.equal(context.data.registrations.filter(r=>r.status==='New').length,0);
+await context.regAccept('reg1','link');assert.equal(writes.length,1,'accepted form cannot be accepted twice');
+context.regSetFilter('Accepted');acceptedHtml=context.renderRegistrations();assert.match(acceptedHtml,/Student ID:.*STU0001/);assert.match(acceptedHtml,/regOpenStudent\('s1','subjects'\)/);assert(!acceptedHtml.includes('Accepted just now'));
+context.regSetFilter('New');assert(!context.renderRegistrations().includes('Accepted just now'));
 // An existing student with an unconverted demo can be accepted with explicit conversion.
 d=base();d.students=[{...student,mobileNumber:form.parent_mobile}];d.demoLogs=[{...demo,status:'Done',linkedStudentId:''}];reset(d);open('link');context.regAcceptDraft.existingStudentId='s1';context.regAcceptDraft.demoId='d1';await context.regAccept('reg1','link-convert');assert.equal(writes[0].table,'registrations');assert.equal(writes[1].table,'DEMO_CONVERSION');assert.equal(writes.length,2);assert.equal(live.student_id,'s1');
 // The already converted demo cannot be explicitly converted a second time.
@@ -93,6 +101,20 @@ reset(server);open('link');refreshError='network';await context.regAccept('reg1'
 d=base();d.students=[student];d.registrations[0].student_id='s1';reset(d);assert.equal(open('create').acceptanceMode,'link');await context.regAccept('reg1','without');assert.equal(writes.length,0);
 // New-student workflow still inserts a student and accepts the form, with optional logins disabled here.
 d=base();reset(d);open('create');Object.assign(context.regAcceptDraft,{parentLogin:false,studentLogin:false});await context.regAccept('reg1','without');assert.equal(writes[0].table,'students');assert.equal(writes.filter(w=>w.table==='registrations').length,2);assert.equal(live.status,'Accepted');
+assert.match(context.renderRegistrations(),/Student ID:.*STU9999/);
+context.regClearRecent();assert(!context.renderRegistrations().includes('Accepted just now'));
+context.regSetFilter('Accepted');assert.match(context.renderRegistrations(),/Student ID:.*STU9999/);
+// Persistent ID works after a fresh page load with no in-memory acceptance result.
+context.regDone={};assert.match(context.renderRegistrations(),/Student ID:.*STU9999/);
+// Missing linkage is explicit, never a guessed student ID.
+context.data.registrations[0].student_id=null;assert.match(context.renderRegistrations(),/No linked student/);
+// A successful new-student demo conversion must also stay in Registrations.
+d=base();d.demoLogs=[{...demo,status:'Done',linkedStudentId:''}];reset(d);open('create');
+Object.assign(context.regAcceptDraft,{parentLogin:false,studentLogin:false,demoId:'d1'});
+let navigated=false;context.regOpenStudent=()=>{navigated=true;};
+await context.regAccept('reg1','convert');
+assert.equal(live.status,'Accepted');assert(writes.some(w=>w.table==='DEMO_CONVERSION'));
+assert(!navigated);assert.match(context.renderRegistrations(),/Student ID:.*STU9999/);
 // Reverse direction: a stale demo cannot create another student, and a name match requires explicit confirmation.
 d=base();d.demoLogs=[{...demo,status:'Done',linkedStudentId:''}];server=base();server.demoLogs=[demo];server.students=[student];reset(d,server);await context.createAndLinkDemo('d1','Test Student');assert.equal(writes.length,0);assert.match(context.demoLinkMsg,/already been converted/);
 server=base();server.demoLogs=d.demoLogs;server.students=[student];reset(d,server);confirmAnswer=false;await context.createAndLinkDemo('d1','Test Student');assert.equal(writes.length,0);assert.match(confirms[0],/Possible existing student/);
