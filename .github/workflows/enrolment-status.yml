@@ -1,0 +1,45 @@
+name: Enrolment status safety
+on:
+  pull_request:
+    paths:
+      - index.html
+      - 'supabase/migrations/20261226191028_enrolment_status_controls.sql'
+      - scripts/check-enrolment-status.mjs
+      - scripts/check-enrolment-status.sql
+      - .github/workflows/enrolment-status.yml
+  push:
+    branches: [main]
+    paths:
+      - index.html
+      - 'supabase/migrations/20261226191028_enrolment_status_controls.sql'
+      - scripts/check-enrolment-status.mjs
+      - scripts/check-enrolment-status.sql
+      - .github/workflows/enrolment-status.yml
+permissions:
+  contents: read
+jobs:
+  enrolment-safety:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only-password
+          POSTGRES_DB: enrolment_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/check-enrolment-status.mjs
+      - name: Run isolated PostgreSQL status and migration tests
+        env:
+          PGPASSWORD: fixture-only-password
+        run: psql -h localhost -U postgres -d enrolment_test -v ON_ERROR_STOP=1 -f scripts/check-enrolment-status.sql
