@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const names = ["phoneKey","familyIndex","familyKeyOf","familyMembers","familyPendingRequests","familyParentName","familyPhoneList","familyPhones","familyNoDiscount","bulkTierFor","bulkDiscountFor","familyDiscountRequests","requestDiscountOf","discountLabel","familyDiscountSaved","familyFeeMessage","familyPaymentSignature","startMarkAllPaid","cancelMarkAllPaid","familyPaymentSelected","familyPaymentTotal","toggleFamilyPaymentRequest","markAllPaidFormHtml","confirmMarkAllPaid","settlePlan","settlePlanText","settleConfirm","applySettlePlan","studentFeeRequestsListHtml","pendingFeeRequests","studentSubscribed","studentUsed","studentRemaining","openReceipt"];
+const names = ["phoneKey","familyIndex","familyKeyOf","familyMembers","familyPendingRequests","familyParentName","familyPhoneList","familyPhones","familyNoDiscount","bulkTierFor","bulkDiscountFor","familyDiscountRequests","requestDiscountOf","discountLabel","familyDiscountSaved","familyFeeMessage","familyPaymentSignature","startMarkAllPaid","cancelMarkAllPaid","familyPaymentSelected","familyPaymentTotal","toggleFamilyPaymentRequest","markAllPaidFormHtml","confirmMarkAllPaid","settlePlan","settlePlanText","settleConfirm","applySettlePlan","studentFeeRequestsListHtml","pendingFeeRequests","studentSubscribed","studentUsed","studentRemaining","openReceipt","rzpFeeWaiting","rzpNamesTyped","rzpFeeSuggest","rzpFeeFamilyLabel","refreshRazorpayFeeData","refreshRazorpayFeeScreen","rzpFeeFamilies","openRazorpayFeeDemand","confirmRazorpayFee","confirmRazorpayFeePick","rzpFeeDismissedHtml","razorpayFeeBoxHtml","rzpNotesText"];
 function extract(name) {
   const lines = html.split('\n');
   const i = lines.findIndex(l => l.startsWith('function '+name+'(') || l.startsWith('async function '+name+'('));
@@ -23,7 +23,9 @@ const esc=x=>String(x??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"
 const render=()=>{}, alert=x=>alerts.push(x), confirm=()=>true, rupees=n=>'₹'+n, studentName=id=>data.students.find(s=>s.id===id)?.name||id, studentNameWithCode=studentName, studentMaintenanceLink=(id,label)=>esc(label), subjectName=id=>id, subject=id=>({name:id});
 const phoneNumbersFor=(id,type)=>data.studentPhoneNumbers.filter(p=>p.studentId===id&&p.type===type), requestMonthLong=()=>'', joinAnd=a=>a.join(' and '), parentWhyOf=()=>'', studentPoolRemainingForSubject=()=>0, requestIgnoredLeft=()=>false, remainingText=()=>'', inrText=n=>'₹'+n;
 const markPaidFormHtml=()=>'', feeSettlementErrorsHtml=()=>'',billSeparatelyHtml=()=>'',familyWaChips=(id,msg)=>esc(msg),familyReminderHtml=()=>'', requestDiscountHint=()=>'', savedAtHtml=()=>'', calcNoteHtml=()=>'', paymentInitiated=()=>false;
-const loadStudentsAndSubscriptions=async()=>{}, repriceFamilyRequests=async()=>'', aiOn=()=>false;
+let refreshHook=null, refreshOk=true, gatewayOk=true, rzpFeePayments=[], rzpFeePick={}, rzpFeeUnticked={}, rzpFeeBusy=false, rzpFeeMsg='', rzpFeeShowDismissed=false, currentTab='fees', openedStudent='', openedTab='';
+const loadStudentsAndSubscriptions=async()=>{ if(refreshHook){const run=refreshHook;refreshHook=null;await run();}return {ok:refreshOk}; }, loadRazorpayFeePayments=async()=>gatewayOk, repriceFamilyRequests=async()=>'', aiOn=()=>false;
+const openStudentFromReport=async(id,label)=>{openedStudent=id;assert.equal(label,'Razorpay fee confirmation');},setStudentMaintTab=tab=>{openedTab=tab;};
 const sb={rpc:async(name,args)=>{
   assert.equal(name,'settle_fee_request'); calls.push(args);
   if(waitRpc) { waitRpc=false; await new Promise(r=>release=r); }
@@ -65,7 +67,46 @@ reset();startMarkAllPaid('a');waitRpc=true;const first=confirmMarkAllPaid();awai
 reset();data.subscriptions[0].baseAmount=null;startMarkAllPaid('a');elements.markAllPaidAmount.value='100';await confirmMarkAllPaid();assert.equal(calls.length,0);assert(alerts.length);
 reset();currentRole='Parent';startMarkAllPaid('a');await confirmMarkAllPaid();assert.equal(calls.length,0);
 reset();data.subscriptions[0].kind='Payment';assert(studentFeeRequestsListHtml(data.students[0],[],true).includes('Record Family Payment'));
-console.log('Family fee management regression checks passed (mock database; no production writes).');
+// Razorpay receipt before fee demand: family must be selectable and no payment recorded prematurely.
+function resetRazorpay(){
+  reset(); data.subscriptions=[]; rzpFeePayments=[{id:'pay_test',amount:3000,contact:'9876543210',captured_at:'2026-12-27T20:00:00Z',match_status:'unmatched'}];
+  refreshHook=null;refreshOk=true;gatewayOk=true;rzpFeePick={pay_test:'a'};rzpFeeUnticked={};rzpFeeMsg='';rzpFeeBusy=false;openedStudent='';openedTab='';
+}
+const lateRequest=()=>({id:'late-request',studentId:'a',subjectId:'Hindi',type:'Group',date:'2027-01-01',classes:10,amountPaid:3000,kind:'Request'});
+resetRazorpay();
+assert(rzpFeeFamilies().some(f=>f.k==='a'&&f.count===0));
+assert(razorpayFeeBoxHtml().includes('Create fee demand')&&razorpayFeeBoxHtml().includes('No pending fee demand'));
+await openRazorpayFeeDemand('pay_test','c');assert.equal(openedStudent,'');
+await openRazorpayFeeDemand('pay_test','a');assert.equal(openedStudent,'a');assert.equal(openedTab,'fees');
+await confirmRazorpayFee('pay_test','a',['late-request']);assert.equal(calls.length,0);
+refreshHook=()=>{data.subscriptions.push(lateRequest());};
+await refreshRazorpayFeeScreen();
+assert(rzpFeeFamilies().some(f=>f.k==='a'&&f.count===1&&f.total===3000));
+assert(rzpFeeSuggest(rzpFeePayments[0]).options.some(o=>o.reqs[0].id==='late-request'));
+assert(razorpayFeeBoxHtml().includes('Mark ticked paid'));
+await confirmRazorpayFee('pay_test','a',['late-request']);
+assert.equal(calls.length,1);assert.equal(calls[0].p_request_id,'late-request');assert.equal(calls[0].p_payment.payment_reference,'pay_test');
+assert.equal(calls[0].p_payment.date,'2026-12-28');
+assert.equal(rzpFeeWaiting().length,0);assert.equal(studentRemaining('a','Hindi','Group'),10);
+await confirmRazorpayFee('pay_test','a',['late-request']);assert.equal(calls.length,1);
+resetRazorpay();data.subscriptions.push(lateRequest());
+refreshHook=()=>{data.subscriptions.push({...lateRequest(),id:'already-recorded',studentId:'c',kind:'Payment',paymentReference:'pay_test'});};
+await confirmRazorpayFee('pay_test','a',['late-request']);assert.equal(calls.length,0);assert(rzpFeeMsg.includes('already been used'));
+resetRazorpay();data.subscriptions.push(lateRequest());refreshHook=()=>{data.subscriptions[0].amountPaid=3200;};
+await confirmRazorpayFee('pay_test','a',['late-request']);assert.equal(calls.length,0);assert(rzpFeeMsg.includes('changed'));
+resetRazorpay();data.subscriptions.push(lateRequest());gatewayOk=false;
+await confirmRazorpayFee('pay_test','a',['late-request']);assert.equal(calls.length,0);
+resetRazorpay();data.subscriptions.push(lateRequest());await confirmRazorpayFee('pay_test','c',['late-request']);assert.equal(calls.length,0);
+resetRazorpay();data.subscriptions.push(lateRequest());rzpFeePayments[0].amount=1000;
+await confirmRazorpayFee('pay_test','a',['late-request']);assert.equal(calls.length,0);assert(rzpFeeMsg.includes('cannot be split'));
+resetRazorpay();data.subscriptions.push(lateRequest());waitRpc=true;
+const razorpayFirst=confirmRazorpayFee('pay_test','a',['late-request']);
+while(!calls.length) await Promise.resolve();
+await confirmRazorpayFee('pay_test','a',['late-request']);assert.equal(calls.length,1);
+release();await razorpayFirst;assert.equal(calls.length,1);
+resetRazorpay();data.subscriptions.push(lateRequest());currentRole='Parent';
+await confirmRazorpayFee('pay_test','a',['late-request']);assert.equal(calls.length,0);
+console.log('Family fee management and late Razorpay demand regression checks passed (mock database; no production writes).');
 
 };
 const run = Object.getPrototypeOf(async function(){}).constructor('assert', names.map(extract).join('\n') + '\n' + exercise.toString().slice(exercise.toString().indexOf('{')+1,exercise.toString().lastIndexOf('}')));

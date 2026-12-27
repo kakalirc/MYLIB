@@ -2616,6 +2616,7 @@ let rzpFeeReady = false;           // SQL 62 run (fee_dismissed column)
 let rzpFeePick = {};               // payment id -> family key picked by hand
 let rzpFeeUnticked = {};           // payment id -> Set of request ids un-ticked under the picked family
 let rzpFeeMsg = '';
+let rzpFeeBusy = false;             // one refresh or settlement at a time
 let rzpFeeShowDismissed = false;   // list set-aside payments so a mistake can be brought back
 let rzpLinkPick = {};              // payment id -> booking id picked in "Needs a look"  // id of student just created via Convert to Student or createAndLinkDemo
 let demoLinkingId = ''; // demo log id currently being linked to a student
@@ -5240,13 +5241,14 @@ async function loadRazorpayWaiting() {
   if (!error) wixPaidReady = true;
 }
 async function loadRazorpayFeePayments() {
-  if (currentRole !== 'Admin') { rzpFeePayments = []; return; }
+  if (currentRole !== 'Admin') { rzpFeePayments = []; return false; }
   const since = new Date(Date.now() - 60 * 86400000).toISOString();
   const cols = 'id,amount,email,contact,method,description,notes,captured_at,match_status';
   let res = await sb.from('razorpay_payments').select(cols + ',fee_dismissed').gte('captured_at', since).order('captured_at', { ascending: false }).limit(100);
   rzpFeeReady = !res.error;
   if (res.error) res = await sb.from('razorpay_payments').select(cols).gte('captured_at', since).order('captured_at', { ascending: false }).limit(100);   // SQL 62 not run yet
   rzpFeePayments = res.error || !res.data ? [] : res.data;   // table missing = SQL 61 not run yet
+  return !res.error && Array.isArray(res.data);
 }
 // Payments still waiting for a fee decision: not linked to a demo booking, not set aside, not already a fee reference.
 function rzpFeeWaiting() {
@@ -5292,32 +5294,98 @@ function rzpFeeSuggest(p) {
 function rzpFeeFamilyLabel(famKey) {
   return `${familyParentName(famKey)} (${familyMembers(famKey).map(s => s.name).join(', ')})`;
 }
+// Refresh pending demands as well as gateway payments, including demands raised after a payment.
+async function refreshRazorpayFeeData() {
+  const [subscriptions, payments] = await Promise.all([
+    loadStudentsAndSubscriptions(), loadRazorpayFeePayments()
+  ]);
+  return !!(subscriptions && subscriptions.ok && payments);
+}
+async function refreshRazorpayFeeScreen() {
+  if (currentRole !== 'Admin' || rzpFeeBusy) return;
+  rzpFeeBusy = true;
+  try {
+    const ok = await refreshRazorpayFeeData();
+    rzpFeeMsg = ok ? 'Fee demands and Razorpay payments refreshed ✓. Review and select the correct requests.' : 'Could not refresh all fee/payment records. Please retry before confirming.';
+  } catch (error) {
+    rzpFeeMsg = 'Could not refresh fee/payment records. Please retry: ' + (error.message || error);
+  } finally {
+    rzpFeeBusy = false;
+    if (currentTab === 'fees') render();
+  }
+}
+// Include active families without a pending demand, and any family that has a pending demand.
+function rzpFeeFamilies() {
+  const keys = new Set([
+    ...data.students.filter(s => !s.archived).map(s => familyKeyOf(s.id)),
+    ...data.subscriptions.filter(r => r.kind === 'Request').map(r => familyKeyOf(r.studentId))
+  ]);
+  return [...keys].map(k => {
+    const reqs = familyPendingRequests(k);
+    return { k, label: rzpFeeFamilyLabel(k), count: reqs.length, total: reqs.reduce((a, r) => a + (r.amountPaid || 0), 0) };
+  }).sort((a, b) => a.label.localeCompare(b.label));
+}
+async function openRazorpayFeeDemand(paymentId, studentId) {
+  if (currentRole !== 'Admin' || rzpFeeBusy || !rzpFeeWaiting().some(p => p.id === paymentId)) return;
+  const famKey = rzpFeePick[paymentId];
+  if (!famKey || !familyMembers(famKey).some(s => s.id === studentId && !s.archived)) return;
+  // Reuse Student Maintenance's fee request form; the captured payment stays waiting for reconciliation.
+  await openStudentFromReport(studentId, 'Razorpay fee confirmation');
+  setStudentMaintTab('fees');
+}
 async function confirmRazorpayFee(paymentId, famKey, requestIds) {
-  const p = rzpFeePayments.find(x => x.id === paymentId);
-  if (!p) return;
-  const reqs = data.subscriptions.filter(r => r.kind === 'Request' && requestIds.includes(r.id));
-  if (!reqs.length) { rzpFeeMsg = 'Those requests are no longer pending.'; render(); return; }
-  const total = reqs.reduce((a, r) => a + (r.amountPaid || 0), 0);
-  const amt = Number(p.amount || 0);
-  const warn = amt < total - 0.5 || amt > total * 1.05 + 1 ? `\n\n⚠ The payment is ₹${amt.toFixed(2)} but these requests total ₹${total.toFixed(2)}.` : '';
-  // Up to 5% over is Razorpay's charge, not extra money; less than due is a part payment (bulk discount worked out again).
-  const plan = settlePlan(reqs, amt >= total - 0.5 ? Math.max(amt, total) : amt);
-  if (amt <= total * 1.05 + 1) plan.leftover = 0;
-  if (plan.part && !plan.lines.some(l => l.classes > 0)) { rzpFeeMsg = `₹${amt.toFixed(2)} does not cover even one class at the full price. Nothing was saved.`; render(); return; }
-  const intro = `Mark ${reqs.length} request${reqs.length === 1 ? '' : 's'} of ${rzpFeeFamilyLabel(famKey)} paid with Razorpay ${p.id}?`;
-  if (plan.part || plan.leftover ? !settleConfirm(plan, intro) : !confirm(intro + warn)) return;
-  const date = new Date(p.captured_at || Date.now()).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });   // YYYY-MM-DD, India date
-  const failed = await applySettlePlan(plan, { date, reference: p.id, remarks: 'Razorpay' });
-  delete rzpFeePick[paymentId];
-  rzpFeeMsg = failed.length ? `Could not mark ${failed.length} request(s) paid: ${failed[0]}` : `Marked paid ✓ (${reqs.length} request${reqs.length === 1 ? '' : 's'}, ${p.id})`;
-  render();
+  if (currentRole !== 'Admin' || rzpFeeBusy) return;
+  const original = rzpFeeWaiting().find(x => x.id === paymentId);
+  if (!original) { rzpFeeMsg = 'This payment is no longer waiting. Refresh and check the payment history.'; render(); return; }
+  const all = familyPendingRequests(famKey);
+  const ids = new Set(requestIds);
+  const initial = all.filter(r => ids.has(r.id));
+  if (!initial.length || initial.length !== ids.size) { rzpFeeMsg = 'Those requests are no longer pending for this family.'; render(); return; }
+  const snapshot = familyPaymentSignature(all);
+  rzpFeeBusy = true;
+  try {
+    if (!(await refreshRazorpayFeeData())) { rzpFeeMsg = 'Could not verify the latest fee demands and payment. Nothing was saved; refresh and retry.'; return; }
+    const p = rzpFeeWaiting().find(x => x.id === paymentId);
+    if (!p) { rzpFeeMsg = 'This Razorpay payment has already been used or is no longer available. Nothing was saved.'; return; }
+    const latest = familyPendingRequests(famKey);
+    if (familyPaymentSignature(latest) !== snapshot || Number(original.amount) !== Number(p.amount) || original.captured_at !== p.captured_at) {
+      rzpFeeMsg = 'The fee demands or payment changed. Review the refreshed list, then confirm the correct requests again. Nothing was saved.';
+      return;
+    }
+    const reqs = latest.filter(r => ids.has(r.id));
+    const total = reqs.reduce((a, r) => a + (r.amountPaid || 0), 0);
+    const amt = Number(p.amount);
+    if (!Number.isFinite(amt) || amt <= 0 || total <= 0 || !p.captured_at || !Number.isFinite(Date.parse(p.captured_at))) {
+      rzpFeeMsg = 'Payment amount, date or demand is invalid. Nothing was saved.'; return;
+    }
+    if (reqs.some(r => r.baseAmount == null) && Math.round(amt * 100) < Math.round(total * 100)) {
+      rzpFeeMsg = 'An older selected fee demand cannot be split safely. Select fully covered demands or review the individual fee requests. Nothing was saved.'; return;
+    }
+    const warn = amt < total - 0.5 || amt > total * 1.05 + 1 ? `\n\n⚠ The payment is ₹${amt.toFixed(2)} but these requests total ₹${total.toFixed(2)}.` : '';
+    // Preserve the existing 5% Razorpay charge tolerance and partial-payment calculation.
+    const plan = settlePlan(reqs, amt >= total - 0.5 ? Math.max(amt, total) : amt);
+    if (amt <= total * 1.05 + 1) plan.leftover = 0;
+    if (!plan.lines.some(l => l.classes > 0)) { rzpFeeMsg = `₹${amt.toFixed(2)} does not cover even one class at the full price. Nothing was saved.`; return; }
+    const intro = `Mark ${reqs.length} request${reqs.length === 1 ? '' : 's'} of ${rzpFeeFamilyLabel(famKey)} paid with Razorpay ${p.id}?`;
+    if (plan.part || plan.leftover ? !settleConfirm(plan, intro + warn) : !confirm(intro + warn + '\n\n' + settlePlanText(plan))) return;
+    const date = new Date(p.captured_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const failed = await applySettlePlan(plan, { date, reference: p.id, remarks: 'Razorpay' });
+    delete rzpFeePick[paymentId];
+    delete rzpFeeUnticked[paymentId];
+    rzpFeeMsg = failed.length ? `Settlement needs review: ${failed[0]}. Check payment history and the Razorpay reference before retrying.` : `Marked paid ✓ (${reqs.length} request${reqs.length === 1 ? '' : 's'}, ${p.id})`;
+  } catch (error) {
+    rzpFeeMsg = 'Payment outcome could not be confirmed. Refresh and check the Razorpay reference in payment history before retrying. ' + (error.message || error);
+  } finally {
+    rzpFeeBusy = false;
+    render();
+  }
 }
 function confirmRazorpayFeePick(paymentId) {
   const k = rzpFeePick[paymentId];
   if (!k) { rzpFeeMsg = 'Pick the family this payment is for.'; render(); return; }
   const off = rzpFeeUnticked[paymentId] || new Set();
   const ids = familyPendingRequests(k).map(r => r.id).filter(id => !off.has(id));
-  if (!ids.length) { rzpFeeMsg = 'Tick at least one request.'; render(); return; }
+  if (!ids.length) { rzpFeeMsg = 'No request selected. Refresh demands if already raised, or create the missing fee demand first.'; render(); return; }
   confirmRazorpayFee(paymentId, k, ids);
 }
 function pickRazorpayFeeFamily(paymentId, famKey) { rzpFeePick[paymentId] = famKey; rzpFeeUnticked[paymentId] = new Set(); render(); }
@@ -5327,6 +5395,7 @@ function tickRazorpayFeeRequest(paymentId, reqId, on) {
   render();
 }
 async function dismissRazorpayFee(paymentId, dismiss = true) {
+  if (currentRole !== 'Admin' || rzpFeeBusy) return;
   const { error } = await sb.rpc('razorpay_fee_dismiss', { p_payment: paymentId, p_dismiss: dismiss });
   if (error) { rzpFeeMsg = /razorpay_fee_dismiss|function/i.test(error.message || '') ? 'Run SQL 62 (razorpay/62-razorpay-fee-dismiss.sql) in Supabase first.' : 'Could not save: ' + error.message; render(); return; }
   const p = rzpFeePayments.find(x => x.id === paymentId);
@@ -5344,17 +5413,15 @@ function rzpFeeDismissedHtml() {
 function razorpayFeeBoxHtml() {
   const list = rzpFeeWaiting();
   const dismissedHtml = rzpFeeDismissedHtml();
-  if (!list.length && !rzpFeeMsg && !dismissedHtml) return '';
   const msgHtml = rzpFeeMsg ? `<div style="font-size:13px;font-weight:500;margin-bottom:8px;color:${rzpFeeMsg.includes('✓') ? 'var(--forest)' : 'var(--brick)'}">${esc(rzpFeeMsg)}</div>` : '';
-  if (!list.length) return `<div style="margin:10px 0">${msgHtml}${dismissedHtml}</div>`;
-  const pendingFamilies = [...new Set(data.subscriptions.filter(r => r.kind === 'Request').map(r => familyKeyOf(r.studentId)))]
-    .map(k => ({ k, label: rzpFeeFamilyLabel(k), total: familyPendingRequests(k).reduce((a, r) => a + (r.amountPaid || 0), 0) }))
-    .sort((a, b) => a.label.localeCompare(b.label));
+  if (!list.length) return `<div style="margin:10px 0">${msgHtml}${dismissedHtml}<button class="btn-small" onclick="refreshRazorpayFeeScreen()" ${rzpFeeBusy?'disabled':''}>Refresh Razorpay &amp; fee demands</button></div>`;
+  const pendingFamilies = rzpFeeFamilies();
   const reqLine = r => `${esc(studentNameWithCode(r.studentId))} · ${esc(subjectName(r.subjectId))} (${r.type}) · ${r.classes} class${Number(r.classes) === 1 ? '' : 'es'} · ₹${(r.amountPaid || 0).toFixed(2)}`;
   return `
     <div style="border:1px solid var(--accent,#4e7cf6);border-radius:8px;padding:12px;margin:12px 0;background:rgba(78,124,246,0.05)">
       <div style="font-weight:700;margin-bottom:4px">Razorpay payments to confirm (${list.length})</div>
-      <div class="hint" style="margin-bottom:8px">Suggested from the paying phone number or the student name typed, and the amount. Nothing is marked paid until you click Confirm.</div>
+      <div class="hint" style="margin-bottom:8px">Suggested from the paying phone number or student name and amount. A fee demand raised after payment can be matched here. Nothing is marked paid until you confirm.</div>
+      <button class="btn-small" style="margin-bottom:8px" onclick="refreshRazorpayFeeScreen()" ${rzpFeeBusy?'disabled':''}>Refresh Razorpay &amp; fee demands</button>
       ${msgHtml}
       ${list.map(p => {
         const sg = rzpFeeSuggest(p);
@@ -5366,22 +5433,27 @@ function razorpayFeeBoxHtml() {
           <div style="margin-top:6px;padding:8px;border:1px solid var(--green,#3c5e42);border-radius:6px;background:rgba(60,94,66,0.06)">
             <div style="font-size:12px"><b>Looks like ${esc(rzpFeeFamilyLabel(o.famKey))}</b> · ${o.reqs.length} request${o.reqs.length === 1 ? '' : 's'}, ₹${o.total.toFixed(2)} <span class="hint">(${sg.byPhone ? 'same phone' : 'same name'})</span></div>
             <ul class="hint" style="margin:4px 0 6px 16px;padding:0">${o.reqs.map(r => `<li>${reqLine(r)}</li>`).join('')}</ul>
-            <button class="btn-small btn-primary" onclick="confirmRazorpayFee('${p.id}', '${o.famKey}', ${escAttr(JSON.stringify(o.reqs.map(r => r.id)))})">✓ Confirm</button>
+            <button class="btn-small btn-primary" onclick="confirmRazorpayFee('${p.id}', '${o.famKey}', ${escAttr(JSON.stringify(o.reqs.map(r => r.id)))})" ${rzpFeeBusy?'disabled':''}>✓ Confirm</button>
           </div>`).join('');
         const why = sg.options.length > 1 ? '<div class="hint" style="color:var(--brick);margin-top:6px">More than one fits; confirm the right one.</div>'
-          : sg.options.length ? '' : `<div class="hint" style="color:var(--brick);margin-top:6px">${sg.famKeys.length ? 'Family found, but the amount does not match its pending requests.' : 'No family with this phone number or student name.'} Pick the family below if you know it.</div>`;
+          : sg.options.length ? '' : `<div class="hint" style="color:var(--brick);margin-top:6px">${sg.famKeys.length ? (sg.famKeys.every(k => !familyPendingRequests(k).length) ? 'Family found, but no fee demand is pending. Select the family to create a demand, or refresh if already raised.' : 'Family found, but the amount does not match its pending requests.') : 'No family with this phone number or student name.'} Pick the family below if you know it.</div>`;
         return `
           <div style="border-top:1px dashed var(--border);padding:10px 0;font-size:13px">
             ${head}${suggestion}${why}
             <div class="row-form" style="gap:6px;margin:6px 0 0;flex-wrap:wrap">
               <select onchange="pickRazorpayFeeFamily('${p.id}', this.value)" style="max-width:320px">
                 <option value="">${sg.options.length ? 'Or pick another family…' : 'Family…'}</option>
-                ${pendingFamilies.map(f => `<option value="${f.k}" ${rzpFeePick[p.id] === f.k ? 'selected' : ''}>${esc(f.label)} · ₹${f.total.toFixed(2)}</option>`).join('')}
+                ${pendingFamilies.map(f => `<option value="${f.k}" ${rzpFeePick[p.id] === f.k ? 'selected' : ''}>${esc(f.label)} · ${f.count ? '₹' + f.total.toFixed(2) : 'No pending fee demand'}</option>`).join('')}
               </select>
-              <button class="btn-small" onclick="confirmRazorpayFeePick('${p.id}')">Mark ticked paid</button>
+              <button class="btn-small" onclick="confirmRazorpayFeePick('${p.id}')" ${rzpFeeBusy || !rzpFeePick[p.id] || !familyPendingRequests(rzpFeePick[p.id]).some(r => !(rzpFeeUnticked[p.id] || new Set()).has(r.id))?'disabled':''}>Mark ticked paid</button>
               <button class="btn-small" onclick="dismissRazorpayFee('${p.id}')" title="e.g. a demo booking payment, or already entered by hand">Not a fee</button>
             </div>
             ${rzpFeePick[p.id] ? (() => { const off = rzpFeeUnticked[p.id] || new Set(); const reqs = familyPendingRequests(rzpFeePick[p.id]); const tot = reqs.filter(r => !off.has(r.id)).reduce((a, r) => a + (r.amountPaid || 0), 0);
+              if (!reqs.length) {
+                const students = familyMembers(rzpFeePick[p.id]).filter(s => !s.archived);
+                return `<div class="hint" style="margin-top:6px">No pending fee demand. If already raised, refresh above. Otherwise open the student's fee request form, save a demand, then use Back to Razorpay fee confirmation to settle this existing payment (do not record another payment).</div>
+                  <div class="row-form" style="margin-top:6px;gap:6px;flex-wrap:wrap">${students.map(s => `<button class="btn-small btn-primary" onclick="openRazorpayFeeDemand('${p.id}', '${s.id}')" ${rzpFeeBusy?'disabled':''}>Create fee demand · ${esc(studentNameWithCode(s.id))}</button>`).join('')}</div>`;
+              }
               return `<div style="margin-top:6px;font-size:12px">${reqs.map(r => `<label style="display:block"><input type="checkbox" ${off.has(r.id) ? '' : 'checked'} onchange="tickRazorpayFeeRequest('${p.id}', '${r.id}', this.checked)"> ${reqLine(r)}</label>`).join('')}<div class="hint">Ticked: ₹${tot.toFixed(2)} · payment ₹${Number(p.amount || 0).toFixed(2)}</div></div>`; })() : ''}
           </div>`;
       }).join('')}
@@ -16165,7 +16237,7 @@ async function actuallySaveSessionEdit(id, count, date) {
 // so Teachers & Subjects (key 'setup') shows as #teachers-subjects. Old #users links still work.
 const TAB_HASH = { users: 'setup', setup: 'teachers-subjects', onboarding: 'student-onboarding' };
 function tabFromHash(h) { const k = Object.keys(TAB_HASH).find(k => TAB_HASH[k] === h); return k || h; }
-function setTab(t) { if (currentTab==='registrations' && t!=='registrations') regClearRecent(); if (currentTab==='students' && t!=='students') resetStudentMaintSchedule(); if (currentTab==='setup' && t!=='setup') discardWeeklyPatternShortcut(); currentTab = t; if (t === 'setup' && setupSubTab === 'frequency') loadClassFrequencyRows().then(() => render()); trackUse('tab:' + t, true); location.hash = TAB_HASH[t] || t; window.scrollTo(0, 0); mobileTabMenuOpen = false; addConfirmMsg = { teacher: '', student: '' }; saveConfirmMsg = { teacher: '', subject: '' }; parentAddMsg = ''; addingChildToParentId = null; wixBookingsMsg = ''; wixBookingActionId = null; wixBookingEditId = null; wixBookingEditDraft = {}; if (t !== 'demoregister') { wixBookingFromId = null; } render(); if (t === 'audit') { loadAuditLog(); loadLoginLog(); } if (t === 'users') loadAllAnnouncementsAdmin(); if (t === 'wixbookings' || t === 'demoregister') loadWixBookings().then(() => render()); if (t === 'democontrol') loadDemoControlCentre(); if (t === 'registrations') { regMsg = ''; loadRegistrations().then(() => render()); } if (t === 'fees') { rzpFeeMsg = ''; loadRazorpayFeePayments().then(() => render()); } if (t === 'studyplans') { adminStudyPlanFilterTeacherId=''; adminStudyPlanFilterSubjectId=''; adminStudyPlanFilterStudent=''; tbAdminEditId=''; tbAdminMsg=''; Promise.all([loadStudyPlans(), loadTextbookLibrary()]).then(()=>render()); } if (t === 'homework') { adminHwFilterTeacherId=''; adminHwFilterStudentId=''; adminHwFilterStatus=''; adminHwFilterStudent=''; loadHomework().then(()=>render()); }
+function setTab(t) { if (currentTab==='registrations' && t!=='registrations') regClearRecent(); if (currentTab==='students' && t!=='students') resetStudentMaintSchedule(); if (currentTab==='setup' && t!=='setup') discardWeeklyPatternShortcut(); currentTab = t; if (t === 'setup' && setupSubTab === 'frequency') loadClassFrequencyRows().then(() => render()); trackUse('tab:' + t, true); location.hash = TAB_HASH[t] || t; window.scrollTo(0, 0); mobileTabMenuOpen = false; addConfirmMsg = { teacher: '', student: '' }; saveConfirmMsg = { teacher: '', subject: '' }; parentAddMsg = ''; addingChildToParentId = null; wixBookingsMsg = ''; wixBookingActionId = null; wixBookingEditId = null; wixBookingEditDraft = {}; if (t !== 'demoregister') { wixBookingFromId = null; } render(); if (t === 'audit') { loadAuditLog(); loadLoginLog(); } if (t === 'users') loadAllAnnouncementsAdmin(); if (t === 'wixbookings' || t === 'demoregister') loadWixBookings().then(() => render()); if (t === 'democontrol') loadDemoControlCentre(); if (t === 'registrations') { regMsg = ''; loadRegistrations().then(() => render()); } if (t === 'fees') { rzpFeeMsg = ''; refreshRazorpayFeeScreen(); } if (t === 'studyplans') { adminStudyPlanFilterTeacherId=''; adminStudyPlanFilterSubjectId=''; adminStudyPlanFilterStudent=''; tbAdminEditId=''; tbAdminMsg=''; Promise.all([loadStudyPlans(), loadTextbookLibrary()]).then(()=>render()); } if (t === 'homework') { adminHwFilterTeacherId=''; adminHwFilterStudentId=''; adminHwFilterStatus=''; adminHwFilterStudent=''; loadHomework().then(()=>render()); }
   if (t === 'questionbank') { qbSubTab='review'; qbFilterType=''; qbFilterDifficulty=''; qbFilterChapter=''; qbFilterSearch='';qbFilterDup=false;qbFilterZero=false;qbFilterOld=false;qbFilterTopic=''; qbFilterBoard=''; qbFilterSubject=''; qbFilterGrade=''; qbEditId=null; loadQBQuestions(); loadQbPapers(); }
   if (t === 'qbmonitoring') loadQuestionBankMonitoring();
   if (t === 'staradmin') { starAdminOpen = true; loadStarExtras(true); }
