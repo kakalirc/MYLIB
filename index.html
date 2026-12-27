@@ -2619,6 +2619,7 @@ let rzpFeeMsg = '';
 let rzpFeeBusy = false;             // one refresh or settlement at a time
 let rzpFeeFilter = 'all';           // reconciliation queue status
 let rzpFeeSearch = '';              // transaction, payer or candidate student
+let studentRzpFeeFeedback = {};     // student id -> last refresh/confirmation result
 let rzpFeeShowDismissed = false;   // list set-aside payments so a mistake can be brought back
 let rzpLinkPick = {};              // payment id -> booking id picked in "Needs a look"  // id of student just created via Convert to Student or createAndLinkDemo
 let demoLinkingId = ''; // demo log id currently being linked to a student
@@ -2761,7 +2762,7 @@ function returnToStudentReport() {
     else window.scrollTo({ top: Math.max(0, Number(origin.scrollY) || 0), behavior: 'auto' });
   }, 120);
 }
-function setStudentMaintTab(t) { if (!STUDENT_MAINT_TABS.some(([key])=>key===t)) return; if (studentMaintTab!==t) resetStudentMaintSchedule(); studentMaintTab = t; render(); }
+function setStudentMaintTab(t) { if (!STUDENT_MAINT_TABS.some(([key])=>key===t)) return; if (studentMaintTab!==t) resetStudentMaintSchedule(); studentMaintTab = t; render(); if(t==='fees'&&selectedStudentId)refreshStudentRazorpayMatches(selectedStudentId,true); }
 let contactMsg = '';
 let newSubjectCategory = '';
 let selectedSubjectNameId = '';
@@ -5438,7 +5439,84 @@ async function openRazorpayFeeEdit(paymentId, requestId) {
   } catch(error) { rzpFeeMsg='Could not open fee demand: '+(error.message||error); }
   finally { rzpFeeBusy=false; if(currentTab==='fees')render(); }
 }
-async function confirmRazorpayFee(paymentId, famKey, requestIds) {
+// Student Maintenance is a shortcut for unique, fully payable matches only.
+function studentRazorpayMatches(studentId) {
+  if (currentRole !== 'Admin' || !data.students.some(s=>s.id===studentId)) return [];
+  const entries = rzpFeeWaiting().map(p=>({p,sg:rzpFeeSuggest(p)}));
+  // A second captured payment claiming the same demand is ambiguous even if each
+  // independently looks like an exact amount match. Keep both in the full queue.
+  const claims = new Map();
+  for (const {p,sg} of entries) for (const requestId of new Set(sg.options.flatMap(o=>o.reqs.map(r=>r.id)))) {
+    if (!claims.has(requestId)) claims.set(requestId,new Set());
+    claims.get(requestId).add(p.id);
+  }
+  return entries.flatMap(({p,sg})=>{
+    if(rzpFeeStatus(sg)!=='match')return [];
+    const option=sg.options[0], amt=Number(p.amount), due=Number(option.total);
+    if(!option.reqs.some(r=>r.studentId===studentId)||option.reqs.some(r=>claims.get(r.id)?.size!==1))return [];
+    if(!Number.isFinite(amt)||!Number.isFinite(due)||due<=0||Math.round(amt*100)<Math.round(due*100)||!p.captured_at||!Number.isFinite(Date.parse(p.captured_at)))return [];
+    // Do not offer a shortcut if family discount recalculation or partial payment
+    // would change the original request's classes/amounts. Review that in Fees.
+    try {
+      const plan=settlePlan(option.reqs,amt);
+      if(plan.part||!plan.lines.length||plan.lines.some(l=>!l.classes||l.rest>0))return [];
+    } catch (_) { return []; }
+    return [{p,option}];
+  });
+}
+function studentRazorpayMatchStillValid(studentId,paymentId,famKey,requestIds) {
+  const match=studentRazorpayMatches(studentId).find(m=>m.p.id===paymentId&&m.option.famKey===famKey);
+  if(!match)return false;
+  const a=match.option.reqs.map(r=>r.id).sort(), b=[...new Set(requestIds)].sort();
+  return a.length===b.length&&a.every((id,i)=>id===b[i]);
+}
+function isStudentRazorpayFeesView(studentId) {
+  return currentRole==='Admin'&&currentTab==='students'&&studentMaintTab==='fees'&&selectedStudentId===studentId;
+}
+async function refreshStudentRazorpayMatches(studentId, quiet=false) {
+  if(!studentId||!isStudentRazorpayFeesView(studentId)||rzpFeeBusy)return;
+  rzpFeeBusy=true;
+  if(!quiet) { studentRzpFeeFeedback[studentId]='Refreshing Razorpay payments and fee demands…'; render(); }
+  try {
+    const ok=await refreshRazorpayFeeData();
+    studentRzpFeeFeedback[studentId]=ok?(quiet?'':'Razorpay matches refreshed ✓'):'Could not verify the latest payments and demands. Refresh again before confirming.';
+  } catch(error) {
+    studentRzpFeeFeedback[studentId]='Could not refresh Razorpay matches: '+(error.message||error);
+  } finally {
+    rzpFeeBusy=false;
+    if(isStudentRazorpayFeesView(studentId))render();
+  }
+}
+async function confirmStudentRazorpayFee(studentId,paymentId,requestIds) {
+  if(!isStudentRazorpayFeesView(studentId)||rzpFeeBusy)return;
+  const match=studentRazorpayMatches(studentId).find(m=>m.p.id===paymentId);
+  if(!match||!studentRazorpayMatchStillValid(studentId,paymentId,match.option.famKey,requestIds)) {
+    studentRzpFeeFeedback[studentId]='This match is no longer unique or the requests changed. Refresh or review in the Razorpay queue.';
+    render();return;
+  }
+  rzpFeeMsg='';
+  await confirmRazorpayFee(paymentId,match.option.famKey,requestIds,studentId);
+  studentRzpFeeFeedback[studentId]=rzpFeeMsg;
+  if(isStudentRazorpayFeesView(studentId))render();
+}
+function studentRazorpayMatchesHtml(studentId) {
+  if(currentRole!=='Admin')return '';
+  const matches=studentRazorpayMatches(studentId), msg=studentRzpFeeFeedback[studentId]||'';
+  return `<div style="border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:10px;margin:10px 0">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h4 style="margin:0">Razorpay payments to confirm (${matches.length})</h4><button class="btn-small" onclick="refreshStudentRazorpayMatches('${studentId}')" ${rzpFeeBusy?'disabled':''}>Refresh matches</button></div>
+    ${msg?`<div class="hint" style="margin-top:6px;color:${msg.includes('✓')?'var(--forest)':'var(--muted)'}">${esc(msg)}</div>`:''}
+    ${matches.length?matches.map(({p,option:o})=>{
+      const combined=new Set(o.reqs.map(r=>r.studentId)).size>1;
+      return `<div style="border:1px solid var(--forest);border-radius:6px;padding:10px;margin-top:8px;background:var(--soft)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><div><b style="font-size:17px">₹${Number(p.amount).toFixed(2)} received</b><div class="hint">${esc(new Date(p.captured_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}))} · ${esc(p.id)}</div></div><span class="tag" style="color:var(--forest)">Matched — awaiting confirmation</span></div>
+        <div style="margin:8px 0"><b>${combined?'Combined family fee demands':'Matched fee demand'}</b>${o.reqs.map(r=>`<div style="display:flex;justify-content:space-between;gap:6px;border-top:1px solid var(--line);padding:6px 0;margin-top:4px"><span>${esc(studentNameWithCode(r.studentId))} · ${esc(subjectName(r.subjectId))} (${esc(r.type)})<div class="hint">${r.classes} class${Number(r.classes)===1?'':'es'} · Requested ${esc(r.date||'—')}</div></span><b style="white-space:nowrap">₹${Number(r.amountPaid||0).toFixed(2)}</b></div>`).join('')}</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div><b>Demand total ₹${Number(o.total).toFixed(2)}</b><div class="hint">${esc(rzpFeeDifference(p,o.total))}${combined?' · Confirms all listed children together':''}</div></div><button class="btn-small btn-primary" onclick="confirmStudentRazorpayFee('${studentId}','${p.id}',${escAttr(JSON.stringify(o.reqs.map(r=>r.id)))})" ${rzpFeeBusy?'disabled':''}>Confirm Razorpay payment</button></div>
+      </div>`;
+    }).join(''):`<div class="hint" style="margin:8px 0">No unambiguous full payment match for this student. If you raise a fee demand after receiving a payment, a matching payment will appear here.</div>`}
+    <div style="margin-top:8px"><button class="btn-small" onclick="setTab('fees')">Open Razorpay reconciliation queue</button> <span class="hint">Review amount differences, duplicate candidates or unmatched payments there.</span></div>
+  </div>`;
+}
+async function confirmRazorpayFee(paymentId, famKey, requestIds, studentId = '') {
   if (currentRole !== 'Admin' || rzpFeeBusy) return;
   const original = rzpFeeWaiting().find(x => x.id === paymentId);
   if (!original) { rzpFeeMsg = 'This payment is no longer waiting. Refresh and check the payment history.'; render(); return; }
@@ -5446,6 +5524,7 @@ async function confirmRazorpayFee(paymentId, famKey, requestIds) {
   const ids = new Set(requestIds);
   const initial = all.filter(r => ids.has(r.id));
   if (!initial.length || initial.length !== ids.size) { rzpFeeMsg = 'Those requests are no longer pending for this family.'; render(); return; }
+  if (studentId && (!isStudentRazorpayFeesView(studentId) || !studentRazorpayMatchStillValid(studentId,paymentId,famKey,requestIds))) { rzpFeeMsg='This is not a unique full-payment match. Review it in the Razorpay queue.';render();return; }
   const snapshot = familyPaymentSignature(all);
   rzpFeeBusy = true;
   try {
@@ -5457,6 +5536,7 @@ async function confirmRazorpayFee(paymentId, famKey, requestIds) {
       rzpFeeMsg = 'The fee demands or payment changed. Review the refreshed list, then confirm the correct requests again. Nothing was saved.';
       return;
     }
+    if (studentId && (!isStudentRazorpayFeesView(studentId) || !studentRazorpayMatchStillValid(studentId,paymentId,famKey,requestIds))) { rzpFeeMsg='The match is no longer unique or you changed students. Nothing was saved; refresh and review.';return; }
     const reqs = latest.filter(r => ids.has(r.id));
     const total = reqs.reduce((a, r) => a + (r.amountPaid || 0), 0);
     const amt = Number(p.amount);
@@ -5471,7 +5551,8 @@ async function confirmRazorpayFee(paymentId, famKey, requestIds) {
     const plan = settlePlan(reqs, amt >= total - 0.5 ? Math.max(amt, total) : amt);
     if (amt <= total * 1.05 + 1) plan.leftover = 0;
     if (!plan.lines.some(l => l.classes > 0)) { rzpFeeMsg = `₹${amt.toFixed(2)} does not cover even one class at the full price. Nothing was saved.`; return; }
-    const intro = `Mark ${reqs.length} request${reqs.length === 1 ? '' : 's'} of ${rzpFeeFamilyLabel(famKey)} paid with Razorpay ${p.id}?`;
+    if(studentId && plan.part) { rzpFeeMsg='The payment requires an allocation or discount adjustment. Review in the Razorpay queue. Nothing was saved.';return; }
+    const intro = `Mark ${reqs.length} request${reqs.length === 1 ? '' : 's'} of ${rzpFeeFamilyLabel(famKey)} paid with Razorpay ${p.id} (₹${amt.toFixed(2)} received)?`;
     if (plan.part || plan.leftover ? !settleConfirm(plan, intro + warn) : !confirm(intro + warn + '\n\n' + settlePlanText(plan))) return;
     const date = new Date(p.captured_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
     const failed = await applySettlePlan(plan, { date, reference: p.id, remarks: 'Razorpay' });
@@ -9882,7 +9963,7 @@ async function refreshAllData(silent, plan) {
     run(should('demo_logs') && ['Admin','Teacher'].includes(currentRole), loadDemoLogs);
     run(should('registrations') && currentRole === 'Admin' && currentTab === 'registrations', loadRegistrations);
     run(should('wix_demo_bookings','razorpay_payments','demo_logs') && currentRole === 'Admin' && (currentTab === 'wixbookings' || currentTab === 'demoregister'), loadWixBookings);
-    run(!full && should('razorpay_payments') && currentRole === 'Admin' && currentTab === 'fees', loadRazorpayFeePayments);
+    run(!full && should('razorpay_payments') && currentRole === 'Admin' && (currentTab === 'fees' || (currentTab === 'students' && studentMaintTab === 'fees')), loadRazorpayFeePayments);
     run(full && currentRole === 'Admin', loadUsersAndParents);
     run(full && currentRole === 'Parent', loadMyParentLinks);
     run((full || dirty.has('fee_settings')) && ['Admin','Teacher'].includes(currentRole), loadStarSettings);
@@ -12258,7 +12339,7 @@ async function removeStudentPhoneNumberAdmin(id) {
   data.studentPhoneNumbers = data.studentPhoneNumbers.filter(p=>p.id!==id);
   render();
 }
-function selectStudent(id) { if (selectedStudentId !== id) { journeyShowAllFor = ''; resetStudentMaintSchedule(); } journeyMsg = ''; selectedStudentId = id; studentGapMsg = ''; subDraft = newSubDraft(); subPayPendingWarning = null; refundDraft = { subjectId: '', type: 'Group', date: todayStr }; refundMsg = ''; requestDraft = { subjectId: '', type: 'Group', mode: '', classes: '', amountPaid: '', amountEdited: false, date: todayStr }; requestMsg = ''; enrollDraft = { teacherId: '', subjectId: '' }; enrollShowAllSubjects = false; addConfirmMsg.student = ''; contactMsg = ''; render(); loadStudentPhotoOnDemand(id); }
+function selectStudent(id) { if (selectedStudentId !== id) { journeyShowAllFor = ''; resetStudentMaintSchedule(); } journeyMsg = ''; selectedStudentId = id; studentGapMsg = ''; subDraft = newSubDraft(); subPayPendingWarning = null; refundDraft = { subjectId: '', type: 'Group', date: todayStr }; refundMsg = ''; requestDraft = { subjectId: '', type: 'Group', mode: '', classes: '', amountPaid: '', amountEdited: false, date: todayStr }; requestMsg = ''; enrollDraft = { teacherId: '', subjectId: '' }; enrollShowAllSubjects = false; addConfirmMsg.student = ''; contactMsg = ''; render(); loadStudentPhotoOnDemand(id); if(id&&studentMaintTab==='fees')refreshStudentRazorpayMatches(id,true); }
 function backToStudentList() { resetStudentMaintSchedule(); selectedStudentId = ''; addConfirmMsg.student = ''; contactMsg = ''; render(); }
 function subDraftSet(field, val) {
   subDraft[field] = val;
@@ -15211,6 +15292,7 @@ async function addFeeRequest() {
   if (discErr) requestMsg = (requestMsg ? requestMsg + ' ' : 'Fee request added. ') + discErr;
   else if (local.baseAmount != null && local.discountBasis !== 'manual' && Math.abs(local.amountPaid - amountPaid) > 0.009) requestMsg = `Fee request added at ₹${local.amountPaid.toFixed(2)} with the ${discountLabel(requestDiscountOf(local))}.`;
   render();
+  if(isStudentRazorpayFeesView(local.studentId)) refreshStudentRazorpayMatches(local.studentId,true);
 }
 // ---------- marking fee requests paid: full or part payment (bulk discount, SQL 76) ----------
 // Paying every discounted pending request of the family in full keeps the discount. Anything less is a part
@@ -15488,6 +15570,7 @@ async function saveRequestEdit(id) {
   editingRequestId = null;
   if (original.kind === 'Request') { const e = await repriceFamilyRequests(original.studentId); if (e) alert(e); }
   render();
+  if(original.kind==='Request' && isStudentRazorpayFeesView(original.studentId)) refreshStudentRazorpayMatches(original.studentId,true);
   if (expiryAffected) await runExpirySweep(true, true);   // re-work the Expiry entry, then reload to pick up the new expiry date
 }
 // The payment was recorded against the wrong month's request (e.g. Sanskrit instead of Maths).
@@ -16371,7 +16454,7 @@ async function actuallySaveSessionEdit(id, count, date) {
 // so Teachers & Subjects (key 'setup') shows as #teachers-subjects. Old #users links still work.
 const TAB_HASH = { users: 'setup', setup: 'teachers-subjects', onboarding: 'student-onboarding' };
 function tabFromHash(h) { const k = Object.keys(TAB_HASH).find(k => TAB_HASH[k] === h); return k || h; }
-function setTab(t) { if (currentTab==='registrations' && t!=='registrations') regClearRecent(); if (currentTab==='students' && t!=='students') resetStudentMaintSchedule(); if (currentTab==='setup' && t!=='setup') discardWeeklyPatternShortcut(); currentTab = t; if (t === 'setup' && setupSubTab === 'frequency') loadClassFrequencyRows().then(() => render()); trackUse('tab:' + t, true); location.hash = TAB_HASH[t] || t; window.scrollTo(0, 0); mobileTabMenuOpen = false; addConfirmMsg = { teacher: '', student: '' }; saveConfirmMsg = { teacher: '', subject: '' }; parentAddMsg = ''; addingChildToParentId = null; wixBookingsMsg = ''; wixBookingActionId = null; wixBookingEditId = null; wixBookingEditDraft = {}; if (t !== 'demoregister') { wixBookingFromId = null; } render(); if (t === 'audit') { loadAuditLog(); loadLoginLog(); } if (t === 'users') loadAllAnnouncementsAdmin(); if (t === 'wixbookings' || t === 'demoregister') loadWixBookings().then(() => render()); if (t === 'democontrol') loadDemoControlCentre(); if (t === 'registrations') { regMsg = ''; loadRegistrations().then(() => render()); } if (t === 'fees') { rzpFeeMsg = ''; refreshRazorpayFeeScreen(); } if (t === 'studyplans') { adminStudyPlanFilterTeacherId=''; adminStudyPlanFilterSubjectId=''; adminStudyPlanFilterStudent=''; tbAdminEditId=''; tbAdminMsg=''; Promise.all([loadStudyPlans(), loadTextbookLibrary()]).then(()=>render()); } if (t === 'homework') { adminHwFilterTeacherId=''; adminHwFilterStudentId=''; adminHwFilterStatus=''; adminHwFilterStudent=''; loadHomework().then(()=>render()); }
+function setTab(t) { if (currentTab==='registrations' && t!=='registrations') regClearRecent(); if (currentTab==='students' && t!=='students') resetStudentMaintSchedule(); if (currentTab==='setup' && t!=='setup') discardWeeklyPatternShortcut(); currentTab = t; if (t === 'setup' && setupSubTab === 'frequency') loadClassFrequencyRows().then(() => render()); trackUse('tab:' + t, true); location.hash = TAB_HASH[t] || t; window.scrollTo(0, 0); mobileTabMenuOpen = false; addConfirmMsg = { teacher: '', student: '' }; saveConfirmMsg = { teacher: '', subject: '' }; parentAddMsg = ''; addingChildToParentId = null; wixBookingsMsg = ''; wixBookingActionId = null; wixBookingEditId = null; wixBookingEditDraft = {}; if (t !== 'demoregister') { wixBookingFromId = null; } render(); if (t === 'audit') { loadAuditLog(); loadLoginLog(); } if (t === 'users') loadAllAnnouncementsAdmin(); if (t === 'wixbookings' || t === 'demoregister') loadWixBookings().then(() => render()); if (t === 'democontrol') loadDemoControlCentre(); if (t === 'registrations') { regMsg = ''; loadRegistrations().then(() => render()); } if (t === 'fees') { rzpFeeMsg = ''; refreshRazorpayFeeScreen(); } if(t==='students'&&studentMaintTab==='fees'&&selectedStudentId)refreshStudentRazorpayMatches(selectedStudentId,true); if (t === 'studyplans') { adminStudyPlanFilterTeacherId=''; adminStudyPlanFilterSubjectId=''; adminStudyPlanFilterStudent=''; tbAdminEditId=''; tbAdminMsg=''; Promise.all([loadStudyPlans(), loadTextbookLibrary()]).then(()=>render()); } if (t === 'homework') { adminHwFilterTeacherId=''; adminHwFilterStudentId=''; adminHwFilterStatus=''; adminHwFilterStudent=''; loadHomework().then(()=>render()); }
   if (t === 'questionbank') { qbSubTab='review'; qbFilterType=''; qbFilterDifficulty=''; qbFilterChapter=''; qbFilterSearch='';qbFilterDup=false;qbFilterZero=false;qbFilterOld=false;qbFilterTopic=''; qbFilterBoard=''; qbFilterSubject=''; qbFilterGrade=''; qbEditId=null; loadQBQuestions(); loadQbPapers(); }
   if (t === 'qbmonitoring') loadQuestionBankMonitoring();
   if (t === 'staradmin') { starAdminOpen = true; loadStarExtras(true); }
@@ -18361,7 +18444,7 @@ function renderStudents() {
       </div>
       <div class="student-section" style="background:#e8f8ee">
       <h3>Fee requests <button class="help-btn" onclick="openHelp('fee-requests',event)">?</button></h3>
-      ${studentReturnContext?.razorpay?.studentId===student.id?`<div style="border:1px solid var(--forest);border-radius:6px;background:var(--paper);padding:9px;margin:8px 0"><b>Razorpay received ₹${studentReturnContext.razorpay.amount.toFixed(2)}</b> · <span class="hint">${esc(studentReturnContext.razorpay.id)}</span><div class="hint">Create or correct the fee demand here, then return to Razorpay to confirm the original payment. Do not enter a separate subscription payment.</div><button class="btn-small btn-primary" style="margin-top:5px" onclick="returnToStudentReport()">Back to Razorpay fee confirmation</button></div>`:''}
+      ${studentReturnContext?.razorpay?.studentId===student.id?`<div style="border:1px solid var(--forest);border-radius:6px;background:var(--paper);padding:9px;margin:8px 0"><b>Razorpay received ₹${studentReturnContext.razorpay.amount.toFixed(2)}</b> · <span class="hint">${esc(studentReturnContext.razorpay.id)}</span><div class="hint">Create or correct the fee demand here. If an unambiguous match appears below, confirm the original payment here; otherwise return to the Razorpay queue. Do not enter a separate subscription payment.</div><button class="btn-small btn-primary" style="margin-top:5px" onclick="returnToStudentReport()">Back to Razorpay fee confirmation</button></div>`:''}
       <div class="hint">A fee request is a placeholder for an expected payment — it does not add to the student's class count until you mark it Paid. Once paid, it becomes a normal subscription payment in the history below.</div>
       ${requestMsg ? `<div class="hint" style="color:var(--brick)">${esc(requestMsg)}</div>` : ''}
       ${requestDraft.subjectId && studentRemaining(student.id, requestDraft.subjectId, requestDraft.type) < 0 ? `<div class="hint" style="color:var(--brick)">⚠ Negative ${requestDraft.type} balance for ${esc(subjectName(requestDraft.subjectId))}: this subject is ${Math.abs(studentRemaining(student.id, requestDraft.subjectId, requestDraft.type))} classes over. A new fee request must cover at least that many classes.</div>` : ''}
@@ -18379,6 +18462,7 @@ function renderStudents() {
       </div>
       <div class="hint" id="reqQuoteHint">${feeQuoteHintHtml(requestDraft, 'new')}</div>
       <div id="reqCalcNote">${requestCalcHtml()}</div>`}
+      ${studentRazorpayMatchesHtml(student.id)}
       ${studentFeeRequestsListHtml(student, enrolledSubjects, true)}
 
       </div>
