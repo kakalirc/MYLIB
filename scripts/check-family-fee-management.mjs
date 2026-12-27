@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const names = ["phoneKey","familyIndex","familyKeyOf","familyMembers","familyPendingRequests","familyParentName","familyPhoneList","familyPhones","familyNoDiscount","bulkTierFor","bulkDiscountFor","familyDiscountRequests","requestDiscountOf","discountLabel","familyDiscountSaved","familyFeeMessage","familyPaymentSignature","startMarkAllPaid","cancelMarkAllPaid","familyPaymentSelected","familyPaymentTotal","toggleFamilyPaymentRequest","markAllPaidFormHtml","confirmMarkAllPaid","settlePlan","settlePlanText","settleConfirm","applySettlePlan","studentFeeRequestsListHtml","pendingFeeRequests","studentSubscribed","studentUsed","studentRemaining","openReceipt","rzpFeeWaiting","rzpNamesTyped","rzpFeeSuggest","rzpFeeFamilyLabel","refreshRazorpayFeeData","refreshRazorpayFeeScreen","rzpFeeFamilies","openRazorpayFeeDemand","confirmRazorpayFee","confirmRazorpayFeePick","rzpFeeDismissedHtml","razorpayFeeBoxHtml","rzpNotesText","rzpFeeStatus","rzpFeeEffectiveFamily","rzpFeeSelectedRequests","rzpFeeMissingSubjects","rzpFeeDifference","rzpFeeSearchMatches","enrolmentStatus","pickRazorpayFeeFamily","tickRazorpayFeeRequest","openRazorpayFeeEdit","startEditRequest","saveRequestEdit","returnToStudentReport"];
+const names = ["phoneKey","familyIndex","familyKeyOf","familyMembers","familyPendingRequests","familyParentName","familyPhoneList","familyPhones","familyNoDiscount","bulkTierFor","bulkDiscountFor","familyDiscountRequests","requestDiscountOf","discountLabel","familyDiscountSaved","familyFeeMessage","familyPaymentSignature","startMarkAllPaid","cancelMarkAllPaid","familyPaymentSelected","familyPaymentTotal","toggleFamilyPaymentRequest","markAllPaidFormHtml","confirmMarkAllPaid","settlePlan","settlePlanText","settleConfirm","applySettlePlan","studentFeeRequestsListHtml","pendingFeeRequests","studentSubscribed","studentUsed","studentRemaining","openReceipt","rzpFeeWaiting","rzpNamesTyped","rzpFeeSuggest","rzpFeeFamilyLabel","refreshRazorpayFeeData","refreshRazorpayFeeScreen","rzpFeeFamilies","openRazorpayFeeDemand","confirmRazorpayFee","confirmRazorpayFeePick","rzpFeeDismissedHtml","razorpayFeeBoxHtml","rzpNotesText","rzpFeeStatus","rzpFeeEffectiveFamily","rzpFeeSelectedRequests","rzpFeeMissingSubjects","rzpFeeDifference","rzpFeeSearchMatches","enrolmentStatus","pickRazorpayFeeFamily","tickRazorpayFeeRequest","openRazorpayFeeEdit","startEditRequest","saveRequestEdit","returnToStudentReport","studentRazorpayMatches","studentRazorpayMatchStillValid","isStudentRazorpayFeesView","refreshStudentRazorpayMatches","confirmStudentRazorpayFee","studentRazorpayMatchesHtml"];
 function extract(name) {
   const lines = html.split('\n');
   const i = lines.findIndex(l => l.startsWith('function '+name+'(') || l.startsWith('async function '+name+'('));
@@ -23,7 +23,7 @@ const esc=x=>String(x??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"
 const render=()=>{}, alert=x=>alerts.push(x), confirm=()=>true, rupees=n=>'₹'+n, studentName=id=>data.students.find(s=>s.id===id)?.name||id, studentNameWithCode=studentName, studentMaintenanceLink=(id,label)=>esc(label), subjectName=id=>id, subject=id=>({id,name:id});
 const phoneNumbersFor=(id,type)=>data.studentPhoneNumbers.filter(p=>p.studentId===id&&p.type===type), requestMonthLong=()=>'', joinAnd=a=>a.join(' and '), parentWhyOf=()=>'', studentPoolRemainingForSubject=()=>0, requestIgnoredLeft=()=>false, remainingText=()=>'', inrText=n=>'₹'+n;
 const markPaidFormHtml=()=>'', feeSettlementErrorsHtml=()=>'',billSeparatelyHtml=()=>'',familyWaChips=(id,msg)=>esc(msg),familyReminderHtml=()=>'', requestDiscountHint=()=>'', savedAtHtml=()=>'', calcNoteHtml=()=>'', paymentInitiated=()=>false;
-let refreshHook=null, refreshOk=true, gatewayOk=true, rzpFeePayments=[], rzpFeePick={}, rzpFeeManualSelection={}, rzpFeeBusy=false, rzpFeeMsg='', rzpFeeShowDismissed=false, currentTab='fees', openedStudent='', openedTab='', rzpFeeFilter='all', rzpFeeSearch='', studentReturnContext={}, draftedSubject='', editRequestDraft={}, editRequestMsg='', editRequestSwap=null, editQueries=[], allowEdit=true;
+let refreshHook=null, refreshOk=true, gatewayOk=true, rzpFeePayments=[], rzpFeePick={}, rzpFeeManualSelection={}, rzpFeeBusy=false, rzpFeeMsg='', rzpFeeShowDismissed=false, currentTab='fees', openedStudent='', openedTab='', rzpFeeFilter='all', rzpFeeSearch='', studentReturnContext={}, draftedSubject='', editRequestDraft={}, editRequestMsg='', editRequestSwap=null, editQueries=[], allowEdit=true, studentRzpFeeFeedback={}, studentMaintTab='profile', selectedStudentId='';
 const setTab=tab=>{currentTab=tab;},setTimeout=()=>{},requestDraftSet=(field,val)=>{draftedSubject=val;},studentUsualMode=()=> 'Online',formRequestDiscountCols=()=>({}),applyDiscountToLocal=()=>{},MONTHLY_REQUEST_CLASH_MSG='monthly request clash';
 const loadStudentsAndSubscriptions=async()=>{ if(refreshHook){const run=refreshHook;refreshHook=null;await run();}return {ok:refreshOk}; }, loadRazorpayFeePayments=async()=>gatewayOk, repriceFamilyRequests=async()=>'', aiOn=()=>false;
 const openStudentFromReport=async(id,label)=>{openedStudent=id;assert.equal(label,'Razorpay fee confirmation');},setStudentMaintTab=tab=>{openedTab=tab;};
@@ -71,7 +71,7 @@ reset();data.subscriptions[0].kind='Payment';assert(studentFeeRequestsListHtml(d
 // Razorpay receipt before fee demand: family must be selectable and no payment recorded prematurely.
 function resetRazorpay(){
   reset(); data.subscriptions=[]; rzpFeePayments=[{id:'pay_test',amount:3000,contact:'9876543210',captured_at:'2026-12-27T20:00:00Z',match_status:'unmatched'}];
-  refreshHook=null;refreshOk=true;gatewayOk=true;rzpFeePick={pay_test:'a'};rzpFeeManualSelection={};rzpFeeMsg='';rzpFeeBusy=false;openedStudent='';openedTab='';rzpFeeFilter='all';rzpFeeSearch='';studentReturnContext={};draftedSubject='';editingRequestId=null;editRequestMsg='';editQueries=[];allowEdit=true;
+  refreshHook=null;refreshOk=true;gatewayOk=true;rzpFeePick={pay_test:'a'};rzpFeeManualSelection={};rzpFeeMsg='';rzpFeeBusy=false;openedStudent='';openedTab='';rzpFeeFilter='all';rzpFeeSearch='';studentReturnContext={};draftedSubject='';editingRequestId=null;editRequestMsg='';editQueries=[];allowEdit=true;studentRzpFeeFeedback={};studentMaintTab='profile';selectedStudentId='';currentTab='fees';
   data.studentSubjects=[{studentId:'a',subjectId:'Hindi',status:'Active'},{studentId:'a',subjectId:'English',status:'Paused'},{studentId:'b',subjectId:'Sanskrit',status:'Active'}];
 }
 const lateRequest=()=>({id:'late-request',studentId:'a',subjectId:'Hindi',type:'Group',date:'2027-01-01',classes:10,amountPaid:3000,kind:'Request'});
@@ -154,7 +154,54 @@ assert(razorpayFeeBoxHtml().includes('identified student or checkout subject has
 data.subscriptions=[{...lateRequest(),subjectId:'English'}];sg=rzpFeeSuggest(p);assert.equal(rzpFeeStatus(sg),'missing');assert.equal(rzpFeeSelectedRequests(p,'a',sg).length,0);
 resetRazorpay();p=rzpFeePayments[0];data.subscriptions.push(lateRequest());refreshHook=()=>{data.subscriptions[0]={...data.subscriptions[0],kind:'Payment'};};
 await openRazorpayFeeEdit(p.id,'late-request');assert.equal(openedStudent,'');assert(rzpFeeMsg.includes('changed'));
-console.log('Family fee management and Razorpay reconciliation triage regression checks passed (mock database; no production writes).');
+// Student Maintenance: the captured gateway payment can be confirmed directly after a late demand is saved.
+function resetStudentRazorpay(){
+  resetRazorpay();currentTab='students';studentMaintTab='fees';selectedStudentId='a';
+  rzpFeePayments[0].contact='';rzpFeePayments[0].notes={student_name:'Alice'};
+}
+resetStudentRazorpay();
+assert.equal(studentRazorpayMatches('a').length,0);
+assert(!studentRazorpayMatchesHtml('a').includes('Confirm Razorpay payment'));
+refreshHook=()=>{data.subscriptions.push(lateRequest());};
+await refreshStudentRazorpayMatches('a',true);
+assert.equal(studentRazorpayMatches('a').length,1);
+assert(studentRazorpayMatchesHtml('a').includes('Confirm Razorpay payment')&&studentRazorpayMatchesHtml('a').includes('₹3000.00 received'));
+assert.equal(studentRazorpayMatches('b').length,0);
+await confirmStudentRazorpayFee('a','pay_test',['late-request']);
+assert.equal(calls.length,1);assert.equal(calls[0].p_payment.payment_reference,'pay_test');assert.equal(calls[0].p_payment.date,'2026-12-28');
+assert(studentRzpFeeFeedback.a.includes('Marked paid'));assert.equal(studentRazorpayMatches('a').length,0);
+await confirmStudentRazorpayFee('a','pay_test',['late-request']);assert.equal(calls.length,1);
+resetStudentRazorpay();data.subscriptions.push({...lateRequest(),amountPaid:3200});
+assert.equal(studentRazorpayMatches('a').length,0);
+data.subscriptions[0].amountPaid=3000;
+assert.equal(studentRazorpayMatches('a').length,1); // amended demand re-matches immediately
+await confirmStudentRazorpayFee('a','pay_test',['other-request']);assert.equal(calls.length,0);
+resetStudentRazorpay();data.subscriptions.push({...lateRequest(),amountPaid:1500},{...lateRequest(),id:'second-child',studentId:'b',amountPaid:1500});
+assert.equal(studentRazorpayMatches('a').length,1);assert.equal(studentRazorpayMatches('b').length,1);
+assert(studentRazorpayMatchesHtml('a').includes('Combined family fee demands')&&studentRazorpayMatchesHtml('a').includes('Bob'));
+await confirmStudentRazorpayFee('a','pay_test',['late-request','second-child']);
+assert.equal(calls.length,2);assert(calls.every(x=>x.p_payment.payment_reference==='pay_test'));assert.equal(studentRazorpayMatches('b').length,0);
+resetStudentRazorpay();data.subscriptions.push(lateRequest());rzpFeePayments.push({...rzpFeePayments[0],id:'pay_other'});
+assert.equal(studentRazorpayMatches('a').length,0);
+await confirmStudentRazorpayFee('a','pay_test',['late-request']);assert.equal(calls.length,0);
+resetStudentRazorpay();data.subscriptions.push(lateRequest());
+refreshHook=()=>{rzpFeePayments.push({...rzpFeePayments[0],id:'pay_other'});};
+await confirmStudentRazorpayFee('a','pay_test',['late-request']);assert.equal(calls.length,0);assert(studentRzpFeeFeedback.a.includes('no longer unique'));
+resetStudentRazorpay();data.subscriptions.push(lateRequest());refreshHook=()=>{rzpFeePayments[0].notes={student_name:'Separate'};};
+await confirmStudentRazorpayFee('a','pay_test',['late-request']);assert.equal(calls.length,0);
+resetStudentRazorpay();data.subscriptions.push(lateRequest());refreshHook=()=>{data.subscriptions[0].amountPaid=3100;};
+await confirmStudentRazorpayFee('a','pay_test',['late-request']);assert.equal(calls.length,0);assert(studentRzpFeeFeedback.a.includes('changed'));
+resetStudentRazorpay();data.subscriptions.push(lateRequest());rzpFeePayments[0].amount=2999.9;
+assert.equal(studentRazorpayMatches('a').length,0);
+resetStudentRazorpay();data.subscriptions.push(lateRequest());rzpFeePayments[0].amount=3060;
+assert.equal(studentRazorpayMatches('a').length,1);
+resetStudentRazorpay();data.subscriptions.push(lateRequest());waitRpc=true;
+const studentFirst=confirmStudentRazorpayFee('a','pay_test',['late-request']);
+while(!calls.length)await Promise.resolve();
+await confirmStudentRazorpayFee('a','pay_test',['late-request']);assert.equal(calls.length,1);release();await studentFirst;
+resetStudentRazorpay();data.subscriptions.push(lateRequest());currentRole='Parent';
+assert.equal(studentRazorpayMatchesHtml('a'),'');await confirmStudentRazorpayFee('a','pay_test',['late-request']);assert.equal(calls.length,0);
+console.log('Family fee management, Razorpay triage and Student Maintenance confirmation checks passed (mock database; no production writes).');
 
 };
 const run = Object.getPrototypeOf(async function(){}).constructor('assert', names.map(extract).join('\n') + '\n' + exercise.toString().slice(exercise.toString().indexOf('{')+1,exercise.toString().lastIndexOf('}')));
