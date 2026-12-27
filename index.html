@@ -2751,9 +2751,15 @@ function returnToStudentReport() {
   const origin = studentReturnContext;
   if (!origin) return;
   studentReturnContext = null;
+  // A missing/mismatched demand may now be an amount match. Keep this payment visible
+  // across the refresh rather than hiding it under the previous queue filter.
+  if (origin.razorpay) { rzpFeeFilter='all'; rzpFeeSearch=origin.razorpay.id; }
   setTab(origin.tab || 'reports');
   if (origin.hash && location.hash !== origin.hash) location.hash = origin.hash;
-  setTimeout(() => window.scrollTo({ top: Math.max(0, Number(origin.scrollY) || 0), behavior: 'auto' }), 120);
+  setTimeout(() => {
+    if (origin.razorpay) document.getElementById('rzpFeePayment_'+origin.razorpay.id)?.scrollIntoView({block:'start',behavior:'auto'});
+    else window.scrollTo({ top: Math.max(0, Number(origin.scrollY) || 0), behavior: 'auto' });
+  }, 120);
 }
 function setStudentMaintTab(t) { if (!STUDENT_MAINT_TABS.some(([key])=>key===t)) return; if (studentMaintTab!==t) resetStudentMaintSchedule(); studentMaintTab = t; render(); }
 let contactMsg = '';
@@ -5526,7 +5532,7 @@ function razorpayFeeBoxHtml() {
   const labels={all:'All waiting',match:'Amount matches',mismatch:'Amount mismatch',missing:'No fee demand',review:'Identity / allocation review'};
   const colors={match:'var(--forest)',mismatch:'var(--brick)',missing:'var(--brick)',review:'var(--muted)'};
   const visible=entries.filter(e=>(rzpFeeFilter==='all'||e.status===rzpFeeFilter)&&rzpFeeSearchMatches(e.p,e.sg,rzpFeeSearch));
-  const families=rzpFeeFamilies();
+  const families=list.length?rzpFeeFamilies():[];
   const reqLine=r=>`${esc(studentNameWithCode(r.studentId))} · ${esc(subjectName(r.subjectId))} (${esc(r.type)}) · ${r.classes} class${Number(r.classes)===1?'':'es'}`;
   return `
     <div style="border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0;background:var(--paper)">
@@ -5559,7 +5565,7 @@ function razorpayFeeBoxHtml() {
           </div>`;
         }).filter(Boolean).join('');
         const sortedFamilies=[...families].sort((a,b)=>Number(sg.famKeys.includes(b.k))-Number(sg.famKeys.includes(a.k))||a.label.localeCompare(b.label));
-        return `<div style="border:1px solid var(--line);border-radius:8px;margin:10px 0;padding:12px;background:var(--soft);font-size:13px">
+        return `<div id="rzpFeePayment_${escAttr(p.id)}" style="border:1px solid var(--line);border-radius:8px;margin:10px 0;padding:12px;background:var(--soft);font-size:13px">
           <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><div style="font-size:19px;font-weight:700">₹${Number(p.amount||0).toFixed(2)}</div><div class="hint">${when} · ${esc(p.contact||'')}${p.email?' · '+esc(p.email):''}</div><div class="hint" style="overflow-wrap:anywhere">${esc(p.id)}${p.method?' · '+esc(p.method):''}</div></div><span class="tag" style="color:${colors[status]}">${labels[status]}</span></div>
           ${rzpNotesText(p)?`<div class="hint" style="margin:6px 0;overflow-wrap:anywhere">${esc(rzpNotesText(p))}</div>`:''}
           ${sg.candidates.length?`<div style="margin:10px 0 4px;font-weight:600">Suggested ${sg.candidates.length===1?'family':'families — select the correct one'}</div>
