@@ -1065,7 +1065,7 @@ if (location.hostname !== 'app.libeducation.com') {
 <body>
 <div id="cdnStatus" style="display:none; max-width:1040px; margin:16px auto; padding:14px 16px; border-radius:8px; background:#f5e2de; color:#a6432e; font-family:'Work Sans',sans-serif; font-size:14px;"></div>
 <div class="wrap" id="app"><div class="app-splash"><div class="app-splash-name">My LIB</div><div class="app-splash-sub">LIB Education · Parent, Student &amp; Teacher login</div><div class="app-splash-spinner"></div></div></div>
-<script src="reports-module.js"></script>
+<script src="reports-module.js?v=20261230-credit-ledger"></script>
 
 <script>
 const APP_VERSION = '2026.11.1';
@@ -2698,7 +2698,7 @@ let editingRequestId = null;
 let editRequestDraft = { subjectId: '', type: 'Group', classes: '', amountPaid: '', date: '' };
 let selectedStudentId = '';
 // Admin Students & Subscriptions: the student's record is split into tabs (one shows at a time).
-const STUDENT_MAINT_TABS = [['profile', 'Profile'], ['subjects', 'Subjects & Classes'], ['schedule', 'Schedule & Frequency'], ['fees', 'Fees & Payments'], ['refunds', 'Refunds & Transfers'], ['journey', 'Journey & Notes']];
+const STUDENT_MAINT_TABS = [['profile', 'Profile'], ['subjects', 'Subjects & Classes'], ['schedule', 'Schedule & Frequency'], ['fees', 'Fees & Payments'], ['refunds', 'Refunds & Transfers'], ['utilisation', 'Attendance & Utilisation'], ['journey', 'Journey & Notes']];
 let studentMaintTab = 'profile';
 let studentMaintScheduleState = null;
 // Return destination for a student opened from a report; retained while the record is reviewed.
@@ -18135,6 +18135,7 @@ function renderStudents() {
   // Scheduling doesn't need to build hidden fee forms, subscription histories,
   // enrollment tables or login controls. Keep the identical student frame/tabs.
   if(smTab==='schedule') return block1+block2+renderStudentMaintFrame(student,smTab,renderStudentMaintSchedule(student));
+  if(smTab==='utilisation') return block1+block2+renderStudentMaintFrame(student,smTab,creditMaintenanceHtml(student));
 
   // ---- balances: every subject currently enrolled in, PLUS any subject with an existing
   // subscription record even if no longer enrolled — so an unused balance never silently
