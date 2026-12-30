@@ -749,7 +749,7 @@ function exportStudentReport() {
   }));
   if (xferRows.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(xferRows), 'Transfers');
 
-  const [creditFrom,creditTo]=creditRange();
+  const [creditFrom,creditTo]=creditRange(reportStudentId);
   creditAppendSheets(wb,creditData(creditFrom,creditTo,reportStudentId));
   XLSX.writeFile(wb, 'student-report-' + student.name.replace(/[^a-z0-9]+/gi,'_') + '-' + reportMonth + '.xlsx');
 }
@@ -978,7 +978,7 @@ function exportTeacherPayroll() {
 // Monthly class credit ledger: read-only reconstruction from the existing transaction rows.
 // Balances follow the subject's CURRENT teacher, just like studentPoolRemaining.
 // Group and Individual are separate. Unassigned subjects never share a pool.
-var monthlyCreditState = { month: '', attendanceMonth: '', from: '', to: '', teacher: '', subject: '', type: '', enrolment: '', student: '', flag: '', archived: false };
+var monthlyCreditState = { basis: 'subscription', month: '', attendanceMonth: '', from: '', to: '', teacher: '', subject: '', type: '', enrolment: '', student: '', flag: '', archived: false };
 function creditMonthShift(month, offset) {
   const [y,m] = month.split('-').map(Number);
   const d = new Date(Date.UTC(y,m-1+offset,1));
@@ -990,7 +990,28 @@ function creditMonthKeys(from,to) {
   for (let m=from; m<=to && keys.length<120; m=creditMonthShift(m,1)) keys.push(m);
   return keys;
 }
-function creditEmpty() { return { opening:0, credited:0, transferIn:0, transferOut:0, present:0, absent:0, otherUsed:0, refunded:0, expired:0, adjustment:0 }; }
+// Paid monthly fee requests retain requestMonth when their payment date changes.
+function creditSubscriptionMonth(row) {
+  const explicit=String(row.requestMonth||'');
+  if (/^\d{4}-(0[1-9]|1[0-2])(?:-01)?$/.test(explicit)) return explicit.slice(0,7);
+  const legacy=String(row.paymentReference||'').match(/^AUTO-(\d{4}-(?:0[1-9]|1[0-2]))$/);
+  return legacy?legacy[1]:'';
+}
+function creditIsPayment(row){return (row.kind||'Payment')==='Payment';}
+function creditMovementMonth(row,basis,isSession=false){
+  return !isSession&&creditIsPayment(row)&&basis==='subscription' ? creditSubscriptionMonth(row)||String(row.date||'').slice(0,7) : String(row.date||'').slice(0,7);
+}
+function creditLatestMonth(subscriptions,asOf,basis,studentId){
+  let latest=asOf.slice(0,7);
+  if(basis==='subscription') subscriptions.forEach(s=>{
+    if((!studentId||s.studentId===studentId)&&creditIsPayment(s)&&s.date&&s.date<=asOf){
+      const month=creditSubscriptionMonth(s);
+      if(month>latest)latest=month;
+    }
+  });
+  return latest;
+}
+function creditEmpty() { return { opening:0, credited:0, unassigned:0, transferIn:0, transferOut:0, present:0, absent:0, otherUsed:0, refunded:0, expired:0, adjustment:0 }; }
 function creditNet(r) { return r.credited+r.transferIn-r.transferOut-r.present-r.absent-r.otherUsed-r.refunded-r.expired+r.adjustment; }
 function creditFinish(r) {
   r.consumed=r.present+r.absent+r.otherUsed;
@@ -1001,10 +1022,11 @@ function creditFinish(r) {
   return r;
 }
 function creditAdd(a,b) { Object.keys(creditEmpty()).forEach(k=>a[k]+=b[k]); return a; }
-function buildMonthlyCreditLedger(subscriptions,sessions,subjects,from,to,asOf,studentId) {
+function buildMonthlyCreditLedger(subscriptions,sessions,subjects,from,to,asOf,studentId,basis='subscription') {
+  basis=basis==='payment'?'payment':'subscription';
   const months=creditMonthKeys(from,to), subjectMap=new Map(subjects.map(s=>[s.id,s]));
   const ledgers=new Map(), internal=new Map(), issues=[];
-  if(!months.length || months[months.length-1]!==to || to>asOf.slice(0,7)) return { pools:[], issues:['Choose a valid range ending no later than the current month (maximum 120 months).'] };
+  if(!months.length || months[months.length-1]!==to || to>creditLatestMonth(subscriptions,asOf,basis,studentId)) return { pools:[], basis, issues:['Choose a valid range (maximum 120 months), ending no later than the latest reportable month.'] };
   const keyOf=(student,subject,type)=>JSON.stringify([student,subject,type]);
   function get(student,subject,type) {
     const key=keyOf(student,subject,type);
@@ -1022,12 +1044,14 @@ function buildMonthlyCreditLedger(subscriptions,sessions,subjects,from,to,asOf,s
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||(!Number.isFinite(qty)||(isSession?row.count:row.classes)==null)||!row.studentId||!row.subjectId||!(isSession?row.classType:row.type)){
       issues.push('Incomplete transaction '+String(row.id||'(unknown)')); return;
     }
-    if(date>asOf || date.slice(0,7)>to) return;
-    const m=date.slice(0,7), type=isSession?row.classType:row.type, g=get(row.studentId,row.subjectId,type);
+    if(date>asOf) return; // Never treat a future-dated payment as already received.
+    const m=creditMovementMonth(row,basis,isSession);
+    if(m>to)return;
+    const type=isSession?row.classType:row.type, g=get(row.studentId,row.subjectId,type);
     let delta=creditEmpty();
     if(isSession) delta[row.status==='Present'?'present':row.status==='Absent'?'absent':'otherUsed']=qty;
     else switch(row.kind||'Payment'){
-      case 'Payment': delta.credited=qty; break;
+      case 'Payment': delta.credited=qty; if(!creditSubscriptionMonth(row))delta.unassigned=qty; break;
       case 'TransferIn': delta.transferIn=qty; break;
       case 'TransferOut': delta.transferOut=-qty; break;
       case 'Refund': delta.refunded=-qty; break;
@@ -1068,10 +1092,10 @@ function buildMonthlyCreditLedger(subscriptions,sessions,subjects,from,to,asOf,s
       if(r){r.transferIn-=t.ins;r.transferOut-=t.outs;}
     }
   });
-  return {pools:[...pools.values()].map(p=>({...p,rows:months.map(m=>creditFinish({...p.byMonth.get(m),month:m}))})),issues};
+  return {pools:[...pools.values()].map(p=>({...p,rows:months.map(m=>creditFinish({...p.byMonth.get(m),month:m}))})),issues,basis};
 }
 function creditData(from,to,studentId){
-  return buildMonthlyCreditLedger(data.subscriptions,data.sessions,data.subjects,from,to,todayStr,studentId);
+  return buildMonthlyCreditLedger(data.subscriptions,data.sessions,data.subjects,from,to,todayStr,studentId,monthlyCreditState.basis);
 }
 function creditFmt(n){return fmtN(n);}
 function creditPct(r){return r.usage==null?'—':Math.round(r.usage*1000)/10+'%';}
@@ -1079,25 +1103,33 @@ function creditPoolLabel(p){return p.teacherId?teacherNameWithCode(p.teacherId)+
 function creditSubjectsLabel(p){return p.subjectIds.map(subjectName).join(', ');}
 function creditActiveRow(r){return !!(r.opening||r.closing||r.credited||r.transferIn||r.transferOut||r.consumed||r.refunded||r.expired||r.adjustment);}
 function creditRowCells(r){
-  return [r.opening,r.credited,r.transferIn,r.transferOut,r.present,r.absent,r.otherUsed,r.consumed,r.refunded,r.expired,r.adjustment,r.closing].map((n,i)=>'<td'+(i===11?' class="'+(n<=0?'low':'ok')+'"':'')+'>'+creditFmt(n)+'</td>').join('')+'<td>'+creditPct(r)+'</td>';
+  return [r.opening,r.credited,r.transferIn,r.transferOut,r.present,r.absent,r.otherUsed,r.consumed,r.refunded,r.expired,r.adjustment,r.closing,r.unassigned].map((n,i)=>'<td'+(i===11?' class="'+(n<=0?'low':'ok')+'"':'')+'>'+creditFmt(n)+'</td>').join('')+'<td>'+creditPct(r)+'</td>';
 }
-function creditHeaders(){return '<th>Opening (B/F)</th><th>Credited</th><th>Transfer in</th><th>Transfer out</th><th>Present</th><th>Absent</th><th>Other used</th><th>Consumed</th><th>Refunded</th><th>Expired</th><th>Other adjustments</th><th>Closing (C/F)</th><th>Utilisation</th>';}
+function creditHeaders(){return '<th>Opening (B/F)</th><th>Credited</th><th>Transfer in</th><th>Transfer out</th><th>Present</th><th>Absent</th><th>Other used</th><th>Consumed</th><th>Refunded</th><th>Expired</th><th>Other adjustments</th><th>Closing (C/F)</th><th>Credits without subscription month</th><th>Utilisation</th>';}
 function creditTable(rows){return '<div class="table-scroll"><table class="no-stack"><tr><th>Month</th>'+creditHeaders()+'</tr>'+rows.map(r=>'<tr><td>'+esc(r.month)+'</td>'+creditRowCells(r)+'</tr>').join('')+'</table></div>';}
-function creditNotice(result){return '<div class="hint" style="margin:6px 0">Reconstructed from current dated transactions, through '+esc(todayStr)+'. Prior months reflect later edits/deletions. Pools follow current subject teachers. Utilisation = consumed ÷ net credits available during the month; — if not positive. Pending requests and scheduled classes do not consume or add credits.</div>'+(result.issues.length?'<div class="hint" style="color:var(--brick)">Report may be incomplete: '+esc(result.issues.length)+' invalid transaction(s) or range. Reconcile before relying on balances.</div>':'');}
-function creditSet(key,value){if(Object.prototype.hasOwnProperty.call(monthlyCreditState,key)){monthlyCreditState[key]=value;render();}}
-function creditRange(){
-  const to=monthlyCreditState.to||todayStr.slice(0,7);
+function creditNotice(result){
+  const attribution=result.basis==='payment'?'Payment date basis: paid credits are posted in the recorded payment month.':'Subscription month basis: paid credits are attributed to the fee demand month, including advance and late payments. Closing balance is an attributed balance, not necessarily the spendable balance on that date. Future subscription months show only credits already recorded through the report date.';
+  return '<div class="hint" style="margin:6px 0">'+esc(attribution)+' Credits without a recorded subscription month use payment date and are shown separately (included in Credited, not additional credits). Attendance, transfers, refunds and expiry always use their transaction dates. Reconstructed through '+esc(todayStr)+'; prior months reflect later edits/deletions. Pools follow current subject teachers. Utilisation = consumed ÷ net attributed credits; — if not positive. Pending requests and scheduled classes are excluded.</div>'+(result.issues.length?'<div class="hint" style="color:var(--brick)">Report may be incomplete: '+esc(result.issues.length)+' invalid transaction(s) or range. Reconcile before relying on balances.</div>':'');
+}
+function creditBasisControl(){
+  return '<label>Credit basis <select onchange="creditSet(\'basis\',this.value)"><option value="subscription" '+(monthlyCreditState.basis==='subscription'?'selected':'')+'>Subscription month</option><option value="payment" '+(monthlyCreditState.basis==='payment'?'selected':'')+'>Payment date</option></select></label>';
+}
+function creditMaxMonth(studentId){return creditLatestMonth(data.subscriptions,todayStr,monthlyCreditState.basis,studentId);}
+function creditSet(key,value){if(Object.prototype.hasOwnProperty.call(monthlyCreditState,key)){monthlyCreditState[key]=value;if(key==='basis'){const max=creditMaxMonth();for(const k of ['month','from','to'])if(monthlyCreditState[k]>max)monthlyCreditState[k]=max;}render();}}
+function creditRange(studentId){
+  const max=creditMaxMonth(studentId);
+  const to=(monthlyCreditState.to||todayStr.slice(0,7))>max?max:(monthlyCreditState.to||todayStr.slice(0,7));
   const from=monthlyCreditState.from||creditMonthShift(to,-5);
   return [from,to];
 }
 function creditTransactionsHtml(studentId,from,to){
-  const rows=data.subscriptions.filter(s=>s.studentId===studentId&&s.kind!=='Request'&&s.date?.slice(0,7)>=from&&s.date?.slice(0,7)<=to&&s.date<=todayStr).sort((a,b)=>a.date.localeCompare(b.date));
-  return '<details style="margin-top:12px"><summary>Credit transaction details</summary>'+(rows.length?'<div class="table-scroll"><table><tr><th>Date</th><th>Subject</th><th>Type</th><th>Movement</th><th>Classes (+/−)</th><th>Reference / Remarks</th></tr>'+rows.map(s=>'<tr><td>'+esc(s.date)+'</td><td>'+esc(subjectName(s.subjectId))+'</td><td>'+esc(s.type)+'</td><td>'+esc(s.kind||'Payment')+'</td><td>'+creditFmt(s.classes)+'</td><td>'+esc([s.paymentReference,s.paymentRemarks].filter(Boolean).join(' · '))+'</td></tr>').join('')+'</table></div>':'<div class="empty">No credit transactions in the selected months.</div>')+'</details>';
+  const rows=data.subscriptions.filter(s=>s.studentId===studentId&&s.kind!=='Request'&&creditMovementMonth(s,monthlyCreditState.basis)>=from&&creditMovementMonth(s,monthlyCreditState.basis)<=to&&s.date<=todayStr).sort((a,b)=>a.date.localeCompare(b.date));
+  return '<details style="margin-top:12px"><summary>Credit transaction details</summary>'+(rows.length?'<div class="table-scroll"><table><tr><th>Transaction date</th><th>Subscription month</th><th>Report month</th><th>Subject</th><th>Type</th><th>Movement</th><th>Classes (+/−)</th><th>Reference / Remarks</th></tr>'+rows.map(s=>'<tr><td>'+esc(s.date)+'</td><td>'+esc(creditIsPayment(s)?creditSubscriptionMonth(s)||'Not recorded':'—')+'</td><td>'+esc(creditMovementMonth(s,monthlyCreditState.basis))+'</td><td>'+esc(subjectName(s.subjectId))+'</td><td>'+esc(s.type)+'</td><td>'+esc(s.kind||'Payment')+'</td><td>'+creditFmt(s.classes)+'</td><td>'+esc([s.paymentReference,s.paymentRemarks].filter(Boolean).join(' · '))+'</td></tr>').join('')+'</table></div>':'<div class="empty">No credit transactions in the selected months.</div>')+'</details>';
 }
 function creditIndividualHtml(studentId){
-  const [from,to]=creditRange(), result=creditData(from,to,studentId);
+  const [from,to]=creditRange(studentId), result=creditData(from,to,studentId);
   const pools=result.pools.filter(p=>p.rows.some(creditActiveRow)||p.subjects.some(s=>s.rows.some(creditActiveRow)));
-  return '<h3>Monthly Class Credit Ledger</h3><div class="row-form"><label>From <input type="month" max="'+todayStr.slice(0,7)+'" value="'+escAttr(from)+'" onchange="creditSet(\'from\',this.value)"></label><label>To <input type="month" max="'+todayStr.slice(0,7)+'" value="'+escAttr(to)+'" onchange="creditSet(\'to\',this.value)"></label><button class="btn-small" onclick="creditExportStudent(\''+escAttr(studentId)+'\')">Export ledger</button></div>'+creditNotice(result)
+  return '<h3>Monthly Class Credit Ledger</h3><div class="row-form">'+creditBasisControl()+'<label>From <input type="month" max="'+creditMaxMonth(studentId)+'" value="'+escAttr(from)+'" onchange="creditSet(\'from\',this.value)"></label><label>To <input type="month" max="'+creditMaxMonth(studentId)+'" value="'+escAttr(to)+'" onchange="creditSet(\'to\',this.value)"></label><button class="btn-small" onclick="creditExportStudent(\''+escAttr(studentId)+'\')">Export ledger</button></div>'+creditNotice(result)
     +(pools.length?pools.map(p=>'<div style="margin-top:12px"><h4>'+esc(creditPoolLabel(p))+'</h4><div class="hint">'+esc(creditSubjectsLabel(p))+'</div>'+creditTable(p.rows)
       +'<details><summary>Subject attribution and credit movements</summary>'+p.subjects.map(s=>'<h4>'+esc(subjectName(s.subjectId))+'</h4>'+creditTable(s.rows)).join('')+'</details></div>').join(''):'<div class="empty">No class credit activity or balance in this period.</div>')+creditTransactionsHtml(studentId,from,to);
 }
@@ -1120,7 +1152,7 @@ function creditFilter(key,items,label){return '<select aria-label="'+escAttr(lab
 async function creditOpenStudent(id){await openStudentFromReport(id,'Subscription Utilisation');if(currentTab==='students'&&selectedStudentId===id)setStudentMaintTab('utilisation');}
 function creditMonitorHtml(){
   const {month,rows,result}=creditMonitorData(), total=creditFinish(rows.reduce((sum,p)=>creditAdd(sum,p.rows[0]),creditEmpty()));
-  return '<div class="card"><h2>Monthly Subscription Utilisation</h2><div class="row-form"><input aria-label="Report month" type="month" max="'+todayStr.slice(0,7)+'" value="'+escAttr(month)+'" onchange="creditSet(\'month\',this.value)">'
+  return '<div class="card"><h2>Monthly Subscription Utilisation</h2><div class="row-form">'+creditBasisControl()+'<input aria-label="Report month" type="month" max="'+creditMaxMonth()+'" value="'+escAttr(month)+'" onchange="creditSet(\'month\',this.value)">'
     +creditFilter('student',byName(data.students).map(s=>[s.id,studentLabel(s)]),'All students')
     +creditFilter('teacher',byName(data.teachers).map(t=>[t.id,teacherLabel(t)]),'All teachers')
     +creditFilter('subject',byName(data.subjects).map(s=>[s.id,s.name]),'All subjects')
@@ -1132,17 +1164,17 @@ function creditMonitorHtml(){
     +(rows.length?'<div class="table-scroll"><table class="no-stack"><tr><th>Student</th><th>Credit pool</th><th>Subjects</th>'+creditHeaders()+'</tr>'+rows.map(p=>'<tr><td>'+'<button type="button" class="btn-link" data-student-id="'+escAttr(p.studentId)+'" onclick="creditOpenStudent(this.dataset.studentId)">'+esc(studentNameWithCode(p.studentId))+'</button>'+'</td><td>'+esc(creditPoolLabel(p))+'</td><td>'+esc(creditSubjectsLabel(p))+'</td>'+creditRowCells(p.rows[0])+'</tr>').join('')+'<tr class="total"><td colspan="3">Total (each pool once)</td>'+creditRowCells(total)+'</tr></table></div>':'<div class="empty">No pools match these filters.</div>')+'</div>';
 }
 function creditExportRow(p,r,subjectId){
-  return {Student:studentNameWithCode(p.studentId),Teacher:p.teacherId?teacherNameWithCode(p.teacherId):'',Type:p.type,Scope:subjectId?'Subject attribution':'Credit pool',Subjects:subjectId?subjectName(subjectId):creditSubjectsLabel(p),Month:r.month,Opening:r.opening,Credited:r.credited,Transfer_In:r.transferIn,Transfer_Out:r.transferOut,Present:r.present,Absent:r.absent,Other_Used:r.otherUsed,Consumed:r.consumed,Refunded:r.refunded,Expired:r.expired,Adjustments:r.adjustment,Closing:r.closing,Utilisation_Percent:r.usage==null?'':r.usage*100};
+  return {Student:studentNameWithCode(p.studentId),Teacher:p.teacherId?teacherNameWithCode(p.teacherId):'',Type:p.type,Scope:subjectId?'Subject attribution':'Credit pool',Subjects:subjectId?subjectName(subjectId):creditSubjectsLabel(p),Month:r.month,Credit_Basis:monthlyCreditState.basis==='payment'?'Payment date':'Subscription month',Opening:r.opening,Credited:r.credited,Credits_Without_Subscription_Month:r.unassigned,Transfer_In:r.transferIn,Transfer_Out:r.transferOut,Present:r.present,Absent:r.absent,Other_Used:r.otherUsed,Consumed:r.consumed,Refunded:r.refunded,Expired:r.expired,Adjustments:r.adjustment,Closing:r.closing,Utilisation_Percent:r.usage==null?'':r.usage*100};
 }
 function creditAppendSheets(wb,result){
   const pools=result.pools.flatMap(p=>p.rows.map(r=>creditExportRow(p,r)));
   const subjects=result.pools.flatMap(p=>p.subjects.flatMap(s=>s.rows.map(r=>creditExportRow(p,r,s.subjectId))));
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(pools),'Monthly Credit Pools');
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(subjects),'Subject Attribution');
-  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet([{As_Of:todayStr,Note:'Reconstructed from current dated transactions; current teacher ownership; subject attribution is not additional credit.'},...result.issues.map(Note=>({Note}))]),'Ledger Notes');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet([{As_Of:todayStr,Credit_Basis:monthlyCreditState.basis==='payment'?'Payment date':'Subscription month',Note:'Paid credits without recorded subscription month use payment date. Subscription-month balance is attributed, not necessarily spendable on that date. Attendance, transfers, refunds and expiry retain transaction dates. Current teacher ownership; subject attribution is not additional credit.'},...result.issues.map(Note=>({Note}))]),'Ledger Notes');
 }
-function creditExportStudent(id){const [from,to]=creditRange(),wb=XLSX.utils.book_new();creditAppendSheets(wb,creditData(from,to,id));XLSX.writeFile(wb,'monthly-credit-ledger-'+from+'-'+to+'.xlsx');}
-function creditExportMonitor(){const {month,rows,result}=creditMonitorData(),wb=XLSX.utils.book_new();creditAppendSheets(wb,{pools:rows,issues:result.issues});XLSX.writeFile(wb,'subscription-utilisation-'+month+'.xlsx');}
+function creditExportStudent(id){const [from,to]=creditRange(id),wb=XLSX.utils.book_new();creditAppendSheets(wb,creditData(from,to,id));XLSX.writeFile(wb,'monthly-credit-ledger-'+from+'-'+to+'.xlsx');}
+function creditExportMonitor(){const {month,rows,result}=creditMonitorData(),wb=XLSX.utils.book_new();creditAppendSheets(wb,{pools:rows,issues:result.issues,basis:result.basis});XLSX.writeFile(wb,'subscription-utilisation-'+month+'.xlsx');}
 function creditMaintenanceHtml(student){
   const month=monthlyCreditState.attendanceMonth||todayStr.slice(0,7);
   const sessions=data.sessions.filter(s=>s.studentId===student.id&&s.date?.startsWith(month)&&s.date<=todayStr).sort((a,b)=>a.date.localeCompare(b.date));

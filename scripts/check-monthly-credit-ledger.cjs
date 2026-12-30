@@ -44,3 +44,39 @@ const html=fs.readFileSync(require('node:path').join(__dirname,'../index.html'),
 assert.ok(html.includes("['utilisation', 'Attendance & Utilisation']"));
 assert.ok(html.includes("renderStudentMaintFrame(student,smTab,creditMaintenanceHtml(student))"));
 assert.ok(fs.readFileSync(require('node:path').join(__dirname,'../reports-module.js'),'utf8').includes("creditMonitorHtml()}"));
+
+const tagged=(studentId,subjectId,date,classes,requestMonth,type='Group',kind='Payment',paymentReference='')=>({...sub(studentId,subjectId,date,classes,kind,type),requestMonth,paymentReference});
+const attributionRows=[
+ tagged('a','hi','2026-10-02',8,'2026-09-01'), // late September
+ tagged('a','sa','2026-09-25',4,'2026-10-01'), // advance October
+ tagged('a','hi','2026-10-18',3,'2026-11-01'), // advance next month
+ tagged('a','hi','2026-10-19',2,'2026-09-01'), // additional paid credits for Sep
+ tagged('a','hi','2026-10-19',99,'2026-09-01','Group','Request'), // unpaid remainder
+ tagged('a','hi','2026-10-05',2,'','Group','Payment'), // unspecified manual
+ tagged('a','sa','2026-10-09',1,'','Group','Payment','AUTO-2026-09'), // legacy
+ tagged('a','sa','2026-10-10',-1,'2026-09-01','Group','Refund'), // refund keeps Oct
+ tagged('a','sa','2026-10-11',-1,'2026-09-01','Group','Expiry'),
+ tagged('a','hi','2026-10-21',100,'2026-09-01'), // actual future payment: exclude
+];
+const attrSessions=[sess('a','hi','2026-09-20',5),sess('a','sa','2026-10-11',2,'Absent')];
+const subBasis=build(attributionRows,attrSessions,subjects,'2026-09','2026-11','2026-10-20');
+const ar=subBasis.pools[0].rows;
+assert.equal(subBasis.basis,'subscription');
+assert.equal(ar[0].credited,11);assert.equal(ar[0].consumed,5);assert.equal(ar[0].closing,6);
+assert.equal(ar[1].opening,6);assert.equal(ar[1].credited,6);assert.equal(ar[1].unassigned,2);assert.equal(ar[1].refunded,1);assert.equal(ar[1].expired,1);assert.equal(ar[1].absent,2);assert.equal(ar[1].closing,8);
+assert.equal(ar[2].opening,8);assert.equal(ar[2].credited,3);assert.equal(ar[2].closing,11);
+const paymentBasis=build(attributionRows,attrSessions,subjects,'2026-09','2026-10','2026-10-20',undefined,'payment');
+const pr=paymentBasis.pools[0].rows;
+assert.equal(paymentBasis.basis,'payment');assert.equal(pr[0].credited,4);assert.equal(pr[0].closing,-1);
+assert.equal(pr[1].credited,16);assert.equal(pr[1].closing,11);assert.equal(pr[1].unassigned,2);
+assert.equal(pr[1].closing,ar[2].closing);
+const lateOpening=build(attributionRows,attrSessions,subjects,'2026-10','2026-10','2026-10-20');
+assert.equal(lateOpening.pools[0].rows[0].opening,6);
+assert.equal(ctx.creditSubscriptionMonth({requestMonth:'invalid',paymentReference:'AUTO-2026-12'}),'2026-12');
+assert.equal(ctx.creditSubscriptionMonth({requestMonth:'2026-13-01'}),'');
+assert.equal(ctx.creditMovementMonth({date:'2026-10-01',requestMonth:'2026-09-01',kind:'TransferIn'},'subscription'),'2026-10');
+assert.equal(ctx.creditLatestMonth(attributionRows,'2026-10-20','payment'),'2026-10');
+assert.equal(ctx.creditLatestMonth(attributionRows,'2026-10-20','subscription'),'2026-11');
+assert.equal(build(attributionRows,attrSessions,subjects,'2026-11','2026-11','2026-10-20',undefined,'payment').issues.length,1);
+assert.equal(ctx.monthlyCreditState.basis,'subscription');
+console.log('Subscription month and payment date basis tests passed');
